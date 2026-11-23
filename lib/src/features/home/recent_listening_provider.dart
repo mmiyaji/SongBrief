@@ -72,7 +72,7 @@ LibraryTabOverview _buildLibraryTabOverview(
 final _recentListeningEvidenceProvider = Provider<RecentListeningEvidence>((
   ref,
 ) {
-  final stats = ref.watch(musicStatsControllerProvider).asData?.value;
+  final stats = ref.watch(musicStatsControllerProvider.select((s) => s.value));
   final native = stats?.overview ?? LibraryOverview.empty(isDemo: false);
   if (stats == null || stats.isDemo) {
     return RecentListeningEvidence(native, native.recentTrackDetails);

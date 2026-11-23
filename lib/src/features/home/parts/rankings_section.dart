@@ -748,11 +748,8 @@ class _RankingInsightRow extends ConsumerWidget {
     );
 
     final nativeTrack = ref
-        .watch(musicStatsControllerProvider)
-        .asData
-        ?.value
-        .overview
-        .trackById(item.trackId);
+        .watch(musicStatsControllerProvider.select((s) => s.value?.overview))
+        ?.trackById(item.trackId);
     if (nativeTrack == null) {
       return content;
     }

@@ -117,6 +117,11 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
       let summary = arguments?["summary"] as? [String: Any]
       SongBriefWidgetDataStore.update(summary: summary)
       result(nil)
+    case "refreshHomeWidgetPrivacy":
+      runSnapshotStoreOperation(result: result) {
+        SongBriefWidgetDataStore.refreshPrivacy()
+        return nil
+      }
     case "deleteCloudSnapshots":
       let arguments = call.arguments as? [String: Any]
       let cutoffDateKey = arguments?["olderThanDateKey"] as? String

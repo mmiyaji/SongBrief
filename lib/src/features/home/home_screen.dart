@@ -303,7 +303,7 @@ String _musicAccessStatusTooltipLabel(
 Future<void> _refreshStatsFromPull(WidgetRef ref) {
   final refresh = ref
       .read(musicStatsControllerProvider.notifier)
-      .refreshStatsSilently();
+      .refreshStats();
   return refresh.timeout(_pullRefreshIndicatorTimeout, onTimeout: () {});
 }
 
@@ -532,11 +532,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final startupOverview = state.isLoading && !state.hasValue
         ? ref.watch(startupOverviewProvider)
         : null;
+    final stats = state.value ?? startupOverview;
+    ref.listen(manualStatsRefreshFailureProvider, (_, failure) {
+      if (failure == null) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            _t(
+              context,
+              'Could not refresh the music library.',
+              'ミュージックライブラリを更新できませんでした。',
+              zh: '无法刷新音乐资料库。',
+              ko: '음악 보관함을 새로 고칠 수 없습니다.',
+            ),
+          ),
+        ),
+      );
+    });
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final useRail = constraints.maxWidth >= 720;
-        final hasData = state.hasValue || startupOverview != null;
+        final hasData = stats != null;
 
         return Scaffold(
           extendBody: hasData && !useRail,
@@ -546,9 +563,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   offstage: !hasData,
                   child: ExcludeFocus(
                     excluding: !hasData,
-                    child: _MobilePlaybackChrome(
-                      stats: state.asData?.value ?? startupOverview,
-                    ),
+                    child: _MobilePlaybackChrome(stats: stats),
                   ),
                 )
               : null,
@@ -558,12 +573,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               SafeArea(
                 bottom: useRail,
                 child: state.when(
+                  skipLoadingOnReload: state.hasValue,
+                  skipError: true,
                   data: (stats) => _AdaptiveShell(
                     stats: stats,
                     selectedSection: selectedSection,
                     useRail: useRail,
                   ),
-                  error: (error, stackTrace) => const _ErrorState(),
+                  error: (_, _) => const _ErrorState(),
                   loading: () => startupOverview == null
                       ? const _LoadingState()
                       : _AdaptiveShell(
@@ -1234,6 +1251,7 @@ class _SectionBody extends ConsumerWidget {
             : ref
                   .watch(libraryTabOverviewProvider)
                   .when(
+                    skipLoadingOnReload: true,
                     data: (data) => _LibrarySection(
                       overview: data.overview,
                       songsOverview: data.songsOverview,

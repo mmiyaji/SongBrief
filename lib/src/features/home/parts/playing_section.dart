@@ -1609,11 +1609,7 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
           return;
         }
       }
-      final overview = ref
-          .read(musicStatsControllerProvider)
-          .asData
-          ?.value
-          .overview;
+      final overview = ref.read(musicStatsControllerProvider).value?.overview;
       final track = overview == null
           ? next.nowPlaying
           : _playbackTrack(overview, next);
@@ -1625,11 +1621,9 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
       });
     });
 
-    final overview = ref
-        .watch(musicStatsControllerProvider)
-        .asData
-        ?.value
-        .overview;
+    final overview = ref.watch(
+      musicStatsControllerProvider.select((s) => s.value?.overview),
+    );
     final track =
         (_followsPlayback && overview != null
             ? _playbackTrack(overview, ref.read(playbackControllerProvider))
@@ -1863,11 +1857,9 @@ class _TrackGroupSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final native = ref
-        .watch(musicStatsControllerProvider)
-        .asData
-        ?.value
-        .overview;
+    final native = ref.watch(
+      musicStatsControllerProvider.select((s) => s.value?.overview),
+    );
     final supplemental = native == null || native.isDemo
         ? const <LibraryTrack>[]
         : tracks
@@ -2152,9 +2144,7 @@ class _GroupTrackRow extends ConsumerWidget {
     final theme = Theme.of(context);
     final artwork = ref.watch(trackArtworkProvider(track.id));
     final native = ref.watch(
-      musicStatsControllerProvider.select(
-        (value) => value.asData?.value.overview,
-      ),
+      musicStatsControllerProvider.select((value) => value.value?.overview),
     );
     final supplemental =
         native != null && !native.isDemo && _isOutsideLibrary(native, track);
@@ -2699,11 +2689,9 @@ class _TrackDetailsPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final overview = ref
-        .watch(musicStatsControllerProvider)
-        .asData
-        ?.value
-        .overview;
+    final overview = ref.watch(
+      musicStatsControllerProvider.select((s) => s.value?.overview),
+    );
     final artistTracks = overview == null
         ? const <LibraryTrack>[]
         : _tracksByArtist(overview, track.artist);
@@ -2863,11 +2851,9 @@ class _TrackLibraryContextPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final overview = ref
-        .watch(musicStatsControllerProvider)
-        .asData
-        ?.value
-        .overview;
+    final overview = ref.watch(
+      musicStatsControllerProvider.select((s) => s.value?.overview),
+    );
     final lyricsAsync = _watchTrackLyrics(ref, track);
     final lyrics = lyricsAsync.asData?.value?.trim();
     final isLoadingLyrics = lyricsAsync.isLoading;

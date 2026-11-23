@@ -5,12 +5,12 @@ enum SongBriefWidgetDataStore {
   static let suiteName = "group.app.songbrief.songbrief"
   static let summaryKey = "songbrief.widget.summary.v1"
   /// Mirrors the in-app lock for the widget extension, which cannot read the
-  /// app's standard defaults. It is refreshed on every summary write, so a lock
-  /// toggle reaches the widget with the next summary update.
+  /// app's standard defaults. Refreshed on both lock changes and summary writes.
   static let privacyLockedKey = "songbrief.widget.privacyLocked.v1"
   /// Flutter's shared_preferences stores `songbrief_app_lock_enabled_v1` with
   /// the `flutter.` prefix in the standard defaults.
   private static let appLockEnabledKey = "flutter.songbrief_app_lock_enabled_v1"
+  private static let summaryWriteLock = NSLock()
   private static let trendDayCount = 7
   private static let comparisonDayCount = trendDayCount * 2
   private static let widgetKinds = [
@@ -24,6 +24,28 @@ enum SongBriefWidgetDataStore {
       return
     }
     persist(summary, in: defaults)
+    reloadWidgetTimelines()
+  }
+
+  static func refreshPrivacy() {
+    guard let defaults = UserDefaults(suiteName: suiteName) else {
+      return
+    }
+    if !UserDefaults.standard.bool(forKey: appLockEnabledKey),
+       let summary = buildSummary(
+         from: SnapshotFileStore.readRecentSnapshots(limit: comparisonDayCount + 1),
+         snapshotCount: SnapshotFileStore.snapshotCount()
+       ) {
+      persist(summary, in: defaults)
+    } else {
+      summaryWriteLock.lock()
+      let locked = UserDefaults.standard.bool(forKey: appLockEnabledKey)
+      defaults.set(locked, forKey: privacyLockedKey)
+      if locked, let summary = defaults.dictionary(forKey: summaryKey) {
+        defaults.set(redactedSummary(summary, locked: true), forKey: summaryKey)
+      }
+      summaryWriteLock.unlock()
+    }
     reloadWidgetTimelines()
   }
 
@@ -54,6 +76,8 @@ enum SongBriefWidgetDataStore {
     _ summary: [String: Any]?,
     in defaults: UserDefaults
   ) {
+    summaryWriteLock.lock()
+    defer { summaryWriteLock.unlock() }
     let locked = UserDefaults.standard.bool(forKey: appLockEnabledKey)
     defaults.set(locked, forKey: privacyLockedKey)
     if let summary {

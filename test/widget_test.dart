@@ -1856,7 +1856,7 @@ class _NeverCompletingRefreshController extends MusicStatsController {
   Future<MusicStatsState> build() async => stats;
 
   @override
-  Future<void> refreshStatsSilently() => _refresh.future;
+  Future<void> refreshStats() => _refresh.future;
 
   void completeRefresh() {
     if (!_refresh.isCompleted) {

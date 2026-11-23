@@ -184,9 +184,11 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
               selected: active == category,
               selectedTileColor: theme.colorScheme.surfaceContainerHighest,
               selectedColor: theme.colorScheme.onSurface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(9),
-              ),
+              shape: active == null
+                  ? RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(9),
+                    )
+                  : const RoundedRectangleBorder(),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 10,
                 vertical: 4,

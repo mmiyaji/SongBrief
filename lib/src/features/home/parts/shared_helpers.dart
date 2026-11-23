@@ -248,11 +248,9 @@ class _RankingRow extends ConsumerWidget {
     final artwork = track == null
         ? const AsyncData<Uint8List?>(null)
         : ref.watch(trackArtworkProvider(track.id));
-    final nativeOverview = ref
-        .watch(musicStatsControllerProvider)
-        .asData
-        ?.value
-        .overview;
+    final nativeOverview = ref.watch(
+      musicStatsControllerProvider.select((s) => s.value?.overview),
+    );
     final nativeTrack = nativeOverview?.trackById(entry.representativeTrackId);
     final onTap = nativeOverview == null
         ? null
@@ -1313,9 +1311,8 @@ List<LibraryTrack> _tracksByListeningTime(Iterable<LibraryTrack> tracks) {
     if (byPlays != 0) {
       return byPlays;
     }
-    return _normalizeSearchText(
-      a.title,
-    ).compareTo(_normalizeSearchText(b.title));
+    return _normalizeSearchText(a.title)
+        .compareTo(_normalizeSearchText(b.title));
   });
   return List.unmodifiable(sorted);
 }
@@ -1548,9 +1545,8 @@ List<LibraryTrack> _sortLibraryTracks(
     if (primary != 0) {
       return primary;
     }
-    final byTitle = _normalizeSearchText(
-      a.title,
-    ).compareTo(_normalizeSearchText(b.title));
+    final byTitle = _normalizeSearchText(a.title)
+        .compareTo(_normalizeSearchText(b.title));
     if (byTitle != 0) {
       return byTitle;
     }
@@ -1652,9 +1648,8 @@ List<_LibraryGroupEntry> _libraryGroupsForMode(
     if (primary != 0) {
       return primary;
     }
-    return _normalizeSearchText(
-      a.title,
-    ).compareTo(_normalizeSearchText(b.title));
+    return _normalizeSearchText(a.title)
+        .compareTo(_normalizeSearchText(b.title));
   });
   return entries;
 }
@@ -1710,11 +1705,12 @@ List<_SnapshotTrendValue> _snapshotTrendValues(
     if (delta == null) {
       continue;
     }
-    valuesByDay[snapshotDateKey(snapshots[index].capturedAt)] =
-        _SnapshotTrendValue.fromDelta(
-          label: dateFormat.format(snapshots[index].capturedAt),
-          delta: delta,
-        );
+    valuesByDay[snapshotDateKey(
+      snapshots[index].capturedAt,
+    )] = _SnapshotTrendValue.fromDelta(
+      label: dateFormat.format(snapshots[index].capturedAt),
+      delta: delta,
+    );
   }
   for (final event in supplementalEvents) {
     final date = event.playedAt.toLocal();
@@ -1794,9 +1790,9 @@ List<_SmartListDefinition> _smartListsFor(
           .where((track) => track.playCount <= 1)
           .toList(growable: false)
         ..sort(
-          (a, b) => _normalizeSearchText(
-            a.title,
-          ).compareTo(_normalizeSearchText(b.title)),
+          (a, b) =>
+              _normalizeSearchText(a.title)
+                  .compareTo(_normalizeSearchText(b.title)),
         );
 
   final notInPlaylists =
@@ -2549,18 +2545,20 @@ List<_ActivityHeatmapDay> _activityHeatmapDays({
     );
     final eventKey = snapshotDateKey(relocation.event.playedAt.toLocal());
     valuesByDay[eventKey] = (valuesByDay[eventKey] ?? 0) + 1;
-    trackDeltasByDay.putIfAbsent(eventKey, () => <TrackCounterDelta>[]).add(
-      TrackCounterDelta(
-        id: relocation.event.track.id,
-        title: relocation.event.track.title,
-        artist: relocation.event.track.artist,
-        albumTitle: relocation.event.track.albumTitle,
-        albumArtist: relocation.event.track.albumArtist,
-        playDelta: 1,
-        skipDelta: 0,
-        listeningSecondsDelta: 0,
-      ),
-    );
+    trackDeltasByDay
+        .putIfAbsent(eventKey, () => <TrackCounterDelta>[])
+        .add(
+          TrackCounterDelta(
+            id: relocation.event.track.id,
+            title: relocation.event.track.title,
+            artist: relocation.event.track.artist,
+            albumTitle: relocation.event.track.albumTitle,
+            albumArtist: relocation.event.track.albumArtist,
+            playDelta: 1,
+            skipDelta: 0,
+            listeningSecondsDelta: 0,
+          ),
+        );
   }
 
   // Supplemental events never enter native snapshots. Observation events

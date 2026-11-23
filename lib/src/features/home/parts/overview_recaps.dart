@@ -12,20 +12,24 @@ class _RecapHighlightsPanel extends StatelessWidget {
   final bool historyPending;
 
   Widget _buildSummary(BuildContext context) {
+    final firstArtistListeningDates = _firstArtistListeningDates(history);
     final week = _periodRecap(
       history: history,
       period: _RecapPeriod.week,
       now: overview.generatedAt,
+      firstArtistListeningDates: firstArtistListeningDates,
     );
     final month = _periodRecap(
       history: history,
       period: _RecapPeriod.month,
       now: overview.generatedAt,
+      firstArtistListeningDates: firstArtistListeningDates,
     );
     final year = _periodRecap(
       history: history,
       period: _RecapPeriod.year,
       now: overview.generatedAt,
+      firstArtistListeningDates: firstArtistListeningDates,
     );
     return _RecapSummaryCard(
       overview: overview,
@@ -399,6 +403,11 @@ class _RecapSummaryCardContent extends StatelessWidget {
       _RecapShareScope.month => month.topTrack,
       _RecapShareScope.summary => _strongestRecapTrack(week, month, year),
     };
+    final newArtistCount = switch (shareScope) {
+      _RecapShareScope.week => week.newArtistCount,
+      _RecapShareScope.month => month.newArtistCount,
+      _RecapShareScope.summary => year.newArtistCount,
+    };
     final borderColor = Color.lerp(
       theme.colorScheme.outlineVariant,
       theme.colorScheme.primary,
@@ -535,12 +544,7 @@ class _RecapSummaryCardContent extends StatelessWidget {
                 _RecapLine(
                   icon: Icons.person_add_alt_rounded,
                   label: _t(context, 'New artists', '新しく聴いたアーティスト'),
-                  value: number.format(
-                    math.max(
-                      week.newArtistCount,
-                      math.max(month.newArtistCount, year.newArtistCount),
-                    ),
-                  ),
+                  value: number.format(newArtistCount),
                 ),
                 if (milestones.isNotEmpty) ...[
                   const SizedBox(height: 10),
@@ -1296,6 +1300,7 @@ _PeriodRecap _periodRecap({
   required SnapshotHistory history,
   required _RecapPeriod period,
   required DateTime now,
+  required List<DateTime> firstArtistListeningDates,
 }) {
   final snapshots = history.snapshots;
   if (snapshots.length < 2) {
@@ -1313,13 +1318,17 @@ _PeriodRecap _periodRecap({
     _RecapPeriod.week => DateTime(
       localNow.year,
       localNow.month,
-      localNow.day,
-    ).subtract(Duration(days: localNow.weekday - DateTime.monday)),
+      localNow.day - localNow.weekday + DateTime.monday,
+    ),
     _RecapPeriod.month => DateTime(localNow.year, localNow.month),
     _RecapPeriod.year => DateTime(localNow.year),
   };
   final previousPeriodStart = switch (period) {
-    _RecapPeriod.week => periodStart.subtract(const Duration(days: 7)),
+    _RecapPeriod.week => DateTime(
+      periodStart.year,
+      periodStart.month,
+      periodStart.day - 7,
+    ),
     _RecapPeriod.month => DateTime(periodStart.year, periodStart.month - 1),
     _RecapPeriod.year => DateTime(periodStart.year - 1),
   };
@@ -1334,7 +1343,6 @@ _PeriodRecap _periodRecap({
     );
   }
   final baseline = delta.previous;
-  final current = delta.current;
   final baselineDate = _localDateOnly(baseline.capturedAt);
   final previousPlayDelta = baselineDate.isBefore(periodStart)
       ? SnapshotHistory(
@@ -1353,24 +1361,76 @@ _PeriodRecap _periodRecap({
           artist: delta.trackDeltas.first.artist,
           playDelta: delta.trackDeltas.first.playDelta,
         );
-  final previousTracks = {for (final track in baseline.tracks) track.id: track};
-  final newArtists = <String>{};
-  for (final track in current.tracks) {
-    final previous = previousTracks[track.id];
-    if ((previous?.playCount ?? 0) == 0 && track.playCount > 0) {
-      newArtists.add(track.artist);
-    }
-  }
-
   return _PeriodRecap(
     playDelta: delta.totalPlayDelta,
     skipDelta: delta.totalSkipDelta,
     listeningSecondsDelta: delta.totalListeningSecondsDelta,
     observedDays: delta.observedDays,
-    newArtistCount: newArtists.length,
+    newArtistCount: firstArtistListeningDates
+        .where((date) => !date.isBefore(periodStart))
+        .length,
     previousPlayDelta: previousPlayDelta,
     topTrack: topTrack,
   );
+}
+
+/// Finds the earliest date each artist could have been heard, from all
+/// available track history. An undated imported count makes that date unknown.
+List<DateTime> _firstArtistListeningDates(SnapshotHistory history) {
+  final firstDates = <String, DateTime?>{};
+  final normalizedNames = <String, String>{};
+  final heardTracksByArtist = <String, Set<String>>{};
+  final whitespace = RegExp(r'\s+');
+  DailyLibrarySnapshot? previous;
+
+  for (final snapshot in history.snapshots) {
+    final compatiblePrevious =
+        previous != null && previous.hasCompatibleFilterProfileWith(snapshot)
+        ? previous
+        : null;
+    Map<String, TrackCounterSnapshot>? previousTracks;
+    for (final track in snapshot.tracks) {
+      if (track.id.isEmpty || track.playCount <= 0) continue;
+      final artist = normalizedNames.putIfAbsent(
+        track.artist,
+        () => track.artist.trim().toLowerCase().replaceAll(whitespace, ' '),
+      );
+      if (artist.isEmpty || artist == 'unknown artist') continue;
+      final knownDate = firstDates[artist];
+      if (knownDate == null && firstDates.containsKey(artist)) {
+        continue;
+      }
+      if (!heardTracksByArtist.putIfAbsent(artist, () => {}).add(track.id)) {
+        continue;
+      }
+
+      DateTime? earliest;
+      final lastPlayed = track.lastPlayedAt;
+      if (track.playCount == 1 &&
+          lastPlayed != null &&
+          !lastPlayed.isAfter(snapshot.capturedAt)) {
+        earliest = lastPlayed;
+      } else if (compatiblePrevious != null) {
+        previousTracks ??= {
+          for (final track in compatiblePrevious.tracks) track.id: track,
+        };
+        if (previousTracks[track.id]?.playCount == 0 &&
+            (lastPlayed == null ||
+                (!lastPlayed.isBefore(compatiblePrevious.capturedAt) &&
+                    !lastPlayed.isAfter(snapshot.capturedAt)))) {
+          earliest = compatiblePrevious.capturedAt;
+        }
+      }
+
+      if (earliest == null ||
+          knownDate == null ||
+          earliest.isBefore(knownDate)) {
+        firstDates[artist] = earliest;
+      }
+    }
+    previous = snapshot;
+  }
+  return firstDates.values.whereType<DateTime>().toList(growable: false);
 }
 
 List<LibraryTrack> _rediscoveryTracks(LibraryOverview overview) {

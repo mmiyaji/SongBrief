@@ -775,6 +775,106 @@ void main() {
     expect(find.text('Late Bloom'), findsWidgets);
   });
 
+  testWidgets(
+    'recap counts first-heard artists for the selected share period',
+    (tester) async {
+      final now = DateTime.now();
+      final weekStart = DateTime(
+        now.year,
+        now.month,
+        now.day - now.weekday + 1,
+      );
+      final monthStart = DateTime(now.year, now.month);
+      final yearStart = DateTime(now.year);
+      final baseline = (weekStart.isBefore(yearStart) ? weekStart : yearStart)
+          .subtract(const Duration(days: 1));
+
+      LibraryTrack song(
+        String id,
+        String artist,
+        int plays,
+        DateTime playedAt,
+      ) => _calendarTrack(
+        id,
+        id,
+        artist,
+        plays,
+      ).copyWith(lastPlayedAt: playedAt);
+      final anchor = _calendarTrack('anchor', 'Anchor', 'Anchor Artist', 0);
+      final overview = LibraryOverview.fromTracks([
+        anchor,
+        song('week-a', 'new   voices', 1, now),
+        song('week-b', ' New VOICES ', 1, now),
+        song('month', 'Month Artist', 1, monthStart),
+        song('year', 'Year Artist', 1, yearStart),
+        song('returning-new-song', 'returning act', 1, now),
+        song('imported', 'Imported Artist', 42, now),
+        song('unidentified', 'Unknown Artist', 1, now),
+      ], isDemo: false);
+      final history = SnapshotHistory(
+        snapshots: [
+          DailyLibrarySnapshot.fromOverview(
+            LibraryOverview.fromTracks([
+              anchor,
+              song(
+                'returning-old-song',
+                '  RETURNING  Act ',
+                10,
+                baseline.subtract(const Duration(days: 1)),
+              ),
+            ], isDemo: false),
+            capturedAt: baseline.subtract(const Duration(days: 1)),
+          ),
+          DailyLibrarySnapshot.fromOverview(
+            LibraryOverview.fromTracks([anchor], isDemo: false),
+            capturedAt: baseline,
+          ),
+          DailyLibrarySnapshot.fromOverview(overview, capturedAt: now),
+        ],
+      );
+      await _pumpOverview(
+        tester,
+        statsState: MusicStatsState(
+          authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+          overview: overview,
+          snapshotHistory: history,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openOverviewDisclosure(tester, 'Recap highlights');
+
+      void expectNewArtistCount(DateTime start) {
+        final count = [
+          now,
+          monthStart,
+          yearStart,
+        ].where((date) => !date.isBefore(start)).length;
+        final line = find.ancestor(
+          of: find.text('New artists'),
+          matching: find.byWidgetPredicate(
+            (widget) => widget.runtimeType.toString() == '_RecapLine',
+          ),
+        );
+        expect(
+          find.descendant(of: line, matching: find.text('$count')),
+          findsOneWidget,
+        );
+      }
+
+      expectNewArtistCount(weekStart);
+      for (final (scope, start) in [
+        ('Month', monthStart),
+        ('Summary', yearStart),
+      ]) {
+        final button = find.text(scope);
+        await _scrollOverviewDisclosureIntoView(tester, button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expectNewArtistCount(start);
+      }
+    },
+  );
+
   testWidgets('stale denied-access history is not shown as this period', (
     tester,
   ) async {

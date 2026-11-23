@@ -105,6 +105,11 @@ final statsRefreshInFlightProvider =
       StatsRefreshInFlightController.new,
     );
 
+final manualStatsRefreshFailureProvider =
+    NotifierProvider<ManualStatsRefreshFailureController, Object?>(
+      ManualStatsRefreshFailureController.new,
+    );
+
 final snapshotRefreshDiagnosticsProvider =
     FutureProvider.autoDispose<SnapshotRefreshDiagnostics>((ref) {
       return ref
@@ -196,6 +201,13 @@ class StatsRefreshInFlightController extends Notifier<bool> {
   void set(bool value) {
     state = value;
   }
+}
+
+class ManualStatsRefreshFailureController extends Notifier<Object?> {
+  @override
+  Object? build() => null;
+
+  void report() => state = Object();
 }
 
 class RankingScopeController extends Notifier<RankingScope> {
@@ -467,7 +479,10 @@ class StartupOverviewController extends Notifier<MusicStatsState?> {
 }
 
 class MusicStatsController extends AsyncNotifier<MusicStatsState> {
+  Future<MusicStatsState>? _pendingBuild;
   Future<void>? _refreshInFlight;
+  Ref? _refreshRef;
+  bool _manualRefreshRequested = false;
   Future<void> _snapshotHistoryOperationTail = Future<void>.value();
 
   void _reportLoadProgress(LibraryLoadProgress? progress) {
@@ -476,31 +491,41 @@ class MusicStatsController extends AsyncNotifier<MusicStatsState> {
   }
 
   @override
-  Future<MusicStatsState> build() async {
-    final loadingPreviewDelay = _startupLoadingPreviewDelay();
+  Future<MusicStatsState> build() {
+    final pending = _buildStats(publishPreview: !state.hasValue);
+    _pendingBuild = pending;
+    return pending.whenComplete(() {
+      if (identical(_pendingBuild, pending)) _pendingBuild = null;
+    });
+  }
+
+  Future<MusicStatsState> _buildStats({required bool publishPreview}) async {
+    final loadingPreviewDelay = publishPreview
+        ? _startupLoadingPreviewDelay()
+        : Duration.zero;
     ref.watch(musicStatsRepositoryProvider);
     var disposed = false;
     ref.onDispose(() => disposed = true);
     await ref.watch(musicDataPreferencesReadyProvider.future);
+    final repository = ref.read(musicStatsRepositoryProvider);
     _reportLoadProgress(null);
     final startupOverview = ref.read(startupOverviewProvider.notifier);
     startupOverview.publish(null);
     final next = await _runSnapshotHistoryOperation(() async {
       try {
-        return await ref
-            .read(musicStatsRepositoryProvider)
-            .load(
+        return await repository.load(
           onProgress: (progress) {
             if (!disposed) _reportLoadProgress(progress);
           },
-              onOverviewReady: loadingPreviewDelay > Duration.zero
-                  ? null
-                  : (overview) {
-                      if (!disposed && overview.overview.hasTracks) {
-                        startupOverview.publish(overview);
-                      }
-                    },
-            );
+          onOverviewReady:
+              !publishPreview || loadingPreviewDelay > Duration.zero
+              ? null
+              : (overview) {
+                  if (!disposed && overview.overview.hasTracks) {
+                    startupOverview.publish(overview);
+                  }
+                },
+        );
       } finally {
         if (!disposed) startupOverview.publish(null);
       }
@@ -612,19 +637,24 @@ class MusicStatsController extends AsyncNotifier<MusicStatsState> {
   }
 
   Future<void> refreshStats() {
-    return _refreshStats(showLoading: true);
+    return _refreshStats(manual: true);
   }
 
   Future<void> refreshStatsSilently() {
-    return _refreshStats(showLoading: false);
+    return _refreshStats(manual: false);
   }
 
-  Future<void> _refreshStats({required bool showLoading}) {
+  Future<void> _refreshStats({required bool manual}) {
+    final current = state;
+    final refreshRef = ref;
     final inFlight = _refreshInFlight;
-    if (inFlight != null) {
+    if (inFlight != null && identical(_refreshRef, refreshRef)) {
+      _manualRefreshRequested = _manualRefreshRequested || manual;
       return inFlight;
     }
-    final mode = showLoading ? 'manual' : 'silent';
+    _manualRefreshRequested = manual;
+    _refreshRef = refreshRef;
+    final mode = manual ? 'manual' : 'silent';
     unawaited(
       ref
           .read(appAnalyticsProvider)
@@ -632,15 +662,24 @@ class MusicStatsController extends AsyncNotifier<MusicStatsState> {
     );
     final inFlightIndicator = ref.read(statsRefreshInFlightProvider.notifier)
       ..set(true);
+    var disposed = false;
+    final removeDisposeListener = refreshRef.onDispose(() => disposed = true);
     late final Future<void> operation;
-    operation = _load(showLoading: showLoading).whenComplete(() {
-      if (identical(_refreshInFlight, operation)) {
-        _refreshInFlight = null;
-        if (ref.mounted) {
-          inFlightIndicator.set(false);
-        }
-      }
-    });
+    operation =
+        _load(
+          current: current,
+          mode: mode,
+          isCurrent: () => !disposed && refreshRef.mounted,
+        ).whenComplete(() {
+          removeDisposeListener();
+          if (identical(_refreshInFlight, operation)) {
+            _refreshInFlight = null;
+            _refreshRef = null;
+            if (ref.mounted) {
+              inFlightIndicator.set(false);
+            }
+          }
+        });
     _refreshInFlight = operation;
     return operation;
   }
@@ -714,58 +753,70 @@ class MusicStatsController extends AsyncNotifier<MusicStatsState> {
     }
   }
 
-  Future<void> _load({required bool showLoading}) async {
-    final previous = state.asData?.value;
-    if (showLoading) {
+  Future<void> _load({
+    required AsyncValue<MusicStatsState> current,
+    required String mode,
+    required bool Function() isCurrent,
+  }) async {
+    // A preference change may already have started loading the new library.
+    final joinReload = current.isLoading && !current.hasError;
+    final showLoading = !joinReload && !current.hasValue;
+    if (showLoading && _manualRefreshRequested) {
       _reportLoadProgress(null);
       state = const AsyncLoading();
     }
-    final next = await AsyncValue.guard(
-      () => _runSnapshotHistoryOperation(
-        () => ref
-            .read(musicStatsRepositoryProvider)
-            .load(onProgress: showLoading ? _reportLoadProgress : null),
-      ),
-    );
-    state = switch (next) {
-      AsyncData() => next,
-      AsyncError() when !showLoading && previous != null => AsyncData(previous),
-      _ => next,
-    };
-    if (state.hasValue) {
-      _refreshRecentHistory(state.requireValue);
-      final overview = state.requireValue.overview;
-      if (!overview.isDemo) {
-        unawaited(HomeWidgetBridge.update(state.requireValue.snapshotHistory));
+    final repository = ref.read(musicStatsRepositoryProvider);
+    final next = await AsyncValue.guard(() {
+      if (joinReload) return _pendingBuild ?? future;
+      return _runSnapshotHistoryOperation(
+        () => repository.load(
+          onProgress: showLoading
+              ? (progress) {
+                  if (isCurrent()) _reportLoadProgress(progress);
+                }
+              : null,
+        ),
+      );
+    });
+    if (!isCurrent()) return;
+    if (next.hasError) {
+      if (!state.hasValue && !joinReload) {
+        state = next;
+      } else if (state.hasValue && _manualRefreshRequested) {
+        ref.read(manualStatsRefreshFailureProvider.notifier).report();
       }
       unawaited(
         ref
             .read(appAnalyticsProvider)
-            .logEvent(
-              'library_refresh_completed',
-              parameters: {
-                'mode': showLoading ? 'manual' : 'silent',
-                'source': overview.isDemo ? 'demo' : 'music_library',
-                'track_count': overview.totalTracks,
-                'artist_count': overview.totalArtists,
-                'album_count': overview.totalAlbums,
-              },
-            ),
+            .logEvent('library_refresh_failed', parameters: {'mode': mode}),
       );
-      unawaited(ref.read(playbackControllerProvider.notifier).syncWithPlayer());
+      return;
+    }
+    final refreshed = next.requireValue;
+    final overview = refreshed.overview;
+    if (!joinReload) {
+      state = next;
+      _refreshRecentHistory(refreshed);
       if (!overview.isDemo) {
+        unawaited(HomeWidgetBridge.update(refreshed.snapshotHistory));
         unawaited(syncCloudSnapshots());
       }
-    } else if (next.hasError) {
-      unawaited(
-        ref
-            .read(appAnalyticsProvider)
-            .logEvent(
-              'library_refresh_failed',
-              parameters: {'mode': showLoading ? 'manual' : 'silent'},
-            ),
-      );
     }
+    unawaited(ref.read(playbackControllerProvider.notifier).syncWithPlayer());
+    unawaited(
+      ref
+          .read(appAnalyticsProvider)
+          .logEvent(
+            'library_refresh_completed',
+            parameters: {
+              'mode': mode,
+              'source': overview.isDemo ? 'demo' : 'music_library',
+              'track_count': overview.totalTracks,
+              'artist_count': overview.totalArtists,
+              'album_count': overview.totalAlbums,
+            },
+          ),
+    );
   }
 }
 
