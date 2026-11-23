@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:songbrief/src/app.dart';
 import 'package:songbrief/src/features/home/home_controller.dart';
 import 'package:songbrief/src/settings/app_preferences.dart';
+import 'package:songbrief/src/theme/app_theme.dart';
 
 void main() {
   for (final section in HomeSection.values) {
@@ -61,6 +63,65 @@ void main() {
         await _expectSettingsDetail(tester, 'privacy', 'アプリロック');
         await _expectSettingsDetail(tester, 'about', 'ライセンス');
       }
+    });
+  }
+
+  for (final (style, label) in [
+    (SongBriefThemeStyle.retroRadio, 'レトロラジオ'),
+    (SongBriefThemeStyle.recordShopLabels, 'レコード店ラベル'),
+    (SongBriefThemeStyle.studioMonitor, 'スタジオモニター'),
+  ]) {
+    testWidgets('selects and restores the ${style.name} theme', (tester) async {
+      const preferenceKey = 'songbrief_theme_style_v1';
+      SharedPreferences.setMockInitialValues({
+        preferenceKey: 'ember',
+        'songbrief_theme_brightness_v1': 'light',
+      });
+      await _pumpSection(
+        tester,
+        language: AppLanguage.japanese,
+        section: HomeSection.settings,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('エンバー'), findsOneWidget);
+
+      final selector = find.text('テーマ');
+      await tester.tap(selector);
+      await tester.pumpAndSettle();
+      final option = find.text(label);
+      await tester.ensureVisible(option);
+      await tester.pumpAndSettle();
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+
+      final expected = buildSongBriefTheme(
+        style: style,
+        brightness: Brightness.light,
+      );
+      expect(option, findsOneWidget);
+      expect(
+        Theme.of(tester.element(option)).colorScheme,
+        expected.colorScheme,
+      );
+
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.reload();
+      expect(preferences.getString(preferenceKey), style.name);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await _pumpSection(
+        tester,
+        language: AppLanguage.japanese,
+        section: HomeSection.settings,
+      );
+      await tester.pumpAndSettle();
+
+      expect(option, findsOneWidget);
+      expect(
+        Theme.of(tester.element(option)).colorScheme,
+        expected.colorScheme,
+      );
     });
   }
 

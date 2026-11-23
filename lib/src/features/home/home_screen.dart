@@ -317,6 +317,27 @@ String _themeStyleLabel(BuildContext context, SongBriefThemeStyle style) {
     SongBriefThemeStyle.grove => _t(context, 'Grove', 'グローブ'),
     SongBriefThemeStyle.pulse => _t(context, 'Pulse', 'パルス'),
     SongBriefThemeStyle.muse => _t(context, 'Muse', 'ミューズ'),
+    SongBriefThemeStyle.retroRadio => _t(
+      context,
+      'Retro Radio',
+      'レトロラジオ',
+      zh: '复古收音机',
+      ko: '레트로 라디오',
+    ),
+    SongBriefThemeStyle.recordShopLabels => _t(
+      context,
+      'Record Shop Labels',
+      'レコード店ラベル',
+      zh: '唱片店标签',
+      ko: '레코드 숍 라벨',
+    ),
+    SongBriefThemeStyle.studioMonitor => _t(
+      context,
+      'Studio Monitor',
+      'スタジオモニター',
+      zh: '录音室监听',
+      ko: '스튜디오 모니터',
+    ),
   };
 }
 
@@ -361,6 +382,27 @@ String _themeStyleDescription(BuildContext context, SongBriefThemeStyle style) {
       context,
       'Violet, teal, and amber accents with a softer tone.',
       'バイオレット、ティール、アンバーを柔らかく組み合わせたテーマです。',
+    ),
+    SongBriefThemeStyle.retroRadio => _t(
+      context,
+      'Warm ivory and amber inspired by vintage radio dials.',
+      '昔のラジオの目盛りを思わせる、温かいアイボリーと琥珀色。',
+      zh: '以老式收音机刻度盘为灵感，搭配暖象牙色和琥珀色。',
+      ko: '빈티지 라디오 눈금을 떠올리게 하는 따뜻한 아이보리와 호박색.',
+    ),
+    SongBriefThemeStyle.recordShopLabels => _t(
+      context,
+      'Paper tones and muted inks from record shop labels.',
+      'レコード店の値札を思わせる、生成りと落ち着いたインクの色。',
+      zh: '以唱片店标签为灵感，搭配纸张底色和柔和的墨色。',
+      ko: '레코드 숍 가격표에서 가져온 종이색과 차분한 잉크색.',
+    ),
+    SongBriefThemeStyle.studioMonitor => _t(
+      context,
+      'Neutral greys and green accents inspired by studio meters.',
+      'スタジオのレベルメーターを思わせる、グレーと控えめな緑。',
+      zh: '以录音室电平表为灵感，搭配中性灰色和低调的绿色。',
+      ko: '스튜디오 레벨 미터를 떠올리게 하는 회색과 차분한 녹색.',
     ),
   };
 }
