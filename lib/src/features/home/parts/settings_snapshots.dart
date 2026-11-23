@@ -12,6 +12,9 @@ class _ListeningRecordsSetting extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshotRecordingEnabled = ref.watch(snapshotRecordingProvider);
+    final hasSupplementalRecords = ref.watch(
+      hasSavedSupplementalRecordsProvider,
+    );
     final history = stats.snapshotHistory;
     final oldestSnapshot = history.snapshots.isEmpty
         ? null
@@ -98,7 +101,13 @@ class _ListeningRecordsSetting extends ConsumerWidget {
                         zh: '示例记录',
                         ko: '샘플 기록',
                       )
-                    : _t(context, 'Listening record history', '聴取記録の履歴'),
+                    : _t(
+                        context,
+                        'Daily record history',
+                        '日々の記録の履歴',
+                        zh: '每日记录历史',
+                        ko: '일일 기록 내역',
+                      ),
                 value:
                     '${_dayCountLabel(context, history.snapshotCount)} / $rangeLabel',
                 valuePlaceholder: pendingValue,
@@ -109,7 +118,8 @@ class _ListeningRecordsSetting extends ConsumerWidget {
                   onPressed:
                       historyPending ||
                           stats.overview.isDemo ||
-                          history.snapshotCount == 0
+                          (history.snapshotCount == 0 &&
+                              !hasSupplementalRecords)
                       ? null
                       : () => _showListeningRecordManagementSheet(
                           context,

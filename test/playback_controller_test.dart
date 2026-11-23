@@ -29,6 +29,180 @@ const _librarySong = LibraryTrack(
 );
 
 void main() {
+  test('native playback snapshot preserves numeric native ID provenance', () {
+    final snapshot = MusicPlaybackSnapshot.fromPlatformValue({
+      'trackId': '1234567890',
+      'isPlaying': true,
+      'title': 'Same Song',
+      'artist': 'Same Artist',
+      'albumTitle': 'Album',
+    });
+    expect(snapshot?.trackId, '1234567890');
+    expect(snapshot?.trackIdIsLibraryId, isTrue);
+  });
+
+  test('playback identity does not cross known native song IDs', () {
+    const album = LibraryTrack(
+      id: '1234567890',
+      title: 'Same Song',
+      artist: 'Same Artist',
+      albumTitle: 'Album',
+      duration: Duration(minutes: 3),
+      playCount: 0,
+      skipCount: 0,
+      isCloudItem: false,
+    );
+    const single = LibraryTrack(
+      id: '1234567891',
+      title: 'Same Song',
+      artist: 'Same Artist',
+      albumTitle: 'Single',
+      duration: Duration(minutes: 3),
+      playCount: 0,
+      skipCount: 0,
+      isCloudItem: false,
+    );
+    const nativePlayback = PlaybackState(
+      activeTrackId: '1234567890',
+      activeTrackIdIsLibraryId: true,
+      nowPlaying: album,
+    );
+    expect(nativePlayback.isTrackActive('1234567891', track: single), isFalse);
+    expect(nativePlayback.isTrackActive('1234567890', track: album), isTrue);
+  });
+
+  test('native persistent ID wins over a matching catalog alias', () async {
+    final catalog = LibraryTrackCatalog()
+      ..replace([
+        LibraryTrack(
+          id: '1234567890',
+          title: 'Library Song',
+          artist: 'Library Artist',
+          albumTitle: 'Library Album',
+          appleMusicStoreId: '456789',
+          duration: const Duration(minutes: 3),
+          playCount: 1,
+          skipCount: 0,
+          isCloudItem: false,
+        ),
+      ]);
+    final repository = _FakeMusicStatsRepository(
+      libraryCatalog: catalog,
+      currentPlaybackOverride: MusicPlaybackSnapshot.fromPlatformValue({
+        'trackId': '9999999999',
+        'trackIdIsLibraryId': true,
+        'appleMusicStoreId': '456789',
+        'isPlaying': true,
+        'title': 'Library Song',
+        'artist': 'Library Artist',
+        'albumTitle': 'Library Album',
+      }),
+    );
+    final container = ProviderContainer(
+      overrides: [musicStatsRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    await container.read(playbackControllerProvider.notifier).syncWithPlayer();
+    final state = container.read(playbackControllerProvider);
+    expect(state.activeTrackId, '9999999999');
+    expect(state.nowPlaying?.id, '9999999999');
+    expect(state.activeTrackIdIsLibraryId, isTrue);
+  });
+
+  test('catalog playback fallback requires a matching known album', () {
+    const album = LibraryTrack(
+      id: 'library-album',
+      title: 'Same Song',
+      artist: 'Same Artist',
+      albumTitle: 'Album',
+      appleMusicStoreId: '123456',
+      duration: Duration(minutes: 3),
+      playCount: 0,
+      skipCount: 0,
+      isCloudItem: false,
+    );
+    const single = LibraryTrack(
+      id: 'library-single',
+      title: 'Same Song',
+      artist: 'Same Artist',
+      albumTitle: 'Single',
+      appleMusicStoreId: '654321',
+      duration: Duration(minutes: 3),
+      playCount: 0,
+      skipCount: 0,
+      isCloudItem: false,
+    );
+    const catalogPlayback = PlaybackState(
+      activeTrackId: '123456',
+      nowPlaying: LibraryTrack(
+        id: '123456',
+        appleMusicStoreId: '123456',
+        title: 'Same Song',
+        artist: 'Same Artist',
+        albumTitle: 'Album',
+        duration: Duration(minutes: 3),
+        playCount: 0,
+        skipCount: 0,
+        isCloudItem: false,
+      ),
+    );
+    expect(
+      catalogPlayback.isTrackActive('library-album', track: album),
+      isTrue,
+    );
+    expect(
+      catalogPlayback.isTrackActive('library-single', track: single),
+      isFalse,
+    );
+  });
+
+  test('an external edition with a conflicting catalog ID remains outside the library', () async {
+    const library = LibraryTrack(
+      id: '42',
+      title: 'Song',
+      artist: 'Artist',
+      albumTitle: 'Album',
+      appleMusicStoreId: '456789',
+      duration: Duration(minutes: 3),
+      playCount: 2,
+      skipCount: 0,
+      isCloudItem: false,
+    );
+    final catalog = LibraryTrackCatalog()..replace([library]);
+    final repository = _FakeMusicStatsRepository(
+      libraryCatalog: catalog,
+      overview: LibraryOverview.fromTracks([library], isDemo: false),
+      currentPlaybackOverride: MusicPlaybackSnapshot.fromPlatformValue({
+        'appleMusicStoreId': '789012',
+        'isPlaying': true,
+        'title': library.title,
+        'artist': library.artist,
+        'albumTitle': library.albumTitle,
+      }),
+    );
+    final container = ProviderContainer(
+      overrides: [musicStatsRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    await container.read(musicStatsControllerProvider.future);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.syncWithPlayer();
+    final state = container.read(playbackControllerProvider);
+    expect(state.nowPlaying?.appleMusicStoreId, '789012');
+    expect(state.isTrackPlaying(library.id, track: library), isFalse);
+    expect(
+      container
+          .read(visibleOutsideLibraryPlaysProvider)
+          .single
+          .appleMusicStoreId,
+      '789012',
+    );
+    expect(uniqueHistoryTracks([state.nowPlaying!, library]), hasLength(2));
+    await controller.toggleTrack(library.id);
+    expect(repository.playTrackCalls, 1);
+    expect(repository.pauseCalls, 0);
+  });
+
   test(
     'external ID uses library identity and pauses without replacing queue',
     () async {
@@ -36,9 +210,11 @@ void main() {
         overview: LibraryOverview.fromTracks([_librarySong], isDemo: false),
         currentPlaybackOverride: MusicPlaybackSnapshot.fromPlatformValue({
           'trackId': 'external-99',
+          'trackIdIsLibraryId': false,
           'isPlaying': true,
           'title': 'Library Song',
           'artist': 'Library Artist',
+          'albumTitle': 'Library Album',
         }),
       );
       final container = ProviderContainer(
@@ -69,9 +245,11 @@ void main() {
           overview: LibraryOverview.empty(isDemo: false),
           currentPlaybackOverride: MusicPlaybackSnapshot.fromPlatformValue({
             'trackId': excludedId,
+            'trackIdIsLibraryId': false,
             'isPlaying': true,
             'title': 'Library Song',
             'artist': 'Library Artist',
+            'albumTitle': 'Library Album',
           }),
         );
         final container = ProviderContainer(
@@ -246,6 +424,7 @@ void main() {
         libraryCatalog: catalog,
         currentPlaybackOverride: MusicPlaybackSnapshot.fromPlatformValue({
           'trackId': 'different-player-id',
+          'trackIdIsLibraryId': false,
           'appleMusicStoreId': '1536479228',
           'title': 'snow drop',
           'artist': "L'Arc-en-Ciel",

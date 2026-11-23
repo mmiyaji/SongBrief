@@ -446,11 +446,13 @@ class SnapshotSyncResult {
 class MusicPlaybackSnapshot {
   const MusicPlaybackSnapshot({
     this.trackId,
+    this.trackIdIsLibraryId = false,
     required this.isPlaying,
     this.track,
   });
 
   final String? trackId;
+  final bool trackIdIsLibraryId;
   final bool isPlaying;
 
   /// The player's own description of the current song, which also covers
@@ -472,18 +474,28 @@ class MusicPlaybackSnapshot {
     final artist = rawArtist is String ? rawArtist.trim() : '';
     final rawAlbum = value['albumTitle'];
     final rawDuration = value['durationSeconds'];
+    final rawStoreId = value['appleMusicStoreId'];
+    final storeId = rawStoreId is String
+        ? validAppleMusicCatalogId(rawStoreId)
+        : null;
     return MusicPlaybackSnapshot(
       trackId: trackId,
+      // The native bridge only includes trackId for a real MPMediaItem
+      // persistent ID. Keep the explicit override for other platform clients
+      // and fixtures, while inferring native identity for older bridge builds.
+      trackIdIsLibraryId: value['trackIdIsLibraryId'] is bool
+          ? value['trackIdIsLibraryId'] as bool
+          : trackId != null,
       isPlaying: value['isPlaying'] == true,
       track: title.isEmpty
           ? null
           : LibraryTrack(
-              id: trackId ?? 'now-playing:$title|$artist',
-              appleMusicStoreId: value['appleMusicStoreId'] is String
-                  ? validAppleMusicCatalogId(
-                      value['appleMusicStoreId'] as String,
-                    )
-                  : null,
+              id:
+                  trackId ??
+                  (storeId == null
+                      ? 'now-playing:$title|$artist'
+                      : 'musickit:$storeId'),
+              appleMusicStoreId: storeId,
               title: title,
               artist: artist.isEmpty ? 'Unknown Artist' : artist,
               albumTitle: rawAlbum is String && rawAlbum.trim().isNotEmpty

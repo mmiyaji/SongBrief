@@ -602,7 +602,7 @@ void main() {
     expect(tester.getSize(caption).height, songCaptionHeight);
   });
 
-  testWidgets('total-only snapshot days do not show a zero winner', (
+  testWidgets('aggregate-only snapshot days do not report activity', (
     tester,
   ) async {
     final now = DateTime.now();
@@ -655,7 +655,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openExpandedListeningMaps(tester);
-    expect(find.text('Song detail is unavailable for this day.'), findsWidgets);
     // Other overview cards also have a "Top song" label; check the calendar.
     final calendarCard = find
         .byKey(const ValueKey('activity-card-content'))
@@ -673,7 +672,7 @@ void main() {
         .last;
     expect(
       tester.widget<Semantics>(todayCell).properties.label,
-      isNot(contains('Unavailable Detail')),
+      contains('No record'),
     );
     expect(
       find.descendant(of: todayCell, matching: find.text('0')),

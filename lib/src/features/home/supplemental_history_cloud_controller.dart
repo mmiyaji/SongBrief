@@ -158,7 +158,7 @@ class SupplementalHistoryCloudController
     if (payload == null) return const SupplementalListeningHistory.empty();
     final decoded = jsonDecode(payload);
     if (decoded is! Map ||
-        decoded['version'] != 1 ||
+        !SupplementalListeningHistory.supportsFormat(decoded) ||
         decoded['entries'] is! List) {
       throw const FormatException('Invalid supplemental history payload');
     }

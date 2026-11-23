@@ -257,7 +257,7 @@ void main() {
     );
   });
 
-  test('track gain cannot cover events when total native delta is zero', () {
+  test('a reset does not cancel a play on another track', () {
     DailyLibrarySnapshot paired(DateTime at, int songCount, int otherCount) {
       final song = TrackCounterSnapshot(
         id: 'native',
@@ -302,7 +302,7 @@ void main() {
         events: [event],
         dailyOnly: true,
       ),
-      [event],
+      isEmpty,
     );
   });
 

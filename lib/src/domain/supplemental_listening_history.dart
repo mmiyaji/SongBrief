@@ -5,12 +5,51 @@ import 'library_track.dart';
 /// Confirmed minimum plays: each actual song/timestamp pair contributes once.
 /// An undated history row proves at most one play until a dated row is seen.
 class SupplementalListeningHistory {
-  const SupplementalListeningHistory.empty() : _entries = const [];
+  const SupplementalListeningHistory.empty()
+    : _entries = const [],
+      _clearedThroughMicros = null;
 
-  SupplementalListeningHistory._(Iterable<_HistoryEntry> entries)
-    : _entries = List.unmodifiable(entries);
+  SupplementalListeningHistory._(
+    Iterable<_HistoryEntry> entries, [
+    this._clearedThroughMicros,
+  ]) : _entries = List.unmodifiable(entries);
 
   final List<_HistoryEntry> _entries;
+  final int? _clearedThroughMicros;
+  DateTime? get clearedThrough => _clearedThroughMicros == null
+      ? null
+      : DateTime.fromMicrosecondsSinceEpoch(_clearedThroughMicros, isUtc: true);
+
+  SupplementalListeningHistory clearThrough(DateTime cutoff) {
+    final micros = cutoff.microsecondsSinceEpoch;
+    if ((_clearedThroughMicros ?? 0) >= micros) return this;
+    return SupplementalListeningHistory._(_entriesAfter(micros), micros);
+  }
+
+  Iterable<_HistoryEntry> _entriesAfter(int? cutoff) sync* {
+    if (cutoff == null || cutoff == _clearedThroughMicros) {
+      yield* _entries;
+      return;
+    }
+    for (final entry in _entries) {
+      final dates = entry.dates.where((date) => date > cutoff).toSet();
+      final observed = entry.firstObservedAt;
+      final keptObservation = observed != null && observed > cutoff
+          ? observed
+          : null;
+      // Undated evidence cannot establish a play after the deletion cutoff.
+      if (dates.isEmpty && keptObservation == null) continue;
+      final newest = dates.isEmpty
+          ? null
+          : dates.reduce((a, b) => a > b ? a : b);
+      yield _HistoryEntry(
+        _withDate(entry.track, newest),
+        Set.unmodifiable(dates),
+        entry.aliases,
+        firstObservedAt: keptObservation,
+      );
+    }
+  }
 
   List<LibraryTrack> get tracks => List.unmodifiable(
     _entries.map(
@@ -76,7 +115,12 @@ class SupplementalListeningHistory {
   /// timestamp is available. Sorting the input evidence makes the result
   /// independent of which device is the receiver.
   SupplementalListeningHistory merge(SupplementalListeningHistory other) {
-    final source = [..._entries, ...other._entries]
+    final localCutoff = _clearedThroughMicros;
+    final remoteCutoff = other._clearedThroughMicros;
+    final cutoff = (localCutoff ?? 0) >= (remoteCutoff ?? 0)
+        ? localCutoff
+        : remoteCutoff;
+    final source = [..._entriesAfter(cutoff), ...other._entriesAfter(cutoff)]
       ..sort((a, b) {
         final byKey = _key(a.track).compareTo(_key(b.track));
         if (byKey != 0) return byKey;
@@ -158,8 +202,7 @@ class SupplementalListeningHistory {
         firstObservedAt: _minNullable(entry.firstObservedAt, observedAt),
       );
     }
-    result = SupplementalListeningHistory._(mergedEntries);
-    return result;
+    return SupplementalListeningHistory._(mergedEntries, cutoff);
   }
 
   /// Records proof of playback, not a MusicKit completion timestamp. Repeated
@@ -221,6 +264,15 @@ class SupplementalListeningHistory {
     for (final track in tracks) {
       final observationTime = observationTimesByTrack?[track];
       final hasObservation = observedAt != null || observationTime != null;
+      final timestamp = hasObservation
+          ? null
+          : track.lastPlayedAt?.microsecondsSinceEpoch;
+      final evidenceTime =
+          observationTime ?? observedAt?.microsecondsSinceEpoch ?? timestamp;
+      final cutoff = _clearedThroughMicros;
+      if (cutoff != null && (evidenceTime == null || evidenceTime <= cutoff)) {
+        continue;
+      }
       final storeId = _storeId(track);
       final metadata = _metadata(track);
       final song = jsonEncode([
@@ -237,8 +289,6 @@ class SupplementalListeningHistory {
                     ? songWithoutStoreId[song]
                     : unknownAlbumWithoutStoreId[song]);
       final previous = index == null ? null : entries[index];
-      final playedAt = hasObservation ? null : track.lastPlayedAt;
-      final timestamp = playedAt?.microsecondsSinceEpoch;
       if (previous != null &&
           previous.aliases.contains(metadata) &&
           (track.appleMusicUrl == null ||
@@ -283,14 +333,19 @@ class SupplementalListeningHistory {
         indexEntry(index);
       }
     }
-    return changed ? SupplementalListeningHistory._(entries) : this;
+    return changed
+        ? SupplementalListeningHistory._(entries, _clearedThroughMicros)
+        : this;
   }
 
   String encode() {
     final entries = [..._entries]
       ..sort((a, b) => _key(a.track).compareTo(_key(b.track)));
     return jsonEncode({
-      'version': 1,
+      // 1.2.8 refuses to overwrite a cloud record with an unknown version.
+      'version': _clearedThroughMicros == null ? 1 : 2,
+      if (_clearedThroughMicros != null)
+        'clearedThroughMicros': _clearedThroughMicros,
       'entries': entries
           .map(
             (entry) => {'track': _trackMap(entry.track), ..._entryMap(entry)},
@@ -303,7 +358,7 @@ class SupplementalListeningHistory {
     if (source == null) return const SupplementalListeningHistory.empty();
     try {
       final data = jsonDecode(source) as Map<String, dynamic>;
-      if (data['version'] != 1) {
+      if (!supportsFormat(data)) {
         return const SupplementalListeningHistory.empty();
       }
       final entries = <_HistoryEntry>[];
@@ -326,10 +381,19 @@ class SupplementalListeningHistory {
           ),
         );
       }
-      return SupplementalListeningHistory._(entries);
+      final cutoff = data['clearedThroughMicros'];
+      final history = SupplementalListeningHistory._(entries);
+      if (cutoff is! int || cutoff <= 0) return history;
+      return history.clearThrough(DateTime.fromMicrosecondsSinceEpoch(cutoff));
     } on Object {
       return const SupplementalListeningHistory.empty();
     }
+  }
+
+  static bool supportsFormat(Map<dynamic, dynamic> data) {
+    final cutoff = data['clearedThroughMicros'];
+    if (cutoff != null && (cutoff is! int || cutoff <= 0)) return false;
+    return data['version'] == 1 || (data['version'] == 2 && cutoff != null);
   }
 }
 

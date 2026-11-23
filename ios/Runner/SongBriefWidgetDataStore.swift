@@ -104,9 +104,7 @@ enum SongBriefWidgetDataStore {
         // A raw capture from the caller can be stale (especially after a
         // profile change), so it may extend an equivalent persisted profile
         // but never replace a persisted profile for the same day.
-        let persistedSignature = persisted["filterSignature"] as? String
-        let suppliedSignature = suppliedSnapshot["filterSignature"] as? String
-        if persistedSignature == suppliedSignature {
+        if filterSignature(in: persisted) == filterSignature(in: suppliedSnapshot) {
           snapshotsByDate[dateKey] = mergeSnapshots(
             persisted,
             with: suppliedSnapshot
@@ -175,13 +173,9 @@ enum SongBriefWidgetDataStore {
       return []
     }
 
-    let latestSignature = latest["filterSignature"] as? String
     var snapshotsByDate: [String: [String: Any]] = [:]
     for snapshot in snapshots {
-      guard
-        let dateKey = snapshot["dateKey"] as? String,
-        (snapshot["filterSignature"] as? String) == latestSignature
-      else {
+      guard let dateKey = snapshot["dateKey"] as? String else {
         continue
       }
       snapshotsByDate[dateKey] = mergeSnapshots(
@@ -201,28 +195,16 @@ enum SongBriefWidgetDataStore {
       }
       let currentDateKey = dateKey(for: date)
       let previousDateKey = dateKey(for: previousDate)
-      let current = snapshotsByDate[currentDateKey]
-      let previous = snapshotsByDate[previousDateKey]
-      let hasData = current != nil && previous != nil
-      let playDelta = hasData
-        ? max(
-          0,
-          integer(current?["totalPlayCount"]) -
-            integer(previous?["totalPlayCount"])
-        )
-        : 0
-      let listeningSecondsDelta = hasData
-        ? max(
-          0,
-          integer(current?["totalListeningSeconds"]) -
-            integer(previous?["totalListeningSeconds"])
-        )
-        : 0
+      let delta = snapshotsByDate[currentDateKey].flatMap { current in
+        snapshotsByDate[previousDateKey].flatMap { previous in
+          comparableDelta(previous: previous, current: current, includeTopTrack: false)
+        }
+      }
       return [
         "dateKey": currentDateKey,
-        "playDelta": playDelta,
-        "listeningSecondsDelta": listeningSecondsDelta,
-        "hasData": hasData,
+        "playDelta": delta?["playDelta"] ?? 0,
+        "listeningSecondsDelta": delta?["listeningSecondsDelta"] ?? 0,
+        "hasData": delta != nil,
       ]
     }
   }
@@ -255,11 +237,15 @@ enum SongBriefWidgetDataStore {
 
   private static func comparableDelta(
     previous: [String: Any],
-    current: [String: Any]
+    current: [String: Any],
+    includeTopTrack: Bool = true
   ) -> [String: Any]? {
     guard
-      (previous["filterSignature"] as? String) ==
-        (current["filterSignature"] as? String)
+      filterSignature(in: previous) == filterSignature(in: current),
+      let previousTracks = previous["tracks"] as? [[String: Any]],
+      let currentTracks = current["tracks"] as? [[String: Any]],
+      !previousTracks.isEmpty,
+      !currentTracks.isEmpty
     else {
       return nil
     }
@@ -281,77 +267,96 @@ enum SongBriefWidgetDataStore {
       observedDays = 0
     }
 
-    let previousTracks = Dictionary(
-      uniqueKeysWithValues: (previous["tracks"] as? [[String: Any]] ?? [])
-        .compactMap { track -> (String, [String: Any])? in
-          guard let id = track["id"] as? String else {
-            return nil
-          }
-          return (id, track)
-        }
-    )
-    var trackDeltas: [[String: Any]] = []
-    for track in current["tracks"] as? [[String: Any]] ?? [] {
-      guard
-        let id = track["id"] as? String,
-        let previousTrack = previousTracks[id]
-      else {
+    let previousByID = trackCountersByID(previousTracks)
+    var hasSharedTrack = false
+    var totalPlayDelta = 0
+    var totalSkipDelta = 0
+    var totalListeningSecondsDelta = 0
+    var trackDeltas: [[String]: [String: Any]] = [:]
+    for (id, track) in trackCountersByID(currentTracks) {
+      guard let previousTrack = previousByID[id] else {
         continue
       }
+      hasSharedTrack = true
+      let currentPlays = integer(track["playCount"])
       let playDelta = positiveDifference(
-        integer(track["playCount"]),
-        integer(previousTrack["playCount"])
+        currentPlays,
+        max(0, integer(previousTrack["playCount"]))
       )
       let skipDelta = positiveDifference(
         integer(track["skipCount"]),
         integer(previousTrack["skipCount"])
       )
-      guard playDelta > 0 || skipDelta > 0 else {
+      totalPlayDelta += playDelta
+      totalSkipDelta += skipDelta
+      if playDelta > 0 {
+        let duration = max(0, integer(track["listeningSeconds"])) / currentPlays
+        totalListeningSecondsDelta += duration * playDelta
+      }
+      guard includeTopTrack, playDelta > 0 || skipDelta > 0 else {
         continue
       }
-      trackDeltas.append([
-        "id": id,
-        "title": track["title"] as? String ?? "",
-        "artist": track["artist"] as? String ?? "",
-        "playDelta": playDelta,
-        "skipDelta": skipDelta,
-        "listeningSecondsDelta": positiveDifference(
-          integer(track["listeningSeconds"]),
-          integer(previousTrack["listeningSeconds"])
-        ),
-      ])
+      let identity = ["title", "artist", "albumTitle"].map {
+        string(track[$0]).lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      }
+      var combined = trackDeltas[identity] ?? [:]
+      if combined.isEmpty || id < string(combined["id"]) {
+        combined["id"] = id
+        combined["title"] = string(track["title"])
+        combined["artist"] = string(track["artist"])
+      }
+      combined["playDelta"] = integer(combined["playDelta"]) + playDelta
+      combined["skipDelta"] = integer(combined["skipDelta"]) + skipDelta
+      trackDeltas[identity] = combined
     }
-    trackDeltas.sort {
-      let playOrder = integer($0["playDelta"]) - integer($1["playDelta"])
-      if playOrder != 0 {
-        return playOrder > 0
+    guard hasSharedTrack else { return nil }
+    let topTrack = trackDeltas.values.min {
+      let plays = integer($0["playDelta"])
+      let otherPlays = integer($1["playDelta"])
+      if plays != otherPlays {
+        return plays > otherPlays
       }
-      let skipOrder = integer($0["skipDelta"]) - integer($1["skipDelta"])
-      if skipOrder != 0 {
-        return skipOrder > 0
+      let skips = integer($0["skipDelta"])
+      let otherSkips = integer($1["skipDelta"])
+      if skips != otherSkips {
+        return skips > otherSkips
       }
-      return string($0["title"]) < string($1["title"])
+      return (string($0["title"]), string($0["id"])) <
+        (string($1["title"]), string($1["id"]))
     }
 
     var result: [String: Any] = [
-      "playDelta": positiveDifference(
-        integer(current["totalPlayCount"]),
-        integer(previous["totalPlayCount"])
-      ),
-      "skipDelta": positiveDifference(
-        integer(current["totalSkipCount"]),
-        integer(previous["totalSkipCount"])
-      ),
-      "listeningSecondsDelta": positiveDifference(
-        integer(current["totalListeningSeconds"]),
-        integer(previous["totalListeningSeconds"])
-      ),
+      "playDelta": totalPlayDelta,
+      "skipDelta": totalSkipDelta,
+      "listeningSecondsDelta": totalListeningSecondsDelta,
       "observedDays": observedDays,
     ]
-    if let topTrack = trackDeltas.first {
+    if let topTrack {
       result["topTrack"] = topTrack
     }
     return result
+  }
+
+  /// Mirrors the Dart decoder's selection when a legacy payload repeats an ID.
+  private static func trackCountersByID(
+    _ tracks: [[String: Any]]
+  ) -> [String: [String: Any]] {
+    var byID: [String: [String: Any]] = [:]
+    for track in tracks {
+      let id = string(track["id"]).trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !id.isEmpty else { continue }
+      if let existing = byID[id] {
+        let playCount = integer(track["playCount"])
+        let existingPlayCount = integer(existing["playCount"])
+        guard playCount > existingPlayCount ||
+          playCount == existingPlayCount &&
+          integer(track["skipCount"]) > integer(existing["skipCount"]) else {
+          continue
+        }
+      }
+      byID[id] = track
+    }
+    return byID
   }
 
   private static func positiveDifference(_ current: Int, _ previous: Int) -> Int {
@@ -396,6 +401,10 @@ enum SongBriefWidgetDataStore {
 
   private static func string(_ value: Any?) -> String {
     value as? String ?? ""
+  }
+
+  private static func filterSignature(in snapshot: [String: Any]) -> String {
+    string(snapshot["filterSignature"]).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   private static var gregorianCalendar: Calendar {

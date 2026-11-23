@@ -685,10 +685,9 @@ List<TrackCounterSnapshot> _mergeTrackCounters(
       genre: track.genre ?? previous.genre,
       playCount: math.max(previous.playCount, track.playCount),
       skipCount: math.max(previous.skipCount, track.skipCount),
-      listeningSeconds: math.max(
-        previous.listeningSeconds,
-        track.listeningSeconds,
-      ),
+      listeningSeconds: previous.playCount > track.playCount
+          ? previous.listeningSeconds
+          : track.listeningSeconds,
       lastPlayedAt: _latestDate(previous.lastPlayedAt, track.lastPlayedAt),
     );
   }

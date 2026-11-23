@@ -3309,15 +3309,11 @@ IconData _sectionSelectedIcon(HomeSection section) {
 /// the player's own description (songs streamed without being added to the
 /// library never appear in the Music library query).
 LibraryTrack? _playbackTrack(LibraryOverview overview, PlaybackState playback) {
-  final byId = overview.trackById(playback.activeTrackId);
-  if (byId != null) return byId;
   final nowPlaying = playback.nowPlaying;
-  if (nowPlaying == null) return null;
-  final title = nowPlaying.title.trim().toLowerCase();
-  for (final track in overview.tracksForArtist(nowPlaying.artist)) {
-    if (track.title.trim().toLowerCase() == title) return track;
+  if (playback.activeTrackIdIsLibraryId || nowPlaying == null) {
+    return overview.trackById(playback.activeTrackId) ?? nowPlaying;
   }
-  return nowPlaying;
+  return matchPlaybackInOverview(overview, nowPlaying) ?? nowPlaying;
 }
 
 /// Whether [track] is outside the Music library, so its plays are not counted.

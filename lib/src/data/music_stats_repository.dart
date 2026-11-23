@@ -58,6 +58,34 @@ class LibraryTrackCatalog {
           ?.where((candidate) => sameHistoryTrack(candidate, track))
           .firstOrNull;
 
+  /// Conservative identity resolution for the current player item. A supplied
+  /// catalog ID is authoritative; metadata fallback requires a known, unique
+  /// same-album row.
+  LibraryTrack? matchPlaybackTrack(
+    LibraryTrack track, {
+    bool nativeId = false,
+  }) {
+    if (nativeId) return _byId[track.id];
+    final storeId = _validStoreId(track.appleMusicStoreId);
+    if (storeId != null) return _byAppleMusicStoreId[storeId];
+    final byId = _byId[track.id];
+    if (byId != null) return byId;
+    final album = _normalizedAlbum(track.albumTitle);
+    if (album.isEmpty) return null;
+    final matches =
+        (_byDescription[_description(track)] ?? const <LibraryTrack>[])
+            .where(
+              (candidate) => _normalizedAlbum(candidate.albumTitle) == album,
+            )
+            .toList(growable: false);
+    return matches.length == 1 ? matches.single : null;
+  }
+
+  static String _normalizedAlbum(String value) {
+    final album = value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    return album == 'unknown album' ? '' : album;
+  }
+
   static String? _validStoreId(String? value) {
     return validAppleMusicCatalogId(value);
   }
@@ -102,6 +130,11 @@ class MusicStatsRepository {
 
   LibraryTrack? libraryTrackMatching(LibraryTrack track) =>
       libraryCatalog?.match(track);
+
+  LibraryTrack? playbackTrackMatching(
+    LibraryTrack track, {
+    bool nativeId = false,
+  }) => libraryCatalog?.matchPlaybackTrack(track, nativeId: nativeId);
 
   Future<List<LibraryTrack>> fetchRecentlyPlayedTracks() async {
     final client = _client;

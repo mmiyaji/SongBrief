@@ -8,6 +8,8 @@ final class RunnerTests: XCTestCase {
   func testSupplementalCloudPayloadValidationAndRevisionDecision() {
     XCTAssertTrue(SnapshotCloudSync.validateSupplementalPayload("{\"version\":1,\"entries\":[]}"))
     XCTAssertFalse(SnapshotCloudSync.validateSupplementalPayload("{\"version\":2,\"entries\":[]}"))
+    XCTAssertTrue(SnapshotCloudSync.validateSupplementalPayload("{\"version\":2,\"clearedThroughMicros\":1795000000000000,\"entries\":[]}"))
+    XCTAssertFalse(SnapshotCloudSync.validateSupplementalPayload("{\"version\":2,\"clearedThroughMicros\":0,\"entries\":[]}"))
     XCTAssertFalse(SnapshotCloudSync.validateSupplementalPayload("{\"version\":1}"))
     XCTAssertFalse(SnapshotCloudSync.validateSupplementalPayload("not json"))
     XCTAssertTrue(SnapshotCloudSync.supplementalRevisionMatches(expected: nil, current: nil))
@@ -261,6 +263,19 @@ final class RunnerTests: XCTestCase {
     XCTAssertEqual(merged["filterSignature"] as? String, "same")
   }
 
+  func testSnapshotMergeKeepsCorrectedSecondsWithTheirPlayCount() throws {
+    let older = snapshot(capturedAt: 100, signature: "same", plays: 100)
+    var newer = snapshot(capturedAt: 200, signature: "same", plays: 101)
+    var tracks = try XCTUnwrap(newer["tracks"] as? [[String: Any]])
+    tracks[0]["listeningSeconds"] = 101 * 170
+    newer["tracks"] = tracks
+    for merged in [SnapshotMerge.merge(older, newer), SnapshotMerge.merge(newer, older)] {
+      let track = try XCTUnwrap((merged["tracks"] as? [[String: Any]])?.first)
+      XCTAssertEqual(number(track["playCount"]), 101)
+      XCTAssertEqual(number(track["listeningSeconds"]), 101 * 170)
+    }
+  }
+
   func testSnapshotMergeUsesConservativeCountersWhenFilterProfileChanges() {
     let unfiltered = snapshot(capturedAt: 100, signature: "old", plays: 8)
     let filtered = snapshot(capturedAt: 200, signature: "new", plays: 3)
@@ -409,6 +424,11 @@ final class RunnerTests: XCTestCase {
       "filterSignature": signature,
       "totalPlayCount": plays,
       "totalListeningSeconds": plays * 60,
+      "tracks": [[
+        "id": "track-1",
+        "playCount": plays,
+        "listeningSeconds": plays * 60,
+      ]],
     ]
   }
 

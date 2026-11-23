@@ -281,6 +281,32 @@ void main() {
     },
   );
 
+  test(
+    'same-day merging retains seconds from the matching play count',
+    () async {
+      final store = FileSnapshotStore(
+        directoryProvider: () async => snapshotDirectory,
+      );
+      final earlier = _snapshotWithValues(
+        capturedAt: DateTime(2026, 7, 7, 8),
+        playCount: 100,
+        filterSignature: 'same',
+      );
+      final corrected = _snapshotWithValues(
+        capturedAt: DateTime(2026, 7, 7, 20),
+        playCount: 101,
+        durationSeconds: 170,
+        filterSignature: 'same',
+      );
+      await store.writeSnapshot(earlier);
+      await store.writeSnapshot(corrected);
+      await store.writeSnapshot(earlier);
+      final track = (await store.loadHistory()).latest!.tracks.single;
+      expect(track.playCount, 101);
+      expect(track.listeningSeconds, 101 * 170);
+    },
+  );
+
   test('same-day writes do not max-merge different filter profiles', () async {
     final store = FileSnapshotStore(
       directoryProvider: () async => snapshotDirectory,
@@ -495,6 +521,7 @@ DailyLibrarySnapshot _snapshotWithValues({
   required DateTime capturedAt,
   required int playCount,
   required String filterSignature,
+  int durationSeconds = 180,
 }) {
   return DailyLibrarySnapshot(
     dateKey: snapshotDateKey(capturedAt),
@@ -503,7 +530,7 @@ DailyLibrarySnapshot _snapshotWithValues({
     trackCount: 1,
     totalPlayCount: playCount,
     totalSkipCount: 0,
-    totalListeningSeconds: playCount * 180,
+    totalListeningSeconds: playCount * durationSeconds,
     tracks: [
       TrackCounterSnapshot(
         id: 'track-1',
@@ -512,7 +539,7 @@ DailyLibrarySnapshot _snapshotWithValues({
         albumTitle: 'Tracked Album',
         playCount: playCount,
         skipCount: 0,
-        listeningSeconds: playCount * 180,
+        listeningSeconds: playCount * durationSeconds,
         lastPlayedAt: capturedAt,
       ),
     ],

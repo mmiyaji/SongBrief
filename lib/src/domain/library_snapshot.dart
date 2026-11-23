@@ -218,21 +218,21 @@ class SnapshotHistory {
       return null;
     }
 
-    var baselineIndex = segmentStart;
+    DailyLibrarySnapshot? baseline;
     final periodDate = _dateOnly(period);
     for (var index = segmentStart; index < snapshots.length - 1; index += 1) {
       final snapshot = snapshots[index];
+      if (snapshot.tracks.isEmpty) continue;
       final isBaseline = includePeriodDate
           ? !_dateOnly(snapshot.capturedAt).isAfter(periodDate)
           : snapshot.capturedAt.isBefore(period);
-      if (isBaseline) {
-        baselineIndex = index;
+      if (isBaseline || baseline == null) {
+        baseline = snapshot;
       }
     }
-    return SnapshotDelta.compare(
-      previous: snapshots[baselineIndex],
-      current: current,
-    );
+    return baseline == null
+        ? null
+        : SnapshotDelta.compare(previous: baseline, current: current);
   }
 
   int get snapshotCount => snapshots.length;
@@ -347,37 +347,63 @@ class SnapshotDelta {
   static SnapshotDelta? compare({
     required DailyLibrarySnapshot previous,
     required DailyLibrarySnapshot current,
+    bool includeTrackDeltas = true,
   }) {
-    if (!previous.hasCompatibleFilterProfileWith(current)) {
+    // Aggregate-only records cannot distinguish listening from library changes.
+    if (!previous.hasCompatibleFilterProfileWith(current) ||
+        previous.tracks.isEmpty ||
+        current.tracks.isEmpty) {
       return null;
     }
     final previousTracks = {
-      for (final track in previous.tracks) track.id: track,
+      for (final track in previous.tracks)
+        if (track.id.isNotEmpty) track.id: track,
     };
+    var totalPlayDelta = 0;
+    var hasSharedTrack = false;
+    var totalSkipDelta = 0;
+    var totalListeningSecondsDelta = 0;
     final trackDeltasByIdentity = <String, TrackCounterDelta>{};
     for (final track in current.tracks) {
       final baseline = previousTracks[track.id];
       if (baseline == null) {
         continue;
       }
-      // Most daily records leave most songs unchanged. Such rows never
-      // contribute to trackDeltas, even if listening duration changed.
-      if (track.playCount <= baseline.playCount &&
-          track.skipCount <= baseline.skipCount) {
+      hasSharedTrack = true;
+      final playDelta = _positiveDelta(
+        track.playCount,
+        baseline.playCount < 0 ? 0 : baseline.playCount,
+      );
+      totalPlayDelta += playDelta;
+      final skipDelta = _positiveDelta(track.skipCount, baseline.skipCount);
+      totalSkipDelta += skipDelta;
+      // Stored seconds are duration times lifetime plays. Apply today's
+      // duration only to the plays gained since the baseline.
+      final listeningSecondsDelta =
+          playDelta == 0 || track.listeningSeconds <= 0
+          ? 0
+          : (track.listeningSeconds ~/ track.playCount) * playDelta;
+      totalListeningSecondsDelta += listeningSecondsDelta;
+      if (!includeTrackDeltas || (playDelta == 0 && skipDelta == 0)) {
         continue;
       }
-      final delta = TrackCounterDelta.compare(
-        previous: baseline,
-        current: track,
+      final delta = TrackCounterDelta(
+        id: track.id,
+        title: track.title,
+        artist: track.artist,
+        albumTitle: track.albumTitle,
+        albumArtist: track.albumArtist,
+        playDelta: playDelta,
+        skipDelta: skipDelta,
+        listeningSecondsDelta: listeningSecondsDelta,
       );
-      if (delta.playDelta > 0 || delta.skipDelta > 0) {
-        final identity = _trackCounterIdentity(track);
-        final existing = trackDeltasByIdentity[identity];
-        trackDeltasByIdentity[identity] = existing == null
-            ? delta
-            : existing.merge(delta);
-      }
+      final identity = _trackCounterIdentity(track);
+      final existing = trackDeltasByIdentity[identity];
+      trackDeltasByIdentity[identity] = existing == null
+          ? delta
+          : existing.merge(delta);
     }
+    if (!hasSharedTrack) return null;
     final trackDeltas = trackDeltasByIdentity.values.toList();
     trackDeltas.sort((a, b) {
       final byPlays = b.playDelta.compareTo(a.playDelta);
@@ -394,21 +420,13 @@ class SnapshotDelta {
     return SnapshotDelta(
       previous: previous,
       current: current,
-      observedDays: _dateOnly(
-        current.capturedAt,
-      ).difference(_dateOnly(previous.capturedAt)).inDays.abs(),
-      totalPlayDelta: _positiveDelta(
-        current.totalPlayCount,
-        previous.totalPlayCount,
-      ),
-      totalSkipDelta: _positiveDelta(
-        current.totalSkipCount,
-        previous.totalSkipCount,
-      ),
-      totalListeningSecondsDelta: _positiveDelta(
-        current.totalListeningSeconds,
-        previous.totalListeningSeconds,
-      ),
+      observedDays: _dateOnly(current.capturedAt)
+          .difference(_dateOnly(previous.capturedAt))
+          .inDays
+          .abs(),
+      totalPlayDelta: totalPlayDelta,
+      totalSkipDelta: totalSkipDelta,
+      totalListeningSecondsDelta: totalListeningSecondsDelta,
       trackDeltas: List.unmodifiable(trackDeltas),
     );
   }
@@ -439,25 +457,6 @@ class TrackCounterDelta {
   final int playDelta;
   final int skipDelta;
   final int listeningSecondsDelta;
-
-  factory TrackCounterDelta.compare({
-    required TrackCounterSnapshot previous,
-    required TrackCounterSnapshot current,
-  }) {
-    return TrackCounterDelta(
-      id: current.id,
-      title: current.title,
-      artist: current.artist,
-      albumTitle: current.albumTitle,
-      albumArtist: current.albumArtist,
-      playDelta: _positiveDelta(current.playCount, previous.playCount),
-      skipDelta: _positiveDelta(current.skipCount, previous.skipCount),
-      listeningSecondsDelta: _positiveDelta(
-        current.listeningSeconds,
-        previous.listeningSeconds,
-      ),
-    );
-  }
 
   TrackCounterDelta merge(TrackCounterDelta other) {
     return TrackCounterDelta(

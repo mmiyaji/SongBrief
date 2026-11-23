@@ -126,6 +126,70 @@ final class WidgetBackgroundTests: XCTestCase {
     XCTAssertNil(summary["topTrackPlayDelta"])
   }
 
+  func testTodayAndWeeklyTotalsUseOnlySharedTrackGains() throws {
+    var previous = snapshot(dateKey: "2026-07-20", capturedAt: 100, plays: 10)
+    var current = snapshot(dateKey: "2026-07-21", capturedAt: 200, plays: 100)
+    previous["tracks"] = [
+      ["id": "steady", "playCount": 5, "skipCount": 2, "listeningSeconds": 300],
+      ["id": "removed", "playCount": 5, "listeningSeconds": 300],
+      ["id": "duration", "playCount": 1, "listeningSeconds": 20],
+    ] as [[String: Any]]
+    current["tracks"] = [
+      ["id": "steady", "playCount": 4, "skipCount": 10, "listeningSeconds": 500],
+      ["id": "steady", "playCount": 8, "skipCount": 4, "listeningSeconds": 480],
+      ["id": "added", "playCount": 92, "listeningSeconds": 5_520],
+      ["id": "duration", "playCount": 1, "listeningSeconds": 40],
+    ] as [[String: Any]]
+
+    let summary = try XCTUnwrap(SongBriefWidgetDataStore.buildSummary(from: [previous, current]))
+    let daily = try XCTUnwrap(summary["dailyPlayDeltas"] as? [[String: Any]])
+
+    XCTAssertEqual(number(summary["playDelta"]), 3)
+    XCTAssertEqual(number(summary["skipDelta"]), 2)
+    XCTAssertEqual(number(summary["listeningSecondsDelta"]), 180)
+    XCTAssertEqual(number(summary["recent7PlayDelta"]), 3)
+    XCTAssertEqual(number(summary["recent7ListeningSecondsDelta"]), 180)
+    XCTAssertEqual(number(daily.last?["playDelta"]), 3)
+    XCTAssertEqual(number(daily.last?["listeningSecondsDelta"]), 180)
+  }
+
+  func testDurationCorrectionAppliesOnlyToNewPlays() throws {
+    let previous = snapshot(dateKey: "2026-07-20", capturedAt: 100, plays: 100, seconds: 18_000)
+    for duration in [179, 181] {
+      let current = snapshot(dateKey: "2026-07-21", capturedAt: 200, plays: 101, seconds: 101 * duration)
+      let summary = try XCTUnwrap(SongBriefWidgetDataStore.buildSummary(from: [previous, current]))
+      XCTAssertEqual(number(summary["listeningSecondsDelta"]), duration)
+      XCTAssertEqual(number(summary["recent7ListeningSecondsDelta"]), duration)
+    }
+  }
+
+  func testDisjointLibrariesAreUnobservedAndSharedUnchangedTracksAreObserved() throws {
+    var previous = snapshot(dateKey: "2026-07-20", capturedAt: 100, plays: 5)
+    previous["tracks"] = [["id": "old", "playCount": 5]] as [[String: Any]]
+    let current = snapshot(dateKey: "2026-07-21", capturedAt: 200, plays: 5)
+    let next = snapshot(dateKey: "2026-07-22", capturedAt: 300, plays: 5)
+    let replaced = try XCTUnwrap(SongBriefWidgetDataStore.buildSummary(from: [previous, current]))
+    XCTAssertEqual(replaced["hasComparableDelta"] as? Bool, false)
+    XCTAssertEqual(number(replaced["recent7ObservedDays"]), 0)
+    let unchanged = try XCTUnwrap(SongBriefWidgetDataStore.buildSummary(from: [previous, current, next]))
+    XCTAssertEqual(unchanged["hasComparableDelta"] as? Bool, true)
+    XCTAssertEqual(number(unchanged["playDelta"]), 0)
+    XCTAssertEqual(number(unchanged["recent7ObservedDays"]), 1)
+  }
+
+  func testAggregateOnlySnapshotsAreUnavailable() throws {
+    var previous = snapshot(dateKey: "2026-07-20", capturedAt: 100, plays: 10)
+    previous.removeValue(forKey: "tracks")
+    let current = snapshot(dateKey: "2026-07-21", capturedAt: 200, plays: 100)
+
+    let summary = try XCTUnwrap(SongBriefWidgetDataStore.buildSummary(from: [previous, current]))
+    let daily = try XCTUnwrap(summary["dailyPlayDeltas"] as? [[String: Any]])
+
+    XCTAssertEqual(summary["hasComparableDelta"] as? Bool, false)
+    XCTAssertEqual(daily.last?["hasData"] as? Bool, false)
+    XCTAssertEqual(number(summary["recent7ObservedDays"]), 0)
+  }
+
   func testRedactedSummaryStripsTrackFieldsOnlyWhileLocked() throws {
     let snapshots = [
       snapshot(dateKey: "2026-07-20", capturedAt: 100, plays: 10),

@@ -72,11 +72,16 @@ enum SnapshotCloudSync {
           let data = payload.data(using: .utf8),
           let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
           let version = object["version"] as? NSNumber,
-          version.intValue == 1,
           object["entries"] is [Any] else {
       return false
     }
-    return true
+    if object["clearedThroughMicros"] == nil {
+      return version == 1
+    }
+    guard let cutoff = object["clearedThroughMicros"] as? Int64, cutoff > 0 else {
+      return false
+    }
+    return version == 1 || version == 2
   }
 
   static func supplementalPayload(fromCloud storedPayload: String) -> String? {
@@ -1748,7 +1753,7 @@ final class SnapshotOperationCoordinator {
 /// replaces the prior observation so excluded tracks cannot survive forever.
 enum SnapshotMerge {
   private static let counterKeys = [
-    "playCount", "skipCount", "listeningSeconds", "lastPlayedAtMillis",
+    "playCount", "skipCount", "lastPlayedAtMillis",
   ]
 
   static func normalized(_ snapshot: [String: Any]) -> [String: Any] {
@@ -1868,6 +1873,11 @@ enum SnapshotMerge {
         continue
       }
       var mergedTrack = track
+      // Seconds and play count describe one observation. Taking independent
+      // maxima invents a duration when a newer scan corrects the track length.
+      let playObservation = intValue(existing["playCount"]) > intValue(track["playCount"])
+        ? existing : track
+      mergedTrack["listeningSeconds"] = playObservation["listeningSeconds"]
       for key in counterKeys {
         let maxValue = max(intValue(existing[key]), intValue(track[key]))
         if maxValue > 0 || existing[key] != nil || track[key] != nil {

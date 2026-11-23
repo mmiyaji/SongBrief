@@ -22,6 +22,9 @@ import '../../data/supplemental_history_cloud_client.dart';
 import 'supplemental_history_cloud_controller.dart';
 import 'supplemental_history_controller.dart';
 
+export 'supplemental_history_controller.dart'
+    show outsideLibraryPlaysPreferenceKey, recentAppleMusicPlaysPreferenceKey;
+
 enum TrendRange { week, month, year }
 
 class RankingFocus {
@@ -358,6 +361,7 @@ class ForegroundLibraryRefresh {
 class PlaybackState {
   const PlaybackState({
     this.activeTrackId,
+    this.activeTrackIdIsLibraryId = false,
     this.nowPlaying,
     this.isPlaying = false,
     this.isBusy = false,
@@ -365,6 +369,7 @@ class PlaybackState {
   });
 
   final String? activeTrackId;
+  final bool activeTrackIdIsLibraryId;
 
   /// The player's description of the current song, used when the song is not
   /// in the library (for example, streamed from an Apple Music playlist).
@@ -375,14 +380,36 @@ class PlaybackState {
 
   bool get hasActiveTrack => activeTrackId != null;
 
-  bool isTrackActive(String trackId, {LibraryTrack? track}) =>
-      activeTrackId == trackId ||
-      (track != null &&
-          nowPlaying != null &&
-          track.artist.trim().toLowerCase() ==
-              nowPlaying!.artist.trim().toLowerCase() &&
-          track.title.trim().toLowerCase() ==
-              nowPlaying!.title.trim().toLowerCase());
+  bool isTrackActive(String trackId, {LibraryTrack? track}) {
+    if (activeTrackId == trackId) return true;
+    // A numeric Apple Music catalog ID can describe a catalog result that
+    // maps to a library row with a different native ID. Never use metadata to
+    // override a different native library identity.
+    if (activeTrackIdIsLibraryId || track == null || nowPlaying == null) {
+      return false;
+    }
+    final storeId = validAppleMusicCatalogId(nowPlaying!.appleMusicStoreId);
+    if (storeId == null ||
+        storeId != validAppleMusicCatalogId(track.appleMusicStoreId)) {
+      return false;
+    }
+    String normalized(String value) =>
+        value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final current = nowPlaying!;
+    if (normalized(track.artist) != normalized(current.artist) ||
+        normalized(track.title) != normalized(current.title)) {
+      return false;
+    }
+    final album = normalized(track.albumTitle);
+    final currentAlbum = normalized(current.albumTitle);
+    // Album data is required for a catalog-ID fallback: title and artist
+    // alone can refer to separate album and single library entries.
+    return album.isNotEmpty &&
+        currentAlbum.isNotEmpty &&
+        album != 'unknown album' &&
+        currentAlbum != 'unknown album' &&
+        album == currentAlbum;
+  }
 
   bool isTrackPlaying(String trackId, {LibraryTrack? track}) =>
       isPlaying && isTrackActive(trackId, track: track);
@@ -398,6 +425,11 @@ class PlaybackState {
       activeTrackId: keepActiveTrack
           ? activeTrackId ?? this.activeTrackId
           : activeTrackId,
+      activeTrackIdIsLibraryId: keepActiveTrack
+          ? activeTrackId == null
+                ? activeTrackIdIsLibraryId
+                : activeTrackIdIsLibraryId
+          : false,
       nowPlaying: keepActiveTrack ? nowPlaying : null,
       isPlaying: isPlaying ?? this.isPlaying,
       isBusy: isBusy ?? this.isBusy,
@@ -627,12 +659,25 @@ class MusicStatsController extends AsyncNotifier<MusicStatsState> {
 
   Future<SnapshotHistory?> clearSnapshotHistory() async {
     _ensureMutableSnapshotHistory();
+    final requestedAt = DateTime.now();
     return _runSnapshotHistoryOperation(() async {
       final history = await ref
           .read(musicStatsRepositoryProvider)
           .clearSnapshotHistory();
       _replaceSnapshotHistory(history);
       await HomeWidgetBridge.update(history);
+      if (ref.mounted) {
+        await ref
+            .read(supplementalHistoryProvider.notifier)
+            .clearThrough(requestedAt);
+      }
+      if (ref.mounted) {
+        unawaited(
+          ref
+              .read(supplementalHistoryCloudControllerProvider.notifier)
+              .syncCloud(),
+        );
+      }
       return history;
     });
   }
@@ -731,7 +776,26 @@ Duration _startupLoadingPreviewDelay() {
   return const Duration(seconds: 4);
 }
 
-const outsideLibraryPlaysPreferenceKey = 'songbrief_outside_library_plays_v1';
+final hasSavedSupplementalRecordsProvider = Provider<bool>(
+  (ref) => ref.watch(
+    supplementalHistoryProvider.select((history) => history.totalPlayCount > 0),
+  ),
+);
+
+final _supplementalHistoryCutoffProvider = Provider<DateTime?>(
+  (ref) => ref.watch(
+    supplementalHistoryProvider.select((history) => history.clearedThrough),
+  ),
+);
+
+Iterable<LibraryTrack> _confirmedAfter(
+  Iterable<LibraryTrack> tracks,
+  DateTime? cutoff,
+) {
+  if (cutoff == null) return tracks;
+  return tracks.where((track) => track.lastPlayedAt?.isAfter(cutoff) ?? false);
+}
+
 const _maxOutsideLibraryPlays = 50;
 
 final outsideLibraryPlaysProvider =
@@ -776,8 +840,6 @@ final visibleOutsideLibraryPlaysProvider = Provider<List<LibraryTrack>>((ref) {
 });
 
 /// Supplemental Apple Music history is isolated from counters and snapshots.
-const recentAppleMusicPlaysPreferenceKey = 'songbrief_apple_music_recent_v1';
-
 final recentAppleMusicPlaysProvider =
     NotifierProvider<RecentAppleMusicPlaysController, List<LibraryTrack>>(
       RecentAppleMusicPlaysController.new,
@@ -793,6 +855,10 @@ class RecentAppleMusicPlaysController extends Notifier<List<LibraryTrack>> {
 
   @override
   List<LibraryTrack> build() {
+    final cutoff = ref.read(_supplementalHistoryCutoffProvider);
+    ref.listen(_supplementalHistoryCutoffProvider, (_, cutoff) {
+      state = List.unmodifiable(_confirmedAfter(state, cutoff));
+    });
     final raw = ref
         .read(musicDataSharedPreferencesProvider)
         ?.getString(recentAppleMusicPlaysPreferenceKey);
@@ -801,8 +867,11 @@ class RecentAppleMusicPlaysController extends Notifier<List<LibraryTrack>> {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
       return _dedupe(
-        decoded.whereType<Map<String, Object?>>().map(
-          (json) => LibraryTrack.fromPlatformMap(json),
+        _confirmedAfter(
+          decoded.whereType<Map<String, Object?>>().map(
+            (json) => LibraryTrack.fromPlatformMap(json),
+          ),
+          cutoff,
         ),
       );
     } on Object {
@@ -824,7 +893,9 @@ class RecentAppleMusicPlaysController extends Notifier<List<LibraryTrack>> {
         final tracks = await repository.fetchRecentlyPlayedTracks();
         if (!ref.mounted) return;
         lastError = null;
-        state = _dedupe(tracks);
+        state = _dedupe(
+          _confirmedAfter(tracks, ref.read(_supplementalHistoryCutoffProvider)),
+        );
         ref.read(supplementalHistoryProvider.notifier).ingest(state);
         await ref
             .read(musicDataSharedPreferencesProvider)
@@ -876,6 +947,10 @@ class RecentAppleMusicPlaysController extends Notifier<List<LibraryTrack>> {
 class OutsideLibraryPlaysController extends Notifier<List<LibraryTrack>> {
   @override
   List<LibraryTrack> build() {
+    final cutoff = ref.read(_supplementalHistoryCutoffProvider);
+    ref.listen(_supplementalHistoryCutoffProvider, (_, cutoff) {
+      state = List.unmodifiable(_confirmedAfter(state, cutoff));
+    });
     final raw = ref
         .read(musicDataSharedPreferencesProvider)
         ?.getString(outsideLibraryPlaysPreferenceKey);
@@ -884,7 +959,10 @@ class OutsideLibraryPlaysController extends Notifier<List<LibraryTrack>> {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
       return List.unmodifiable(
-        decoded.whereType<Map<String, Object?>>().map(_fromJson).nonNulls,
+        _confirmedAfter(
+          decoded.whereType<Map<String, Object?>>().map(_fromJson).nonNulls,
+          cutoff,
+        ),
       );
     } on FormatException {
       return const [];
@@ -895,6 +973,8 @@ class OutsideLibraryPlaysController extends Notifier<List<LibraryTrack>> {
   /// its time forward.
   void record(LibraryTrack track, {DateTime? at}) {
     final playedAt = at ?? DateTime.now();
+    final cutoff = ref.read(_supplementalHistoryCutoffProvider);
+    if (cutoff != null && !playedAt.isAfter(cutoff)) return;
     // Seeing a song proves a minimum of one play, not a distinct MusicKit
     // timestamped event. Polls and pause/resume must not add playback events.
     ref.read(supplementalHistoryProvider.notifier).observe(track, at: playedAt);
@@ -994,10 +1074,18 @@ class PlaybackController extends Notifier<PlaybackState> {
     required String analyticsAction,
   }) async {
     final previous = state;
-    state = PlaybackState(activeTrackId: trackId, isBusy: true);
+    state = PlaybackState(
+      activeTrackId: trackId,
+      activeTrackIdIsLibraryId: true,
+      isBusy: true,
+    );
     try {
       await ref.read(musicStatsRepositoryProvider).playTrack(trackId);
-      state = PlaybackState(activeTrackId: trackId, isPlaying: true);
+      state = PlaybackState(
+        activeTrackId: trackId,
+        activeTrackIdIsLibraryId: true,
+        isPlaying: true,
+      );
       unawaited(
         ref
             .read(appAnalyticsProvider)
@@ -1128,16 +1216,11 @@ class PlaybackController extends Notifier<PlaybackState> {
         : null;
     final libraryTrack = track == null
         ? null
-        : repository.libraryTrackMatching(track) ??
-              overview?.trackById(track.id) ??
-              overview
-                  ?.tracksForArtist(track.artist)
-                  .where(
-                    (candidate) =>
-                        candidate.title.trim().toLowerCase() ==
-                        track.title.trim().toLowerCase(),
-                  )
-                  .firstOrNull;
+        : snapshot.trackIdIsLibraryId
+        ? overview?.trackById(snapshot.trackId) ??
+              repository.playbackTrackMatching(track, nativeId: true)
+        : repository.playbackTrackMatching(track) ??
+              matchPlaybackInOverview(overview, track);
     if (track != null &&
         snapshot.isPlaying &&
         overview != null &&
@@ -1148,8 +1231,40 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
     state = PlaybackState(
       activeTrackId: libraryTrack?.id ?? snapshot.track?.id ?? snapshot.trackId,
+      activeTrackIdIsLibraryId:
+          libraryTrack != null || snapshot.trackIdIsLibraryId,
       nowPlaying: libraryTrack ?? snapshot.track,
       isPlaying: snapshot.isPlaying,
     );
   }
+}
+
+LibraryTrack? matchPlaybackInOverview(
+  LibraryOverview? overview,
+  LibraryTrack track,
+) {
+  if (overview == null) return null;
+  final storeId = validAppleMusicCatalogId(track.appleMusicStoreId);
+  if (storeId != null) {
+    final matches = overview.tracks.where(
+      (candidate) =>
+          validAppleMusicCatalogId(candidate.appleMusicStoreId) == storeId,
+    );
+    return matches.singleOrNull;
+  }
+  final byId = overview.trackById(track.id);
+  if (byId != null) return byId;
+  String normalized(String value) =>
+      value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  final album = normalized(track.albumTitle);
+  if (album.isEmpty || album == 'unknown album') return null;
+  final matches = overview
+      .tracksForArtist(track.artist)
+      .where(
+        (candidate) =>
+            normalized(candidate.title) == normalized(track.title) &&
+            normalized(candidate.albumTitle) == album,
+      )
+      .toList(growable: false);
+  return matches.length == 1 ? matches.single : null;
 }
