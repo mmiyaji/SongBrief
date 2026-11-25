@@ -145,3 +145,22 @@ final result: passed
 - 未解消のP0/P1/P2なし。
 
 final result: passed
+
+## アプリのブランドアイコン配置（2026-11-15）
+
+- タブレットのNavigationRail上部のgraphic_eqアイコンを既存正式アプリアイコンに差し替え（44px）。720px未満の電話レイアウトではSongBrief見出しの左に同じ画像を38pxで配置。タイトル・ナビとの重複読み上げを避け画像は装飾扱い。
+- 既存の `assets/branding/songbrief_icon_ios.png` を共通ウィジェットで使用し、新しいアセットや依存を追加しない。タブレットはヘッダーに二重表示しない。
+- 撮影ツールを再実行し日英18枚を更新。`screenshot-iphone-overview.png` と `screenshot-ipad-library.png` を原寸で確認。抜粋確認画像: `docs/design/homepage/phone-branding.png` と `tablet-branding.png`。
+- 撮影テスト通過、`flutter test test/listening_maps_widget_test.dart --no-pub --reporter expanded` 22件通過（狭幅・拡大文字を含む）、`dart analyze lib/src/features/home/home_screen.dart` No issues found。
+- iOS実機の確認・コミット・公開は未実施。
+
+final result: passed
+
+## 全5タブのフラット面調整 — 2026-11-20
+
+- 比較対象: 直前のスマホ版ライト／ダークの「再生中」モック。実装はデモ1,000曲、ブラウザーの390×844 CSS pxで確認。
+- 初回比較では、グラフの曜日が固定プレーヤーの下に入り、概要の指標に影、設定の項目に個別の囲いが残っていた。
+- 修正後、スマホのグラフをコンパクトにして曜日まで確認できるようにした。概要の指標と設定の選択行を罫線で区切り、モノテーマの選択色とボタンを無彩色に揃えた。
+- 再撮影で再生中のライト／ダークと全タブの遷移、再生傾向の期間切り替え、設定でのライト変更を確認。モックと異なり、Web検索も使えるよう既存リンクを残した。iOS 固有の描画は Web 比較の対象外。
+
+final result: passed
