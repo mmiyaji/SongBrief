@@ -27,9 +27,6 @@ enum SongBriefThemeStyle {
   grove,
   pulse,
   muse,
-  retroRadio,
-  recordShopLabels,
-  studioMonitor,
 }
 
 enum SongBriefThemeBrightness {
@@ -148,31 +145,11 @@ SongBriefThemeBrightness? _themeBrightnessFromName(String? name) {
   return null;
 }
 
-List<Color> songBriefThemeSwatch(
-  SongBriefThemeStyle style,
-  Brightness brightness,
-) {
-  final tokens = _ThemeTokens.forStyle(style, brightness);
-  return [tokens.surfaceHigh, tokens.primary, tokens.secondary];
-}
-
 ThemeData buildSongBriefTheme({
   required SongBriefThemeStyle style,
   required Brightness brightness,
 }) {
   final tokens = _ThemeTokens.forStyle(style, brightness);
-  final controlRadius = switch (style) {
-    SongBriefThemeStyle.retroRadio => 14.0,
-    SongBriefThemeStyle.recordShopLabels => 5.0,
-    SongBriefThemeStyle.studioMonitor => 3.0,
-    _ => 10.0,
-  };
-  final headingSpacing = switch (style) {
-    SongBriefThemeStyle.retroRadio => -0.8,
-    SongBriefThemeStyle.recordShopLabels => 0.4,
-    SongBriefThemeStyle.studioMonitor => -0.3,
-    _ => null,
-  };
   final scheme =
       ColorScheme.fromSeed(
         seedColor: tokens.primary,
@@ -198,20 +175,11 @@ ThemeData buildSongBriefTheme({
     fontFamily: kIsWeb ? 'Roboto' : null,
     fontFamilyFallback: [if (kIsWeb) webAppFontFamily, ..._appFontFallback],
     scaffoldBackgroundColor: scheme.surface,
-    textTheme: TextTheme(
-      headlineLarge: TextStyle(
-        fontWeight: FontWeight.w800,
-        height: 1.05,
-        letterSpacing: headingSpacing,
-      ),
+    textTheme: const TextTheme(
+      headlineLarge: TextStyle(fontWeight: FontWeight.w800, height: 1.05),
       headlineMedium: TextStyle(fontWeight: FontWeight.w800, height: 1.08),
       titleLarge: TextStyle(fontWeight: FontWeight.w700),
-      titleMedium: TextStyle(
-        fontWeight: FontWeight.w700,
-        fontFeatures: style == SongBriefThemeStyle.studioMonitor
-            ? const [FontFeature.tabularFigures()]
-            : null,
-      ),
+      titleMedium: TextStyle(fontWeight: FontWeight.w700),
       labelLarge: TextStyle(fontWeight: FontWeight.w700),
       bodyMedium: TextStyle(height: 1.35),
     ),
@@ -247,9 +215,7 @@ ThemeData buildSongBriefTheme({
       style: ButtonStyle(
         visualDensity: VisualDensity.compact,
         shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(controlRadius),
-          ),
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
       ),
     ),
@@ -373,39 +339,6 @@ class _ThemeTokens {
           onSurfaceVariant: Color(0xFF6C6172),
           outline: Color(0xFFDCCFE4),
         ),
-        SongBriefThemeStyle.retroRadio => const _ThemeTokens(
-          surface: Color(0xFFF8EFDE),
-          surfaceHigh: Color(0xFFEDE0C6),
-          primary: Color(0xFF89480F),
-          onPrimary: Color(0xFFFFF8ED),
-          secondary: Color(0xFF5F6040),
-          tertiary: Color(0xFF944837),
-          onSurface: Color(0xFF37261B),
-          onSurfaceVariant: Color(0xFF665343),
-          outline: Color(0xFFCDB391),
-        ),
-        SongBriefThemeStyle.recordShopLabels => const _ThemeTokens(
-          surface: Color(0xFFF5EFE6),
-          surfaceHigh: Color(0xFFE8DFD1),
-          primary: Color(0xFF334A67),
-          onPrimary: Color(0xFFFFFAF4),
-          secondary: Color(0xFF8A4039),
-          tertiary: Color(0xFF465D45),
-          onSurface: Color(0xFF262824),
-          onSurfaceVariant: Color(0xFF625950),
-          outline: Color(0xFFBDB1A3),
-        ),
-        SongBriefThemeStyle.studioMonitor => const _ThemeTokens(
-          surface: Color(0xFFF0F2F2),
-          surfaceHigh: Color(0xFFE0E5E6),
-          primary: Color(0xFF266648),
-          onPrimary: Color(0xFFFFFFFF),
-          secondary: Color(0xFF805000),
-          tertiary: Color(0xFF375D79),
-          onSurface: Color(0xFF22292D),
-          onSurfaceVariant: Color(0xFF4D5A60),
-          outline: Color(0xFFAEBABF),
-        ),
       };
     }
 
@@ -497,39 +430,6 @@ class _ThemeTokens {
         onSurface: Color(0xFFFCF7FF),
         onSurfaceVariant: Color(0xFFC0B2C7),
         outline: Color(0xFF382C3F),
-      ),
-      SongBriefThemeStyle.retroRadio => const _ThemeTokens(
-        surface: Color(0xFF251A13),
-        surfaceHigh: Color(0xFF39291B),
-        primary: Color(0xFFE8AE65),
-        onPrimary: Color(0xFF321F10),
-        secondary: Color(0xFFC5BF8A),
-        tertiary: Color(0xFFE4A49A),
-        onSurface: Color(0xFFFFEED7),
-        onSurfaceVariant: Color(0xFFD4BEA6),
-        outline: Color(0xFF654932),
-      ),
-      SongBriefThemeStyle.recordShopLabels => const _ThemeTokens(
-        surface: Color(0xFF202127),
-        surfaceHigh: Color(0xFF34333A),
-        primary: Color(0xFFAFC7E1),
-        onPrimary: Color(0xFF1D3048),
-        secondary: Color(0xFFE6ADA3),
-        tertiary: Color(0xFFB2C8A7),
-        onSurface: Color(0xFFF5EBDD),
-        onSurfaceVariant: Color(0xFFCFC2B5),
-        outline: Color(0xFF5C5451),
-      ),
-      SongBriefThemeStyle.studioMonitor => const _ThemeTokens(
-        surface: Color(0xFF151A1D),
-        surfaceHigh: Color(0xFF252D31),
-        primary: Color(0xFF92C7A0),
-        onPrimary: Color(0xFF102D20),
-        secondary: Color(0xFFDEC181),
-        tertiary: Color(0xFF9DBDDA),
-        onSurface: Color(0xFFF0F3F4),
-        onSurfaceVariant: Color(0xFFB4BFC4),
-        outline: Color(0xFF434E53),
       ),
     };
   }

@@ -16,39 +16,6 @@ void main() {
 
     expect(_contrastRatio(foreground, background), greaterThanOrEqualTo(4.5));
   });
-
-  for (final style in [
-    SongBriefThemeStyle.retroRadio,
-    SongBriefThemeStyle.recordShopLabels,
-    SongBriefThemeStyle.studioMonitor,
-  ]) {
-    for (final brightness in Brightness.values) {
-      test('${style.name} ${brightness.name} text meets WCAG AA', () {
-        final theme = buildSongBriefTheme(style: style, brightness: brightness);
-        final colors = theme.colorScheme;
-        expect(theme.brightness, brightness);
-        for (final background in [
-          colors.surface,
-          colors.surfaceContainerHighest,
-        ]) {
-          for (final foreground in [
-            colors.onSurface,
-            colors.onSurfaceVariant,
-            colors.primary,
-          ]) {
-            expect(
-              _contrastRatio(foreground, background),
-              greaterThanOrEqualTo(4.5),
-            );
-          }
-        }
-        expect(
-          _contrastRatio(colors.onPrimary, colors.primary),
-          greaterThanOrEqualTo(4.5),
-        );
-      });
-    }
-  }
 }
 
 double _contrastRatio(Color first, Color second) {

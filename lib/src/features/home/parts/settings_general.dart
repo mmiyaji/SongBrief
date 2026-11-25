@@ -1315,7 +1315,7 @@ class _ThemeStyleSwatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final currentTheme = Theme.of(context);
-    final colors = _themeStyleSwatchColors(style, currentTheme.brightness);
+    final colors = _themeStyleSwatchColors(style);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(6),
@@ -1337,10 +1337,7 @@ class _ThemeStyleSwatch extends StatelessWidget {
   }
 }
 
-List<Color> _themeStyleSwatchColors(
-  SongBriefThemeStyle style,
-  Brightness brightness,
-) {
+List<Color> _themeStyleSwatchColors(SongBriefThemeStyle style) {
   return switch (style) {
     SongBriefThemeStyle.prism => const [
       Color(0xFF4DECC7),
@@ -1382,12 +1379,6 @@ List<Color> _themeStyleSwatchColors(
       Color(0xFF71E4D8),
       Color(0xFFFFB568),
     ],
-    SongBriefThemeStyle.retroRadio ||
-    SongBriefThemeStyle.recordShopLabels ||
-    SongBriefThemeStyle.studioMonitor => songBriefThemeSwatch(
-      style,
-      brightness,
-    ),
   };
 }
 
