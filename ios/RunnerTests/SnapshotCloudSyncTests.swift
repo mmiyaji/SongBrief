@@ -4,6 +4,28 @@ import XCTest
 @testable import Runner
 
 final class SnapshotCloudSyncTests: XCTestCase {
+  func testCloudControlRecordNamesAndLegacyPolicyMerge() throws {
+    XCTAssertFalse(SnapshotCloudSync.supplementalHistoryRecordName.hasPrefix("_"))
+    XCTAssertFalse(SnapshotCloudSync.deletionPolicyRecordName.hasPrefix("_"))
+    func record(_ name: String, _ cutoff: Int64) throws -> CKRecord {
+      let record = CKRecord(recordType: "DailySnapshot", recordID: CKRecord.ID(recordName: name))
+      let policy = SnapshotDeletionPolicy(deletedBeforeDateKey: nil, deleteAllThroughMillis: cutoff)
+      let data = try JSONSerialization.data(withJSONObject: policy.payload(kind: "songbriefDeletionPolicy"))
+      record["payload"] = String(decoding: data, as: UTF8.self) as CKRecordValue
+      return record
+    }
+    let current = try record(SnapshotCloudSync.deletionPolicyRecordName, 100)
+    let legacy = try record("_songbrief_deletion_policy_v1", 200)
+    let merged = SnapshotCloudSync.mergedDeletionPolicy(records: [current.recordID: current, legacy.recordID: legacy])
+    XCTAssertEqual(merged?.deleteAllThroughMillis, 200)
+    legacy["payload"] = "invalid" as CKRecordValue
+    XCTAssertNil(SnapshotCloudSync.mergedDeletionPolicy(records: [legacy.recordID: legacy]))
+    let rejected = CKError(.partialFailure, userInfo: [
+      CKPartialErrorsByItemIDKey: [legacy.recordID: CKError(.invalidArguments)],
+    ])
+    XCTAssertTrue(SnapshotCloudSync.isRejectedLegacyName(rejected, recordID: legacy.recordID))
+    XCTAssertFalse(SnapshotCloudSync.isRejectedLegacyName(CKError(.networkFailure), recordID: legacy.recordID))
+  }
   func testDeletionPolicyMergesBothMonotonicFrontiers() {
     let first = SnapshotDeletionPolicy(
       deletedBeforeDateKey: "2026-01-01",

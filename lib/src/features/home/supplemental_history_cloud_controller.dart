@@ -98,13 +98,14 @@ class SupplementalHistoryCloudController
           return _setStatus(fetched.status);
         }
         final remote = _decodeRemote(fetched.payload);
+        final legacy = _decodeRemote(fetched.legacyPayload);
         revision = startRevision;
         _applyingRemote = true;
         late final Future<void> persistence;
         try {
           persistence = ref
               .read(supplementalHistoryProvider.notifier)
-              .mergeRemote(remote);
+              .mergeRemote(remote.merge(legacy));
         } finally {
           _applyingRemote = false;
         }

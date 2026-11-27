@@ -67,9 +67,11 @@ enum SnapshotCloudSync {
     }
     return ["errorKind": "other"]
   }
-  private static let deletionPolicyRecordName = "_songbrief_deletion_policy_v1"
+  static let deletionPolicyRecordName = "songbrief_deletion_policy_v1"
+  private static let legacyDeletionPolicyRecordName = "_songbrief_deletion_policy_v1"
   private static let deletionPolicyKind = "songbriefDeletionPolicy"
-  static let supplementalHistoryRecordName = "_songbrief_supplemental_history_v1"
+  static let supplementalHistoryRecordName = "songbrief_supplemental_history_v1"
+  static let legacySupplementalHistoryRecordName = "_songbrief_supplemental_history_v1"
   private static let deletionRedactionSignature = "songbriefDeletionRedactionV1"
   private static let summaryFields = [
     capturedAtField, trackCountField, totalPlayField, totalSkipField,
@@ -179,10 +181,8 @@ enum SnapshotCloudSync {
         return
       }
       let id = CKRecord.ID(recordName: supplementalHistoryRecordName)
-      let operation = CKFetchRecordsOperation(recordIDs: [id])
-      operation.qualityOfService = .utility
-      operation.fetchRecordsCompletionBlock = { records, fetchError in
-        cloudWorkQueue.async {
+      let legacyID = CKRecord.ID(recordName: legacySupplementalHistoryRecordName)
+      fetchControlRecords(ids: [id], legacyID: legacyID) { records, fetchError in
           if let fetchError, !isMissingItemError(fetchError) {
             diagnostic("supplemental_fetch_error", errorDetails(fetchError))
             completion([
@@ -191,33 +191,33 @@ enum SnapshotCloudSync {
               "revision": NSNull(),
               "message": fetchError.localizedDescription,
             ])
-          } else if let record = records?[id] {
-            guard let storedPayload = record[payloadField] as? String,
-                  let payload = supplementalPayload(fromCloud: storedPayload) else {
+          } else {
+            let record = records[id]
+            let legacy = records[legacyID]
+            func decodedPayload(_ record: CKRecord?) -> String? {
+              guard let record, let stored = record[payloadField] as? String else { return nil }
+              return supplementalPayload(fromCloud: stored)
+            }
+            let payload = decodedPayload(record)
+            let legacyPayload = decodedPayload(legacy)
+            guard (record == nil || payload != nil), (legacy == nil || legacyPayload != nil) else {
               diagnostic("supplemental_invalid_remote_payload")
               completion([
                 "status": "error",
                 "payload": NSNull(),
-                "revision": record.recordChangeTag as Any? ?? NSNull(),
+                "revision": record?.recordChangeTag as Any? ?? NSNull(),
                 "message": "The cloud supplemental history payload is invalid.",
               ])
               return
             }
             completion([
               "status": "success",
-              "payload": payload,
-              "revision": record.recordChangeTag as Any? ?? NSNull(),
-            ])
-          } else {
-            completion([
-              "status": "success",
-              "payload": NSNull(),
-              "revision": NSNull(),
+              "payload": payload as Any? ?? NSNull(),
+              "legacyPayload": legacyPayload as Any? ?? NSNull(),
+              "revision": record?.recordChangeTag as Any? ?? NSNull(),
             ])
           }
-        }
       }
-      database.add(operation)
     }
   }
 
@@ -671,21 +671,16 @@ enum SnapshotCloudSync {
     let capturedAtBeforeUpload = int64Value(local["capturedAtMillis"])
 
     let policyID = CKRecord.ID(recordName: deletionPolicyRecordName)
+    let legacyPolicyID = CKRecord.ID(recordName: legacyDeletionPolicyRecordName)
     let recordID = CKRecord.ID(recordName: dateKey)
-    fetchRecords(ids: [policyID, recordID], desiredKeys: nil) { records, fetchError in
+    fetchControlRecords(ids: [policyID, recordID], legacyID: legacyPolicyID) { records, fetchError in
       guard fetchError == nil else {
         completion(false, false)
         return
       }
-      let policy: SnapshotDeletionPolicy
-      if let policyRecord = records[policyID] {
-        guard let parsedPolicy = deletionPolicy(from: policyRecord) else {
-          completion(false, false)
-          return
-        }
-        policy = parsedPolicy
-      } else {
-        policy = .empty
+      guard let policy = mergedDeletionPolicy(records: records) else {
+        completion(false, false)
+        return
       }
       guard applyDeletionPolicyLocally(policy) else {
         completion(false, false)
@@ -731,21 +726,15 @@ enum SnapshotCloudSync {
           completion(false, false)
           return
         }
-        fetchRecords(ids: [policyID, recordID], desiredKeys: nil) {
+        fetchControlRecords(ids: [policyID, recordID], legacyID: legacyPolicyID) {
           latestRecords, latestFetchError in
           guard latestFetchError == nil else {
             completion(false, false)
             return
           }
-          let latestPolicy: SnapshotDeletionPolicy
-          if let policyRecord = latestRecords[policyID] {
-            guard let parsedPolicy = deletionPolicy(from: policyRecord) else {
-              completion(false, false)
-              return
-            }
-            latestPolicy = parsedPolicy
-          } else {
-            latestPolicy = .empty
+          guard let latestPolicy = mergedDeletionPolicy(records: latestRecords) else {
+            completion(false, false)
+            return
           }
           if latestPolicy.deletes(local) {
             let removedLocally = applyDeletionPolicyLocally(latestPolicy)
@@ -941,7 +930,8 @@ enum SnapshotCloudSync {
         return
       }
       let mergedPolicy = existingPolicy.merged(with: pending)
-      guard mergedPolicy != existingPolicy || existingRecord == nil else {
+      let canonicalPolicy = existingRecord.flatMap { deletionPolicy(from: $0) } ?? .empty
+      guard !canonicalPolicy.subsumes(mergedPolicy) || existingRecord == nil else {
         clearPendingDeletionPolicy(subsumedBy: mergedPolicy)
         completion(mergedPolicy, 0, nil)
         return
@@ -954,10 +944,14 @@ enum SnapshotCloudSync {
         )
       )
       saveRecords([record]) { saved, saveError in
-        if saveError == nil {
+        if saveError == nil && saved > 0 {
           clearPendingDeletionPolicy(subsumedBy: mergedPolicy)
         }
-        completion(mergedPolicy, saved, saveError)
+        let resultError = saveError ?? (saved > 0 ? nil : NSError(
+          domain: "SnapshotCloudSync", code: 2,
+          userInfo: [NSLocalizedDescriptionKey: "The cloud deletion policy was not saved."]
+        ))
+        completion(mergedPolicy, saved, resultError)
       }
     }
   }
@@ -1123,7 +1117,9 @@ enum SnapshotCloudSync {
       )
     }
     return dateKeys.sorted().filter {
-      $0 != deletionPolicyRecordName && $0 != supplementalHistoryRecordName
+      $0 != deletionPolicyRecordName && $0 != legacyDeletionPolicyRecordName &&
+        $0 != supplementalHistoryRecordName &&
+        $0 != legacySupplementalHistoryRecordName
     }.map { CKRecord.ID(recordName: $0) }
   }
 
@@ -1140,22 +1136,20 @@ enum SnapshotCloudSync {
   }
 
   private static func fetchDeletionPolicy(
+    migrationAttempts: Int = 0,
     completion: @escaping (SnapshotDeletionPolicy, CKRecord?, Error?) -> Void
   ) {
     let recordID = CKRecord.ID(recordName: deletionPolicyRecordName)
-    fetchRecords(ids: [recordID], desiredKeys: nil) { records, error in
+    let legacyID = CKRecord.ID(recordName: legacyDeletionPolicyRecordName)
+    fetchControlRecords(ids: [recordID], legacyID: legacyID) { records, error in
       if let error {
         completion(.empty, nil, error)
         return
       }
-      guard let record = records[recordID] else {
-        completion(.empty, nil, nil)
-        return
-      }
-      guard let policy = deletionPolicy(from: record) else {
+      guard let policy = mergedDeletionPolicy(records: records) else {
         completion(
           .empty,
-          record,
+          records[recordID],
           NSError(
             domain: "SnapshotCloudSync",
             code: 1,
@@ -1164,8 +1158,40 @@ enum SnapshotCloudSync {
         )
         return
       }
-      completion(policy, record, nil)
+      let canonical = records[recordID]
+      let canonicalPolicy = canonical.flatMap { deletionPolicy(from: $0) } ?? .empty
+      if records[legacyID] != nil && !canonicalPolicy.subsumes(policy) {
+        guard migrationAttempts < 3 else {
+          completion(.empty, nil, NSError(domain: "SnapshotCloudSync", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "Cloud deletion policy migration did not converge."]))
+          return
+        }
+        let target = canonical ?? CKRecord(recordType: recordType, recordID: recordID)
+        saveRecords([apply(deletionPolicy: policy, to: target)]) { saved, saveError in
+          if let saveError {
+            completion(.empty, nil, saveError)
+          } else if saved != 1 {
+            completion(.empty, nil, NSError(domain: "SnapshotCloudSync", code: 2,
+              userInfo: [NSLocalizedDescriptionKey: "The cloud deletion policy was not saved."]))
+          } else {
+            fetchDeletionPolicy(migrationAttempts: migrationAttempts + 1, completion: completion)
+          }
+        }
+        return
+      }
+      completion(policy, records[recordID], nil)
     }
+  }
+
+  static func mergedDeletionPolicy(records: [CKRecord.ID: CKRecord]) -> SnapshotDeletionPolicy? {
+    var merged = SnapshotDeletionPolicy.empty
+    for name in [deletionPolicyRecordName, legacyDeletionPolicyRecordName] {
+      if let record = records[CKRecord.ID(recordName: name)] {
+        guard let policy = deletionPolicy(from: record) else { return nil }
+        merged = merged.merged(with: policy)
+      }
+    }
+    return merged
   }
 
   private static func deletionPolicy(from record: CKRecord) -> SnapshotDeletionPolicy? {
@@ -1419,6 +1445,34 @@ enum SnapshotCloudSync {
     group.notify(queue: cloudWorkQueue) {
       completion(results, lastError)
     }
+  }
+
+  /// Legacy names violate CloudKit's record-name rules. Read them separately
+  /// so their rejection cannot hide errors or records for valid IDs.
+  private static func fetchControlRecords(
+    ids: [CKRecord.ID], legacyID: CKRecord.ID,
+    completion: @escaping ([CKRecord.ID: CKRecord], Error?) -> Void
+  ) {
+    fetchRecords(ids: ids, desiredKeys: nil) { records, error in
+      guard error == nil else { completion(records, error); return }
+      fetchRecords(ids: [legacyID], desiredKeys: nil) { legacy, legacyError in
+        if let legacyError {
+          if isRejectedLegacyName(legacyError, recordID: legacyID) {
+            diagnostic("legacy_name_rejected")
+            completion(records, nil)
+          } else {
+            completion(records, legacyError)
+          }
+          return
+        }
+        completion(records.merging(legacy) { current, _ in current }, nil)
+      }
+    }
+  }
+
+  static func isRejectedLegacyName(_ error: Error, recordID: CKRecord.ID) -> Bool {
+    let specific = itemError(for: recordID, in: error) ?? error
+    return (specific as? CKError)?.code == .invalidArguments
   }
 
   private static func saveRecords(

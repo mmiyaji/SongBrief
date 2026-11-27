@@ -14,11 +14,13 @@ class SupplementalHistoryCloudResult {
   const SupplementalHistoryCloudResult({
     required this.status,
     this.payload,
+    this.legacyPayload,
     this.revision,
   });
 
   final SupplementalHistoryCloudStatus status;
   final String? payload;
+  final String? legacyPayload;
   final String? revision;
 }
 
@@ -98,6 +100,9 @@ class MethodChannelSupplementalHistoryCloudClient
     return SupplementalHistoryCloudResult(
       status: status,
       payload: raw?['payload'] is String ? raw!['payload'] as String : null,
+      legacyPayload: raw?['legacyPayload'] is String
+          ? raw!['legacyPayload'] as String
+          : null,
       revision: raw?['revision'] is String ? raw!['revision'] as String : null,
     );
   }

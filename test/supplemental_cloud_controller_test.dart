@@ -126,6 +126,30 @@ void main() {
     expect(SupplementalListeningHistory.decode(client.saved).totalPlayCount, 2);
   });
 
+  test(
+    'migrates legacy cloud history without losing current or local records',
+    () async {
+      final client = _FakeClient(
+        _history('current', DateTime.utc(2026, 1, 2)).encode(),
+      )..legacyPayload = _history('legacy', DateTime.utc(2026, 1, 3)).encode();
+      final container = await _container(client);
+      addTearDown(container.dispose);
+      container.read(supplementalHistoryProvider.notifier).ingest([
+        _track('local', DateTime.utc(2026, 1, 1)),
+      ]);
+      final status = await container
+          .read(supplementalHistoryCloudControllerProvider.notifier)
+          .syncCloud();
+      expect(status, SupplementalHistoryCloudStatus.success);
+      expect(
+        SupplementalListeningHistory.decode(client.saved).tracks
+            .map((t) => t.id)
+            .toSet(),
+        {'current', 'legacy', 'local'},
+      );
+    },
+  );
+
   test('conflicts refetch and merge before retrying the save', () async {
     final client = _FakeClient(
       const SupplementalListeningHistory.empty().encode(),
@@ -450,6 +474,7 @@ class _FakeClient implements SupplementalHistoryCloudClient {
   });
 
   String? payload;
+  String? legacyPayload;
   final SupplementalHistoryCloudStatus fetchStatus;
   int fetchCount = 0;
   int saveCount = 0;
@@ -466,6 +491,7 @@ class _FakeClient implements SupplementalHistoryCloudClient {
     return SupplementalHistoryCloudResult(
       status: fetchStatus,
       payload: payload,
+      legacyPayload: legacyPayload,
       revision: 'r$fetchCount',
     );
   }
