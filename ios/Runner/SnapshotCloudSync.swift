@@ -1327,23 +1327,28 @@ enum SnapshotCloudSync {
 
   static func cloudPayload(for snapshot: [String: Any]) throws -> String {
     let data = try JSONSerialization.data(withJSONObject: SnapshotMerge.normalized(snapshot))
+    // Keep the legacy representation when compression cannot save space.
+    // Existing cloud records are only rewritten by the ordinary merge flow.
+    let compressed = try? ((data as NSData).compressed(using: .zlib) as Data)
+    if let compressed {
+      let payload = compressedPayloadPrefix + compressed.base64EncodedString()
+      if payload.utf8.count < data.count && payload.utf8.count <= maximumInlinePayloadBytes {
+        diagnostic("snapshot_payload", ["payloadBytes": data.count, "storedBytes": payload.utf8.count])
+        return payload
+      }
+    }
     if data.count <= maximumInlinePayloadBytes {
       diagnostic("snapshot_payload", ["payloadBytes": data.count, "storedBytes": data.count])
       return String(decoding: data, as: UTF8.self)
     }
-    let compressed = try (data as NSData).compressed(using: .zlib) as Data
-    let payload = compressedPayloadPrefix + compressed.base64EncodedString()
-    diagnostic("snapshot_payload", ["payloadBytes": data.count, "storedBytes": payload.utf8.count])
-    guard payload.utf8.count <= maximumInlinePayloadBytes else {
-      // Keep the complete local snapshot and pending upload rather than discarding tracks.
-      throw NSError(
-        domain: "SongBriefSnapshotCloudSync",
-        code: 1,
-        userInfo: [NSLocalizedDescriptionKey:
-          "The complete snapshot exceeds the iCloud record size limit even after compression. It remains saved on this device."]
-      )
-    }
-    return payload
+    diagnostic("snapshot_payload", ["payloadBytes": data.count, "storedBytes": compressed.map { compressedPayloadPrefix.utf8.count + (($0.count + 2) / 3) * 4 } ?? 0])
+    // Keep the complete local snapshot and pending upload rather than discarding tracks.
+    throw NSError(
+      domain: "SongBriefSnapshotCloudSync",
+      code: 1,
+      userInfo: [NSLocalizedDescriptionKey:
+        "The complete snapshot exceeds the iCloud record size limit even after compression. It remains saved on this device."]
+    )
   }
 
   private static func apply(snapshot: [String: Any], to record: CKRecord) -> CKRecord {

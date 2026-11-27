@@ -372,13 +372,31 @@ final class SnapshotCloudSyncTests: XCTestCase {
     XCTAssertTrue(NSDictionary(dictionary: SnapshotMerge.normalized(original)).isEqual(to: decoded))
   }
 
-  func testCloudPayloadKeepsSmallSnapshotsAsLegacyJSON() throws {
+  func testCloudPayloadPreservesSmallSnapshotsWithoutIncreasingSize() throws {
     let original = cloudSnapshot(capturedAtMillis: 100, plays: 20)
     let payload = try SnapshotCloudSync.cloudPayload(for: original)
-    XCTAssertNotNil(payload.data(using: .utf8).flatMap {
-      try? JSONSerialization.jsonObject(with: $0)
-    })
-    XCTAssertNotNil(SnapshotCloudSync.snapshot(from: cloudRecord(snapshot: original)))
+    let raw = try JSONSerialization.data(withJSONObject: SnapshotMerge.normalized(original))
+    XCTAssertLessThanOrEqual(payload.utf8.count, raw.count)
+    let record = cloudRecord(snapshot: original)
+    record["payload"] = payload as CKRecordValue
+    let decoded = try XCTUnwrap(SnapshotCloudSync.snapshot(from: record))
+    XCTAssertTrue(NSDictionary(dictionary: SnapshotMerge.normalized(original)).isEqual(to: decoded))
+  }
+
+  func testCloudPayloadCompressesMediumSnapshots() throws {
+    let tracks = (0..<1000).map {
+      ["id": "track-\($0)", "playCount": $0, "title": String(repeating: "Title ", count: 12)] as [String: Any]
+    }
+    let original = librarySnapshot(capturedAtMillis: 100, tracks: tracks)
+    let raw = try JSONSerialization.data(withJSONObject: SnapshotMerge.normalized(original))
+    XCTAssertLessThan(raw.count, SnapshotCloudSync.maximumInlinePayloadBytes)
+    let payload = try SnapshotCloudSync.cloudPayload(for: original)
+    XCTAssertTrue(payload.hasPrefix("songbrief:zlib:v1:"))
+    XCTAssertLessThan(payload.utf8.count, raw.count)
+    let record = cloudRecord(snapshot: original)
+    record["payload"] = payload as CKRecordValue
+    let decoded = try XCTUnwrap(SnapshotCloudSync.snapshot(from: record))
+    XCTAssertTrue(NSDictionary(dictionary: SnapshotMerge.normalized(original)).isEqual(to: decoded))
   }
 
   func testMalformedCompressedCloudPayloadIsRejected() {
