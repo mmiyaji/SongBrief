@@ -497,9 +497,13 @@ class MusicStatsController extends AsyncNotifier<MusicStatsState> {
     final isStartup = !state.hasValue;
     final diagnostic = isStartup ? StartupDiagnostics() : null;
     if (diagnostic != null) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        diagnostic.mark('firstFlutterFrameAfterLoadStart');
-      });
+      try {
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          diagnostic.mark('firstFlutterFrameAfterLoadStart');
+        });
+      } on Object {
+        // Some headless callers have no Flutter rendering binding.
+      }
     }
     final pending = _buildStats(
       publishPreview: isStartup,
