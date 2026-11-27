@@ -100,6 +100,13 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
       SnapshotCloudSync.sync { payload in
         result(payload)
       }
+    case "recordSupplementalSyncFailure":
+      SnapshotRefreshLogStore.record(
+        event: "icloud_diagnostic",
+        details: ["stage": "supplemental_local_processing_error"],
+        updateSummary: false
+      )
+      result(nil)
     case "fetchSupplementalListeningHistory":
       SnapshotCloudSync.fetchSupplementalListeningHistory { payload in result(payload) }
     case "saveSupplementalListeningHistory":

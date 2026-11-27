@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 
 import '../../data/supplemental_history_cloud_client.dart';
 import '../../domain/supplemental_listening_history.dart';
@@ -143,6 +144,15 @@ class SupplementalHistoryCloudController
       } while (!_disposed);
       return state;
     } on Object {
+      if (ref.mounted &&
+          ref.read(supplementalHistoryCloudPlatformSupportedProvider)) {
+        try {
+          await const MethodChannel('app.songbrief/music_library')
+              .invokeMethod<void>('recordSupplementalSyncFailure');
+        } on Object {
+          // Diagnostics must never change the sync outcome.
+        }
+      }
       return _setStatus(SupplementalHistoryCloudStatus.error);
     }
   }

@@ -5,6 +5,32 @@ import XCTest
 @testable import Runner
 
 final class RunnerTests: XCTestCase {
+  func testCloudDiagnosticOmitsUnapprovedDetailsAndPreservesBackgroundStatus() throws {
+    let defaults = UserDefaults.standard
+    let key = "flutter.songbrief_snapshot_detailed_logging_enabled_v1"
+    let previous = defaults.object(forKey: key)
+    defer {
+      if let previous { defaults.set(previous, forKey: key) }
+      else { defaults.removeObject(forKey: key) }
+    }
+    defaults.set(true, forKey: key)
+    let lastEvent = SnapshotRefreshLogStore.summary()["lastEvent"] as? String
+    let marker = UUID().uuidString
+    SnapshotRefreshLogStore.record(
+      event: "icloud_diagnostic",
+      details: ["stage": marker, "payloadBytes": 123, "title": "private-song"],
+      updateSummary: false
+    )
+    let line = try XCTUnwrap(SnapshotRefreshLogStore.exportJSONLines().split(separator: "\n").last {
+      $0.contains(marker)
+    })
+    let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+    let details = try XCTUnwrap(object["details"] as? [String: Any])
+    XCTAssertEqual(details["payloadBytes"] as? Int, 123)
+    XCTAssertNil(details["title"])
+    XCTAssertEqual(SnapshotRefreshLogStore.summary()["lastEvent"] as? String, lastEvent)
+  }
+
   func testSupplementalCloudPayloadValidationAndRevisionDecision() {
     XCTAssertTrue(SnapshotCloudSync.validateSupplementalPayload("{\"version\":1,\"entries\":[]}"))
     XCTAssertFalse(SnapshotCloudSync.validateSupplementalPayload("{\"version\":2,\"entries\":[]}"))

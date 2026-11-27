@@ -1037,6 +1037,8 @@ enum SnapshotRefreshLogStore {
     "success",
     "trackCount",
     "uploaded",
+    "status", "stage", "payloadBytes", "storedBytes", "itemCount",
+    "downloaded", "deleted", "errorKind",
   ]
 
   static let retentionDays = 14
@@ -1045,34 +1047,36 @@ enum SnapshotRefreshLogStore {
     UserDefaults.standard.bool(forKey: detailedLoggingEnabledPreferenceKey)
   }
 
-  static func record(event: String, details: [String: Any] = [:]) {
+  static func record(event: String, details: [String: Any] = [:], updateSummary: Bool = true) {
     operationLock.lock()
     defer { operationLock.unlock() }
 
     let now = Date()
     let defaults = UserDefaults.standard
-    defaults.set(event, forKey: lastEventPreferenceKey)
-    defaults.set(
-      Int(now.timeIntervalSince1970 * 1000),
-      forKey: lastEventAtPreferenceKey
-    )
-    if event == "task_started" {
+    if updateSummary {
+      defaults.set(event, forKey: lastEventPreferenceKey)
       defaults.set(
         Int(now.timeIntervalSince1970 * 1000),
-        forKey: lastTaskStartedAtPreferenceKey
+        forKey: lastEventAtPreferenceKey
       )
-    } else if event == "capture_succeeded" {
-      defaults.set(
-        Int(now.timeIntervalSince1970 * 1000),
-        forKey: lastSuccessfulCaptureAtPreferenceKey
+      if event == "task_started" {
+        defaults.set(
+          Int(now.timeIntervalSince1970 * 1000),
+          forKey: lastTaskStartedAtPreferenceKey
+        )
+      } else if event == "capture_succeeded" {
+        defaults.set(
+          Int(now.timeIntervalSince1970 * 1000),
+          forKey: lastSuccessfulCaptureAtPreferenceKey
+        )
+      }
+      appendRecentEvent(
+        event,
+        details: details,
+        at: now,
+        defaults: defaults
       )
     }
-    appendRecentEvent(
-      event,
-      details: details,
-      at: now,
-      defaults: defaults
-    )
 
     if let existingDirectory = logsDirectory(create: false) {
       pruneLogs(in: existingDirectory, now: now)

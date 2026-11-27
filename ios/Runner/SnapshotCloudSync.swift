@@ -50,6 +50,23 @@ enum SnapshotCloudSync {
   private static let totalSkipField = "totalSkipCount"
   private static let totalListeningField = "totalListeningSeconds"
   private static let filterSignatureField = "filterSignature"
+  private static func diagnostic(_ stage: String, _ details: [String: Any] = [:]) {
+    guard SnapshotRefreshLogStore.isEnabled else { return }
+    var values = details
+    values["stage"] = stage
+    SnapshotRefreshLogStore.record(event: "icloud_diagnostic", details: values, updateSummary: false)
+  }
+
+  private static func errorDetails(_ error: Error) -> [String: Any] {
+    let nsError = error as NSError
+    if nsError.domain == CKErrorDomain {
+      return ["errorKind": "cloudkit", "errorCode": nsError.code]
+    }
+    if nsError.domain == "SongBriefSnapshotCloudSync" || nsError.domain == "SongBriefSupplementalCloudSync" {
+      return ["errorKind": "payload", "errorCode": nsError.code]
+    }
+    return ["errorKind": "other"]
+  }
   private static let deletionPolicyRecordName = "_songbrief_deletion_policy_v1"
   private static let deletionPolicyKind = "songbriefDeletionPolicy"
   static let supplementalHistoryRecordName = "_songbrief_supplemental_history_v1"
@@ -110,6 +127,7 @@ enum SnapshotCloudSync {
     let data = Data(rawPayload.utf8)
     let compressed = try (data as NSData).compressed(using: .zlib) as Data
     let storedPayload = supplementalCompressedPayloadPrefix + compressed.base64EncodedString()
+    diagnostic("supplemental_payload", ["payloadBytes": rawPayload.utf8.count, "storedBytes": storedPayload.utf8.count])
     guard storedPayload.utf8.count <= maximumInlinePayloadBytes else {
       throw supplementalPayloadError(
         "Supplemental history exceeds the iCloud record size limit after compression. It remains saved on this device."
@@ -136,8 +154,14 @@ enum SnapshotCloudSync {
   }
 
   static func fetchSupplementalListeningHistory(
-    completion: @escaping ([String: Any]) -> Void
+    completion callback: @escaping ([String: Any]) -> Void
   ) {
+    let started = Date()
+    let completion: ([String: Any]) -> Void = { response in
+      let payload = response["payload"] as? String
+      diagnostic("supplemental_fetch", ["status": response["status"] as? String ?? "error", "payloadBytes": payload?.utf8.count ?? 0, "durationMillis": Int(Date().timeIntervalSince(started) * 1000)])
+      callback(response)
+    }
     guard isEnabled else {
       completion(["status": "disabled", "payload": NSNull(), "revision": NSNull()])
       return
@@ -145,6 +169,7 @@ enum SnapshotCloudSync {
     CKContainer(identifier: containerIdentifier).accountStatus { status, error in
       guard error == nil, status == .available else {
         cloudWorkQueue.async {
+          if let error { diagnostic("supplemental_account_error", errorDetails(error)) }
           completion([
             "status": error == nil ? "unavailable" : "error",
             "payload": NSNull(),
@@ -159,6 +184,7 @@ enum SnapshotCloudSync {
       operation.fetchRecordsCompletionBlock = { records, fetchError in
         cloudWorkQueue.async {
           if let fetchError, !isMissingItemError(fetchError) {
+            diagnostic("supplemental_fetch_error", errorDetails(fetchError))
             completion([
               "status": "error",
               "payload": NSNull(),
@@ -168,6 +194,7 @@ enum SnapshotCloudSync {
           } else if let record = records?[id] {
             guard let storedPayload = record[payloadField] as? String,
                   let payload = supplementalPayload(fromCloud: storedPayload) else {
+              diagnostic("supplemental_invalid_remote_payload")
               completion([
                 "status": "error",
                 "payload": NSNull(),
@@ -197,8 +224,13 @@ enum SnapshotCloudSync {
   static func saveSupplementalListeningHistory(
     payload: String,
     revision: String?,
-    completion: @escaping ([String: Any]) -> Void
+    completion callback: @escaping ([String: Any]) -> Void
   ) {
+    let started = Date()
+    let completion: ([String: Any]) -> Void = { response in
+      diagnostic("supplemental_save", ["status": response["status"] as? String ?? "error", "payloadBytes": payload.utf8.count, "durationMillis": Int(Date().timeIntervalSince(started) * 1000)])
+      callback(response)
+    }
     // JSON validation and compression can grow with the retained ledger.
     // Keep that work off Flutter's platform/UI thread.
     cloudWorkQueue.async {
@@ -231,12 +263,14 @@ enum SnapshotCloudSync {
     do {
       storedPayload = try cloudSupplementalPayload(for: payload)
     } catch {
+      diagnostic("supplemental_encode_error", errorDetails(error))
       completion(["status": "error", "revision": NSNull(), "message": error.localizedDescription])
       return
     }
     CKContainer(identifier: containerIdentifier).accountStatus { status, error in
       guard error == nil, status == .available else {
         cloudWorkQueue.async {
+          if let error { diagnostic("supplemental_account_error", errorDetails(error)) }
           completion([
             "status": error == nil ? "unavailable" : "error",
             "revision": NSNull(),
@@ -249,6 +283,7 @@ enum SnapshotCloudSync {
       database.fetch(withRecordID: id) { record, fetchError in
         cloudWorkQueue.async {
           if let fetchError, !isMissingItemError(fetchError) {
+            diagnostic("supplemental_save_fetch_error", errorDetails(fetchError))
             completion([
               "status": "error",
               "revision": NSNull(),
@@ -259,6 +294,7 @@ enum SnapshotCloudSync {
           if let record {
             guard let storedPayload = record[payloadField] as? String,
                   supplementalPayload(fromCloud: storedPayload) != nil else {
+              diagnostic("supplemental_invalid_remote_payload")
               completion([
                 "status": "error",
                 "revision": record.recordChangeTag as Any? ?? NSNull(),
@@ -288,6 +324,7 @@ enum SnapshotCloudSync {
             cloudWorkQueue.async {
               if let saveError {
                 let recordError = itemError(for: id, in: saveError) ?? saveError
+                diagnostic("supplemental_save_error", errorDetails(recordError))
                 let isConflict = isSupplementalSaveConflict(saveError, recordID: id)
                 completion([
                   "status": isConflict ? "conflict" : "error",
@@ -321,8 +358,11 @@ enum SnapshotCloudSync {
   /// Merges local and cloud snapshot histories in both directions.
   /// Completion payload: status plus downloaded/uploaded record counts.
   static func sync(completion: @escaping ([String: Any]) -> Void) {
+    let started = Date()
+    diagnostic("snapshot_sync_start")
     operationCoordinator.enqueue { finished in
       performSync { payload in
+        diagnostic("snapshot_sync_finish", ["status": payload["status"] as? String ?? "error", "downloaded": payload["downloaded"] as? Int ?? 0, "uploaded": payload["uploaded"] as? Int ?? 0, "deleted": payload["deleted"] as? Int ?? 0, "durationMillis": Int(Date().timeIntervalSince(started) * 1000)])
         completion(payload)
         finished()
       }
@@ -367,6 +407,7 @@ enum SnapshotCloudSync {
           localDateKeys: Set(localByDateKey.keys),
           trailingDays: windowDays
         )
+        diagnostic("snapshot_candidates", ["itemCount": candidateIDs.count])
 
         fetchRecords(ids: candidateIDs, desiredKeys: summaryFields) { summaries, error in
           if let error {
@@ -489,6 +530,7 @@ enum SnapshotCloudSync {
             let downloaded = mergedForLocal.isEmpty
               ? 0 : SongBriefSnapshotRefresh.mergeExternalSnapshots(mergedForLocal)
             if downloaded < mergedForLocal.count {
+              diagnostic("snapshot_local_write_error", ["itemCount": mergedForLocal.count, "downloaded": downloaded])
               finish(
                 completion,
                 status: downloaded > 0 || locallyDeleted > 0 ? "partial" : "error",
@@ -1260,10 +1302,12 @@ enum SnapshotCloudSync {
   static func cloudPayload(for snapshot: [String: Any]) throws -> String {
     let data = try JSONSerialization.data(withJSONObject: SnapshotMerge.normalized(snapshot))
     if data.count <= maximumInlinePayloadBytes {
+      diagnostic("snapshot_payload", ["payloadBytes": data.count, "storedBytes": data.count])
       return String(decoding: data, as: UTF8.self)
     }
     let compressed = try (data as NSData).compressed(using: .zlib) as Data
     let payload = compressedPayloadPrefix + compressed.base64EncodedString()
+    diagnostic("snapshot_payload", ["payloadBytes": data.count, "storedBytes": payload.utf8.count])
     guard payload.utf8.count <= maximumInlinePayloadBytes else {
       // Keep the complete local snapshot and pending upload rather than discarding tracks.
       throw NSError(
@@ -1364,6 +1408,7 @@ enum SnapshotCloudSync {
       operation.fetchRecordsCompletionBlock = { _, error in
         cloudWorkQueue.async {
           if let error, !isMissingItemError(error) {
+            diagnostic("snapshot_fetch_error", errorDetails(error))
             lastError = error
           }
           group.leave()
@@ -1423,6 +1468,7 @@ enum SnapshotCloudSync {
         record[payloadField] = try cloudPayload(for: decoded) as CKRecordValue
       }
     } catch {
+      diagnostic("snapshot_encode_error", errorDetails(error))
       completion(0, error)
       return
     }
@@ -1443,6 +1489,7 @@ enum SnapshotCloudSync {
         var finalError: Error?
         for record in pending {
           let recordError = itemError(for: record.recordID, in: error) ?? error
+          diagnostic("snapshot_save_error", errorDetails(recordError))
           if retryCount < maxConflictRetryCount,
              let serverRecord = serverRecordChanged(in: recordError),
              let merged = mergeConflict(client: record, server: serverRecord) {
