@@ -638,6 +638,21 @@ enum SnapshotFileStore {
     return files.filter(isSnapshotFile).count
   }
 
+  /// File metadata only; never reads or exports the contents of a record.
+  static func storageStatistics() -> [String: Int] {
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    guard let directory = snapshotsDirectory(create: false),
+          let files = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.fileSizeKey]
+          ) else { return ["fileCount": 0, "totalBytes": 0] }
+    let snapshots = files.filter(isSnapshotFile)
+    let bytes = snapshots.reduce(0) { total, url in
+      total + ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
+    return ["fileCount": snapshots.count, "totalBytes": bytes]
+  }
+
   /// Date keys of stored snapshots, from file names only (no JSON reads).
   static func snapshotDateKeys() -> [String] {
     operationLock.lock()

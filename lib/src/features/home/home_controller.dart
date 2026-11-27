@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../analytics/app_analytics.dart';
 import '../../data/music_stats_repository.dart';
 import '../../data/music_library_channel.dart';
+import '../../data/startup_diagnostics.dart';
 import '../../domain/library_load_progress.dart';
 import '../../domain/library_overview.dart';
 import '../../domain/library_snapshot.dart';
@@ -492,14 +494,52 @@ class MusicStatsController extends AsyncNotifier<MusicStatsState> {
 
   @override
   Future<MusicStatsState> build() {
-    final pending = _buildStats(publishPreview: !state.hasValue);
+    final isStartup = !state.hasValue;
+    final diagnostic = isStartup ? StartupDiagnostics() : null;
+    if (diagnostic != null) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        diagnostic.mark('firstFlutterFrameAfterLoadStart');
+      });
+    }
+    final pending = _buildStats(
+      publishPreview: isStartup,
+      diagnostic: diagnostic,
+    );
     _pendingBuild = pending;
-    return pending.whenComplete(() {
-      if (identical(_pendingBuild, pending)) _pendingBuild = null;
-    });
+    return pending
+        .then(
+          (result) {
+            if (diagnostic != null &&
+                ref.mounted &&
+                ref.read(snapshotDetailedLoggingProvider)) {
+              unawaited(
+                saveStartupDiagnostic(
+                  diagnostic.finish(stats: result, success: true),
+                ),
+              );
+            }
+            return result;
+          },
+          onError: (Object error, StackTrace stack) {
+            if (diagnostic != null &&
+                ref.mounted &&
+                ref.read(snapshotDetailedLoggingProvider)) {
+              unawaited(
+                saveStartupDiagnostic(diagnostic.finish(success: false)),
+              );
+            }
+            Error.throwWithStackTrace(error, stack);
+          },
+        )
+        .whenComplete(() {
+          if (identical(_pendingBuild, pending)) _pendingBuild = null;
+        });
   }
 
-  Future<MusicStatsState> _buildStats({required bool publishPreview}) async {
+  Future<MusicStatsState> _buildStats({
+    required bool publishPreview,
+    StartupDiagnostics? diagnostic,
+  }) async {
     final loadingPreviewDelay = publishPreview
         ? _startupLoadingPreviewDelay()
         : Duration.zero;
@@ -507,6 +547,7 @@ class MusicStatsController extends AsyncNotifier<MusicStatsState> {
     var disposed = false;
     ref.onDispose(() => disposed = true);
     await ref.watch(musicDataPreferencesReadyProvider.future);
+    diagnostic?.mark('preferencesReady');
     final repository = ref.read(musicStatsRepositoryProvider);
     _reportLoadProgress(null);
     final startupOverview = ref.read(startupOverviewProvider.notifier);
@@ -515,12 +556,14 @@ class MusicStatsController extends AsyncNotifier<MusicStatsState> {
       try {
         return await repository.load(
           onProgress: (progress) {
+            diagnostic?.progress(progress);
             if (!disposed) _reportLoadProgress(progress);
           },
           onOverviewReady:
               !publishPreview || loadingPreviewDelay > Duration.zero
               ? null
               : (overview) {
+                  diagnostic?.mark('overviewAvailable');
                   if (!disposed && overview.overview.hasTracks) {
                     startupOverview.publish(overview);
                   }

@@ -593,6 +593,51 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    Text(
+                      _t(
+                        context,
+                        'Startup diagnostics are saved when detailed logging is on. They contain timing and counts, without song names.',
+                        '起動診断は詳細ログがオンのときに保存されます。処理時間と件数を記録し、曲名は含みません。',
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('startup-diagnostics-export'),
+                        onPressed: () => _saveStartupDiagnostics(context),
+                        icon: const Icon(Icons.timer_outlined),
+                        label: Text(
+                          _t(context, 'Save startup diagnostics', '起動診断ログを保存'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      _t(
+                        context,
+                        'Listening diagnostics include song names, artist names, identifiers and listening times for recent records. Share only with someone you trust.',
+                        '再生数の診断には直近の記録の曲名・アーティスト名・識別子・再生日時が含まれます。信頼できる相手にのみ共有してください。',
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('listening-diagnostics-export'),
+                        onPressed:
+                            ref
+                                    .watch(musicStatsControllerProvider)
+                                    .asData
+                                    ?.value ==
+                                null
+                            ? null
+                            : () => _saveListeningDiagnostics(context, ref),
+                        icon: const Icon(Icons.analytics_outlined),
+                        label: Text(
+                          _t(context, 'Save listening diagnostics', '再生数診断を保存'),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -601,6 +646,83 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+Future<void> _saveStartupDiagnostics(BuildContext context) async {
+  try {
+    final content = await exportStartupDiagnostics();
+    if (!context.mounted) return;
+    if (content.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            _t(
+              context,
+              'No startup diagnostics yet. Enable detailed logging and restart the app.',
+              '起動診断ログはまだありません。詳細ログをオンにしてアプリを再起動してください。',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    await _shareFileForSaving(
+      context,
+      bytes: Uint8List.fromList(utf8.encode(content)),
+      fileName: 'songbrief-startup-diagnostics.jsonl',
+      mimeType: 'application/x-ndjson',
+    );
+  } on Object {
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            _t(
+              context,
+              'Could not save startup diagnostics.',
+              '起動診断ログを保存できませんでした。',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+}
+
+Future<void> _saveListeningDiagnostics(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final stats = ref.read(musicStatsControllerProvider).asData?.value;
+  if (stats == null) return;
+  try {
+    final content = buildListeningDiagnostics(
+      history: stats.snapshotHistory,
+      rawEvents: ref.read(supplementalHistoryProvider).calendarEvents,
+      countedEvents: ref.read(countedSupplementalEventsProvider),
+    );
+    if (!context.mounted) return;
+    await _shareFileForSaving(
+      context,
+      bytes: Uint8List.fromList(utf8.encode(content)),
+      fileName: 'songbrief-listening-diagnostics.json',
+      mimeType: 'application/json',
+    );
+  } on Object {
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            _t(
+              context,
+              'Could not save listening diagnostics.',
+              '再生数診断を保存できませんでした。',
+            ),
+          ),
+        ),
+      );
+    }
   }
 }
 

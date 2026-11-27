@@ -96,6 +96,10 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
       runSnapshotStoreOperation(result: result) {
         SongBriefSnapshotRefresh.exportDiagnosticsLog()
       }
+    case "snapshotStorageStatistics":
+      runSnapshotStoreOperation(result: result) {
+        SnapshotFileStore.storageStatistics()
+      }
     case "syncSnapshotHistory":
       SnapshotCloudSync.sync { payload in
         result(payload)
