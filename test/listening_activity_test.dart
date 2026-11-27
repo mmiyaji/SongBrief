@@ -316,16 +316,18 @@ void main() {
       track: track(id: 'service'),
       playedAt: DateTime(2026, 10, 29, 17),
     );
-    final projection = projectListeningEvents(
-      history: history,
-      events: [event],
-      dailyOnly: true,
-    );
-    expect(projection.uncoveredEvents, isEmpty);
-    expect(projection.relocations, hasLength(1));
-    expect(projection.relocations.single.event, same(event));
-    expect(projection.relocations.single.nativeCapturedAt, currentAt);
-    expect(projection.relocations.single.nativeTrackId, 'native');
+    for (final dailyOnly in [true, false]) {
+      final projection = projectListeningEvents(
+        history: history,
+        events: [event],
+        dailyOnly: dailyOnly,
+      );
+      expect(projection.uncoveredEvents, isEmpty);
+      expect(projection.relocations, hasLength(1));
+      expect(projection.relocations.single.event, same(event));
+      expect(projection.relocations.single.nativeCapturedAt, currentAt);
+      expect(projection.relocations.single.nativeTrackId, 'native');
+    }
   });
 
   test('delta cache reuses object-pair results and isolates new snapshots', () {

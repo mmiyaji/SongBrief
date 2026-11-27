@@ -139,8 +139,7 @@ ListeningEventProjection projectListeningEvents({
         coveredKeys.add(_eventKey(event));
         budget.remaining -= 1;
         remainingTotal -= 1;
-        if (dailyOnly &&
-            !event.isObservation &&
+        if (!event.isObservation &&
             !_sameLocalDay(event.playedAt, current.capturedAt)) {
           relocations.add(
             ListeningEventRelocation(

@@ -17,6 +17,77 @@ import 'package:songbrief/src/settings/supplemental_history_preferences.dart';
 
 void main() {
   testWidgets(
+    'trend assigns a confirmed cross-midnight play to its actual day',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 1500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final yesterday = today.subtract(const Duration(days: 1));
+      final track = _track('native-42', 42, plays: 9);
+      final overview = LibraryOverview.fromTracks([track], isDemo: false);
+      final history = SnapshotHistory(
+        snapshots: [
+          DailyLibrarySnapshot.fromOverview(
+            LibraryOverview.fromTracks([
+              track.copyWith(playCount: 8),
+            ], isDemo: false),
+            capturedAt: yesterday.add(const Duration(hours: 12)),
+          ),
+          DailyLibrarySnapshot.fromOverview(overview, capturedAt: now),
+        ],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+          trackArtworkProvider.overrideWith((ref, id) async => null),
+          homeSectionProvider.overrideWith(() => _OverviewHomeSection()),
+          appLanguageProvider.overrideWith(() => _EnglishLanguage()),
+          musicStatsControllerProvider.overrideWith(
+            () => _FixedStats(_stats(overview, history)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(supplementalHistoryProvider.notifier).ingest([
+        _track(
+          'history-row',
+          42,
+          plays: 1,
+          playedAt: yesterday.add(const Duration(hours: 23, minutes: 55)),
+        ),
+      ]);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const SongBriefApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final yesterdayLabel = '${yesterday.month}/${yesterday.day}';
+      final todayLabel = '${today.month}/${today.day}';
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('snapshot-trend-$yesterdayLabel')),
+          matching: find.text('+1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('snapshot-trend-$todayLabel')),
+          matching: find.text('+0'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'native-match supplemental event stays additive until caught up',
     (tester) async {
       tester.view.physicalSize = const Size(900, 1500);

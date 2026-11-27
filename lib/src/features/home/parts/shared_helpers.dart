@@ -1690,6 +1690,7 @@ List<_SnapshotTrendValue> _snapshotTrendValues(
   BuildContext context,
   SnapshotHistory history, {
   List<SupplementalListeningEvent> supplementalEvents = const [],
+  List<ListeningEventRelocation> relocations = const [],
 }) {
   final snapshots = history.snapshots;
   final dateFormat = DateFormat.Md(_localeName(context));
@@ -1710,6 +1711,24 @@ List<_SnapshotTrendValue> _snapshotTrendValues(
     )] = _SnapshotTrendValue.fromDelta(
       label: dateFormat.format(snapshots[index].capturedAt),
       delta: delta,
+    );
+  }
+  for (final relocation in relocations) {
+    final sourceKey = snapshotDateKey(relocation.nativeCapturedAt);
+    final source = valuesByDay[sourceKey];
+    if (source == null || source.playDelta <= 0) continue;
+    valuesByDay[sourceKey] = _SnapshotTrendValue(
+      label: source.label,
+      playDelta: source.playDelta - 1,
+      skipDelta: source.skipDelta,
+    );
+    final eventDate = relocation.event.playedAt.toLocal();
+    final eventKey = snapshotDateKey(eventDate);
+    final target = valuesByDay[eventKey];
+    valuesByDay[eventKey] = _SnapshotTrendValue(
+      label: dateFormat.format(eventDate),
+      playDelta: (target?.playDelta ?? 0) + 1,
+      skipDelta: target?.skipDelta ?? 0,
     );
   }
   for (final event in supplementalEvents) {

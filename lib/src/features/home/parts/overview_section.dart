@@ -1043,15 +1043,17 @@ class _SnapshotTrendChart extends ConsumerWidget {
             ko: '보관함 기록 기준 $capturedAtLabel',
           );
     final number = _numberFormat(context);
-    final supplementalEvents = uncoveredListeningEvents(
+    final projection = projectListeningEvents(
       history: history,
       events: ref.watch(countedSupplementalEventsProvider),
       dailyOnly: false,
     );
+    final supplementalEvents = projection.uncoveredEvents;
     final values = _snapshotTrendValues(
       context,
       history,
       supplementalEvents: supplementalEvents,
+      relocations: projection.relocations,
     );
     final maxPlayDelta = values.fold<int>(
       0,
