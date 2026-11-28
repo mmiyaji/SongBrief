@@ -286,7 +286,7 @@ class _HistoryBatch {
 }
 
 _HistoryBatch _decodeHistoryBytes(Uint8List bytes) {
-  final Object? decoded = jsonDecode(utf8.decode(bytes));
+  final Object? decoded = utf8.decoder.fuse(json.decoder).convert(bytes);
   if (decoded is! Map<String, dynamic> ||
       decoded['dates'] is! List ||
       decoded['snapshots'] is! List ||

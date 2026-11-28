@@ -30,6 +30,53 @@ void main() {
     expect(sorted.tracks.map((track) => track.id), ['a', 'b']);
   });
 
+  test(
+    'compaction preserves winners for sorted and unordered legacy tracks',
+    () {
+      final inputs = <List<Map<String, Object?>>>[
+        [
+          {'id': '', 'title': 'first empty', 'playCount': 1},
+          {'title': 'stronger empty', 'playCount': 2},
+          {'id': ' a ', 'title': 'first tie', 'playCount': 3, 'skipCount': 1},
+          {'id': 'a', 'title': 'second tie', 'playCount': 3, 'skipCount': 1},
+          {'id': 'b', 'title': 'less skips', 'playCount': 4},
+          {'id': 'b', 'title': 'more skips', 'playCount': 4, 'skipCount': 2},
+          {'id': 'b', 'title': 'weaker later', 'playCount': 3, 'skipCount': 9},
+        ],
+        [
+          {'id': 'b', 'title': 'first b', 'playCount': 2},
+          {'id': ' b ', 'title': 'stronger b', 'playCount': 3},
+          {'id': 'a', 'title': 'a', 'playCount': 1},
+          {'id': 'b', 'title': 'equal b', 'playCount': 3},
+          {'id': '', 'title': 'empty', 'playCount': 0},
+        ],
+      ];
+      for (final input in inputs) {
+        final baseline = <String, TrackCounterSnapshot>{};
+        for (final raw in input) {
+          final track = TrackCounterSnapshot.fromJson(raw);
+          final old = baseline[track.id];
+          if (old == null ||
+              track.playCount > old.playCount ||
+              (track.playCount == old.playCount &&
+                  track.skipCount > old.skipCount)) {
+            baseline[track.id] = track;
+          }
+        }
+        final expected = baseline.values.toList()
+          ..sort((a, b) => a.id.compareTo(b.id));
+        final actual = DailyLibrarySnapshot.fromJson({
+          'dateKey': '2026-07-01',
+          'tracks': input,
+        });
+        expect(
+          actual.tracks.map((track) => track.toJson()).toList(),
+          expected.map((track) => track.toJson()).toList(),
+        );
+      }
+    },
+  );
+
   test('keeps one snapshot per day and replaces the same day', () {
     final first = DailyLibrarySnapshot.fromOverview(
       _overview(playCount: 3),

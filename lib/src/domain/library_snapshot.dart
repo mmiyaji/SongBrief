@@ -302,14 +302,30 @@ List<TrackCounterSnapshot> _snapshotTrackCounters(LibraryOverview overview) {
 List<TrackCounterSnapshot> _compactTrackCounters(
   Iterable<TrackCounterSnapshot> tracks,
 ) {
-  final byId = <String, TrackCounterSnapshot>{};
-  String? lastId;
-  var alreadySorted = true;
+  // Most snapshots are already sorted by ID. Keep that fast path linear and
+  // switch to a map only when an older or external snapshot is out of order.
+  final sorted = <TrackCounterSnapshot>[];
+  Map<String, TrackCounterSnapshot>? byId;
   for (final track in tracks) {
-    if (lastId != null && track.id.compareTo(lastId) < 0) {
-      alreadySorted = false;
+    if (byId == null && sorted.isNotEmpty) {
+      final comparison = track.id.compareTo(sorted.last.id);
+      if (comparison == 0) {
+        final previous = sorted.last;
+        if (track.playCount > previous.playCount ||
+            (track.playCount == previous.playCount &&
+                track.skipCount > previous.skipCount)) {
+          sorted[sorted.length - 1] = track;
+        }
+        continue;
+      }
+      if (comparison < 0) {
+        byId = {for (final previous in sorted) previous.id: previous};
+      }
     }
-    lastId = track.id;
+    if (byId == null) {
+      sorted.add(track);
+      continue;
+    }
     final previous = byId[track.id];
     if (previous == null ||
         track.playCount > previous.playCount ||
@@ -318,11 +334,8 @@ List<TrackCounterSnapshot> _compactTrackCounters(
       byId[track.id] = track;
     }
   }
-  final compacted = byId.values.toList();
-  if (!alreadySorted) {
-    compacted.sort((a, b) => a.id.compareTo(b.id));
-  }
-  return compacted;
+  if (byId == null) return sorted;
+  return byId.values.toList()..sort((a, b) => a.id.compareTo(b.id));
 }
 
 class SnapshotDelta {

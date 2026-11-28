@@ -41,6 +41,55 @@ void main() {
     expect(calls, ['loadLocalSnapshotHistoryBytes']);
   });
 
+  test('byte history accepts a UTF-8 BOM and non-BMP text', () async {
+    final snapshot = _detailedSnapshot(0);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          final json = jsonEncode({
+            'revision': 'v1',
+            'next': null,
+            'dates': [snapshot['dateKey']],
+            'snapshots': [snapshot],
+          });
+          final bytes = Uint8List.fromList([
+            0xef,
+            0xbb,
+            0xbf,
+            ...utf8.encode(json),
+          ]);
+          expect(jsonDecode(utf8.decode(bytes)), jsonDecode(json));
+          return bytes;
+        });
+    final history = await store.loadHistory();
+    expect(history.latest!.tracks.single.title, '夜の音楽 🎵 0');
+  });
+
+  test('invalid UTF-8 falls back to native validated history', () async {
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call.method);
+          if (call.method == 'loadLocalSnapshotHistoryBytes') {
+            return Uint8List.fromList([
+              ...utf8.encode(
+                '{"revision":"v1","next":null,"dates":[],"snapshots":[],"invalid":"',
+              ),
+              0xff,
+              ...utf8.encode('"}'),
+            ]);
+          }
+          if (call.method == 'releaseLocalSnapshotHistoryBytes') return null;
+          return [_detailedSnapshot(1)];
+        });
+    final history = await store.loadHistory();
+    expect(history.latest!.tracks.single.title, '夜の音楽 🎵 1');
+    expect(calls, [
+      'loadLocalSnapshotHistoryBytes',
+      'releaseLocalSnapshotHistoryBytes',
+      'loadLocalSnapshotHistory',
+    ]);
+  });
+
   test(
     'invalid or stale byte history falls back to native validated history',
     () async {
