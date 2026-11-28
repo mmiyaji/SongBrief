@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbrief/src/data/listening_diagnostics.dart';
 import 'package:songbrief/src/domain/library_snapshot.dart';
+import 'package:songbrief/src/domain/library_track.dart';
 
 TrackCounterSnapshot counter(
   String id,
@@ -74,7 +75,8 @@ void main() {
       final comparison = shadow(r);
       expect(comparison['deviceProvenanceAvailable'], false);
       expect(comparison['perTrackObservationTimeAvailable'], false);
-      expect(comparison['meaning'], contains('not a corrected count'));
+      expect(comparison['meaning'], contains('shared model'));
+      expect(interval['perIdPlayDelta'], 2);
       final pair = (comparison['pairs'] as List).single as Map<String, dynamic>;
       expect(pair['status'], 'ambiguous');
       expect(pair['independentCounterModelDelta'], 2);
@@ -89,7 +91,7 @@ void main() {
     final after = snap(27, [counter('a', 11, t), counter('b', 11, t)]);
     final r = report([before, after]);
     expect((r['intervals'] as List).single['nativePlayDelta'], 0);
-    expect(shadow(r)['strictDelayedCandidateCount'], 0);
+    expect((r['intervals'] as List).single['perIdPlayDelta'], 1);
     final pair = (shadow(r)['pairs'] as List).single;
     expect(pair['independentCounterModelDelta'], 1);
     expect(pair['sharedCounterModelDelta'], 0);
@@ -127,5 +129,49 @@ void main() {
     final interval = (r['intervals'] as List).single as Map<String, dynamic>;
     expect(interval.containsKey('shadowComparison'), false);
     expect(interval.containsKey('previousSource'), false);
+  });
+  test('private export marks this device IDs and time zone', () {
+    LibraryTrack own(String id) => LibraryTrack(
+      id: id,
+      title: 'Song',
+      artist: 'Artist',
+      albumTitle: 'Album',
+      duration: const Duration(minutes: 3),
+      playCount: 11,
+      skipCount: 0,
+      isCloudItem: false,
+    );
+    final generatedAt = DateTime(2026, 11, 29, 12);
+    String export(List<LibraryTrack> library) => buildListeningDiagnostics(
+      history: SnapshotHistory(
+        snapshots: [
+          snap(26, [counter('a', 10, t), counter('b', 10, t)]),
+          snap(27, [counter('a', 11, t), counter('b', 10, t)]),
+        ],
+      ),
+      rawEvents: [],
+      countedEvents: [],
+      generatedAt: generatedAt,
+      includePrivateDetails: true,
+      libraryTracks: library,
+    );
+    final r = jsonDecode(export([own('a')])) as Map<String, dynamic>;
+    expect(r['formatVersion'], 2);
+    expect(r['timeZoneOffsetMinutes'], generatedAt.timeZoneOffset.inMinutes);
+    final device = r['thisDevice'] as Map<String, dynamic>;
+    expect(device['libraryTrackCount'], 1);
+    expect(device['libraryFingerprint'], hasLength(12));
+    final other = jsonDecode(export([own('b')])) as Map<String, dynamic>;
+    expect(
+      (other['thisDevice'] as Map)['libraryFingerprint'],
+      isNot(device['libraryFingerprint']),
+    );
+    final interval = (r['intervals'] as List).single as Map<String, dynamic>;
+    expect(interval['previousThisDeviceTrackCount'], 1);
+    expect(interval['currentThisDeviceTrackCount'], 1);
+    final change = (interval['trackChanges'] as List).single as Map;
+    expect(change['trackId'], 'a');
+    expect(change['onThisDevice'], true);
+    expect(shadow(r)['deviceProvenanceAvailable'], true);
   });
 }

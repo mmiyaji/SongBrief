@@ -353,6 +353,9 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
         maintainState: false,
         tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
         childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        // Children default to centered, which centered Wrap-based buttons
+        // while Align-based buttons stayed right. Stretch so both agree.
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         backgroundColor: Colors.transparent,
         collapsedBackgroundColor: Colors.transparent,
         shape: const Border(),
@@ -487,6 +490,7 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
                   ),
                   tilePadding: const EdgeInsets.symmetric(horizontal: 10),
                   childrenPadding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                   shape: const Border(),
                   collapsedShape: const Border(),
                   leading: Icon(
@@ -767,7 +771,7 @@ class _PrivateDiagnosticButtonsState extends State<_PrivateDiagnosticButtons> {
 
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       const SizedBox(height: 12),
       Text(
@@ -781,7 +785,9 @@ class _PrivateDiagnosticButtonsState extends State<_PrivateDiagnosticButtons> {
       ),
       if (_busy) const LinearProgressIndicator(),
       Wrap(
+        alignment: WrapAlignment.end,
         spacing: 8,
+        runSpacing: 8,
         children: [
           OutlinedButton(
             onPressed: _busy ? null : () => _run(cloud: false),

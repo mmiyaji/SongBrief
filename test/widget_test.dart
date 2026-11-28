@@ -1734,6 +1734,28 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Save logs'), findsOneWidget);
+    // Every action in the expanded panels shares one right edge, instead of
+    // Wrap-based rows centering while Align-based buttons hug the right.
+    // A wide layout keeps each Wrap on one line, where the mismatch shows.
+    tester.view.physicalSize = const Size(1000, 844);
+    await tester.pumpAndSettle();
+    final buttonRightEdges = {
+      for (final button in [
+        // The last button of the status row ends the row.
+        find.widgetWithText(OutlinedButton, 'Refresh history'),
+        find.byKey(const ValueKey('snapshot-refresh-log-download-button')),
+        find.byKey(const ValueKey('startup-diagnostics-export')),
+        find.byKey(const ValueKey('listening-diagnostics-export')),
+        // Present only in private investigation builds.
+        for (final label in ['Save all records', 'Inspect iCloud storage'])
+          if (find.text(label).evaluate().isNotEmpty)
+            find.widgetWithText(OutlinedButton, label),
+      ])
+        tester.getRect(button).right.roundToDouble(),
+    };
+    expect(buttonRightEdges, hasLength(1));
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
     expect(find.textContaining('12 hours'), findsNothing);
     expect(find.textContaining('24 hours'), findsNothing);
 
