@@ -358,16 +358,17 @@ class SnapshotDelta {
         current.tracks.isEmpty) {
       return null;
     }
-    final previousTracks = {
-      for (final track in previous.tracks)
-        if (track.id.isNotEmpty) track.id: track,
-    };
+    // A snapshot can be constructed directly as well as loaded from JSON.
+    // Apply the same per-ID compaction used by the JSON reader before taking
+    // differences, so two copies of a single counter cannot both contribute.
+    final previousTracks = _counterMap(previous.tracks);
+    final currentTracks = _counterMap(current.tracks);
     var totalPlayDelta = 0;
     var hasSharedTrack = false;
     var totalSkipDelta = 0;
     var totalListeningSecondsDelta = 0;
     final trackDeltasByIdentity = <String, TrackCounterDelta>{};
-    for (final track in current.tracks) {
+    for (final track in currentTracks.values) {
       final baseline = previousTracks[track.id];
       if (baseline == null) {
         continue;
@@ -433,11 +434,27 @@ class SnapshotDelta {
       trackDeltas: List.unmodifiable(trackDeltas),
       possibleDelayedDuplicatePlayCount: _possibleDelayedDuplicatePlayCount(
         previousTracks,
-        current.tracks,
+        currentTracks.values,
         previous.capturedAt,
       ),
     );
   }
+}
+
+Map<String, TrackCounterSnapshot> _counterMap(
+  Iterable<TrackCounterSnapshot> tracks,
+) {
+  final byId = <String, TrackCounterSnapshot>{};
+  for (final track in tracks) {
+    if (track.id.isEmpty) continue;
+    final old = byId[track.id];
+    if (old == null ||
+        track.playCount > old.playCount ||
+        (track.playCount == old.playCount && track.skipCount > old.skipCount)) {
+      byId[track.id] = track;
+    }
+  }
+  return byId;
 }
 
 // A late update can mirror a play already present under a different library ID.
@@ -445,7 +462,7 @@ class SnapshotDelta {
 // the same counters and timestamp. Never mutate or silently remove either one.
 int _possibleDelayedDuplicatePlayCount(
   Map<String, TrackCounterSnapshot> previous,
-  List<TrackCounterSnapshot> current,
+  Iterable<TrackCounterSnapshot> current,
   DateTime previousCapturedAt,
 ) {
   String? identityOf(TrackCounterSnapshot track) {
