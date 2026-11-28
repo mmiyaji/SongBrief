@@ -32,12 +32,27 @@ final class SnapshotCloudSyncTests: XCTestCase {
   }
 
   func testInventoryRetriesOnlyTransientErrorsAndRespectsRetryAfter() {
-    let throttled = CKError(.requestRateLimited, userInfo: [CKErrorRetryAfterKey: 5])
-    XCTAssertEqual(SnapshotCloudSync.inventoryRetryDelay(throttled, attempt: 0), 5)
-    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(throttled, attempt: 2))
-    let deferred = CKError(.serviceUnavailable, userInfo: [CKErrorRetryAfterKey: 31])
-    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(deferred, attempt: 0))
-    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(CKError(.permissionFailure), attempt: 0))
+    func cloudError(_ code: CKError.Code, _ retryAfter: Any? = nil) -> NSError {
+      var info: [String: Any] = [:]
+      if let retryAfter { info[CKErrorRetryAfterKey] = retryAfter }
+      return NSError(domain: CKErrorDomain, code: code.rawValue, userInfo: info)
+    }
+    // CloudKit exposes retry-after as NSNumber in NSError.userInfo. Exercise
+    // both integer and floating representations rather than a synthetic CKError
+    // whose computed retryAfterSeconds does not expose these test values.
+    XCTAssertEqual(SnapshotCloudSync.inventoryRetryDelay(cloudError(.requestRateLimited, NSNumber(value: 5)), attempt: 0), 5)
+    XCTAssertEqual(SnapshotCloudSync.inventoryRetryDelay(cloudError(.serviceUnavailable, NSNumber(value: 2.5)), attempt: 0), 2.5)
+    XCTAssertEqual(SnapshotCloudSync.inventoryRetryDelay(cloudError(.zoneBusy, NSNumber(value: 3)), attempt: 1), 3)
+    XCTAssertEqual(SnapshotCloudSync.inventoryRetryDelay(cloudError(.zoneBusy), attempt: 1), 2)
+    XCTAssertEqual(SnapshotCloudSync.inventoryRetryDelay(cloudError(.requestRateLimited, NSNumber(value: 0.25)), attempt: 0), 1)
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(cloudError(.requestRateLimited, NSNumber(value: 5)), attempt: 2))
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(cloudError(.serviceUnavailable, NSNumber(value: 31)), attempt: 0))
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(cloudError(.requestRateLimited, NSNumber(value: Double.nan)), attempt: 0))
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(cloudError(.requestRateLimited, NSNumber(value: -1)), attempt: 0))
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(cloudError(.requestRateLimited, NSNumber(value: true)), attempt: 0))
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(cloudError(.requestRateLimited, "5"), attempt: 0))
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(cloudError(.permissionFailure), attempt: 0))
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(NSError(domain: "OtherDomain", code: CKError.Code.requestRateLimited.rawValue), attempt: 0))
   }
 
   func testMissingItemClassificationRejectsEmptyAndMixedPartialErrors() {

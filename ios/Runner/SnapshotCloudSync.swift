@@ -1,4 +1,5 @@
 import CloudKit
+import CoreFoundation
 import Foundation
 
 /// Syncs daily listening-record snapshots with the user's private CloudKit
@@ -373,11 +374,27 @@ enum SnapshotCloudSync {
   /// Respect CloudKit's retry-after value; if the requested wait is too long
   /// for an interactive export, report partial and let the user retry later.
   static func inventoryRetryDelay(_ error: Error, attempt: Int) -> TimeInterval? {
-    guard attempt < 2, let cloudError = error as? CKError,
-          cloudError.code == .requestRateLimited || cloudError.code == .serviceUnavailable || cloudError.code == .zoneBusy else {
+    let nsError = error as NSError
+    guard attempt >= 0, attempt < 2, nsError.domain == CKErrorDomain,
+          nsError.code == CKError.Code.requestRateLimited.rawValue
+            || nsError.code == CKError.Code.serviceUnavailable.rawValue
+            || nsError.code == CKError.Code.zoneBusy.rawValue else {
       return nil
     }
-    let delay = max(1, cloudError.retryAfterSeconds ?? 1)
+    // Apple specifies CKErrorRetryAfterKey as NSNumber. Reading its
+    // doubleValue handles both integer and fractional values, including NSError
+    // instances bridged from CloudKit, without relying on a Swift Double cast.
+    let reported: TimeInterval
+    if let raw = nsError.userInfo[CKErrorRetryAfterKey] {
+      guard let number = raw as? NSNumber,
+            CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+      reported = number.doubleValue
+      guard reported.isFinite, reported >= 0 else { return nil }
+    } else {
+      // An absent server hint gets a small exponential delay, never a busy loop.
+      reported = attempt == 0 ? 1 : 2
+    }
+    let delay = max(1, reported)
     return delay <= 30 ? delay : nil
   }
 
@@ -448,7 +465,10 @@ enum SnapshotCloudSync {
             if let error {
               report["errorDescription"] = String(describing: error)
               report["error"] = errorDetails(error)
-              if let retry = (error as? CKError)?.retryAfterSeconds { report["retryAfterSeconds"] = retry }
+              if let number = (error as NSError).userInfo[CKErrorRetryAfterKey] as? NSNumber,
+                 CFGetTypeID(number) != CFBooleanGetTypeID(), number.doubleValue.isFinite {
+                report["retryAfterSeconds"] = number.doubleValue
+              }
             }
             zoneReports.append(report)
             cloudWorkQueue.async { runZone(zoneIndex + 1) }
