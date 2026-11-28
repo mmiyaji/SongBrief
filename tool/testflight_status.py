@@ -54,6 +54,7 @@ def main():
     for group in groups.get("data", []):
         attributes = group["attributes"]
         group_builds = get(f"betaGroups/{group['id']}/builds", limit=200)
+        testers = get(f"betaGroups/{group['id']}/betaTesters", limit=2)
         for group_build in group_builds.get("data", []):
             groups_by_build.setdefault(group_build["id"], []).append(group["id"])
         result["groups"].append(
@@ -62,6 +63,8 @@ def main():
                 "name": attributes.get("name"),
                 "internal": attributes.get("isInternalGroup"),
                 "allBuilds": attributes.get("hasAccessToAllBuilds"),
+                "testerCountUpToTwo": len(testers.get("data", [])),
+                "testerListHasMore": bool(testers.get("links", {}).get("next")),
                 "buildListHasMore": bool(group_builds.get("links", {}).get("next")),
             }
         )
