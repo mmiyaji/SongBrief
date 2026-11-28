@@ -328,12 +328,6 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final diagnostics = ref.watch(snapshotRefreshDiagnosticsProvider);
-    final currentDiagnostics = diagnostics.asData?.value;
-    final supported =
-        currentDiagnostics != null &&
-        currentDiagnostics.availability !=
-            SnapshotBackgroundRefreshAvailability.unsupported;
-    final detailedLoggingEnabled = ref.watch(snapshotDetailedLoggingProvider);
 
     return Material(
       key: const ValueKey('snapshot-background-refresh-setting'),
@@ -481,189 +475,191 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Material(
-                color: Colors.transparent,
-                child: ExpansionTile(
-                  key: const PageStorageKey<String>(
-                    'snapshot-support-logs-expansion',
-                  ),
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-                  childrenPadding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                  shape: const Border(),
-                  collapsedShape: const Border(),
-                  leading: Icon(
-                    Icons.description_outlined,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  title: Text(
-                    _t(
-                      context,
-                      'Support logs',
-                      'サポート用ログ',
-                      zh: '支持日志',
-                      ko: '지원용 로그',
-                    ),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  children: [
-                    _SettingsSwitchCard(
-                      icon: Icons.article_outlined,
-                      title: _t(
-                        context,
-                        'Detailed logging',
-                        '詳細ログを記録',
-                        zh: '记录详细日志',
-                        ko: '상세 로그 기록',
-                      ),
-                      description: _t(
-                        context,
-                        'For troubleshooting. Song and library metadata are not included.',
-                        '問題調査用です。曲やライブラリのメタデータは含めません。',
-                        zh: '用于问题排查。不包含歌曲或资料库元数据。',
-                        ko: '문제 조사용입니다. 곡 또는 보관함 메타데이터는 포함하지 않습니다.',
-                      ),
-                      value: detailedLoggingEnabled,
-                      onChanged: diagnostics.isLoading || !supported
-                          ? null
-                          : (value) async {
-                              final saved = await ref
-                                  .read(
-                                    snapshotDetailedLoggingProvider.notifier,
-                                  )
-                                  .setEnabled(value);
-                              if (!saved) {
-                                if (context.mounted) {
-                                  _showDataManagementResult(
-                                    context,
-                                    _t(
-                                      context,
-                                      'Could not save the detailed-log setting.',
-                                      '詳細ログの設定を保存できませんでした。',
-                                      zh: '无法保存详细日志设置。',
-                                      ko: '상세 로그 설정을 저장할 수 없습니다.',
-                                    ),
-                                  );
-                                }
-                                return;
-                              }
-                              try {
-                                await ref
-                                    .read(musicStatsControllerProvider.notifier)
-                                    .ensureSnapshotRefreshScheduled();
-                              } on Object {
-                                ref.invalidate(
-                                  snapshotRefreshDiagnosticsProvider,
-                                );
-                              }
-                            },
-                    ),
-                    if (currentDiagnostics != null)
-                      _SettingsRow(
-                        icon: Icons.folder_outlined,
-                        label: _t(
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Logs for troubleshooting with support. They cover background recording,
+/// startup and listening counts, so they live under App Info rather than
+/// inside one feature's settings.
+class _SupportLogsSetting extends ConsumerWidget {
+  const _SupportLogsSetting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final diagnostics = ref.watch(snapshotRefreshDiagnosticsProvider);
+    final currentDiagnostics = diagnostics.asData?.value;
+    final supported =
+        currentDiagnostics != null &&
+        currentDiagnostics.availability !=
+            SnapshotBackgroundRefreshAvailability.unsupported;
+    final detailedLoggingEnabled = ref.watch(snapshotDetailedLoggingProvider);
+
+    return Material(
+      key: const ValueKey('support-logs-setting'),
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.36),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        key: const PageStorageKey<String>('snapshot-support-logs-expansion'),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: Icon(
+          Icons.description_outlined,
+          color: theme.colorScheme.primary,
+        ),
+        title: Text(
+          _t(context, 'Support logs', 'サポート用ログ', zh: '支持日志', ko: '지원용 로그'),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        children: [
+          _SettingsSwitchCard(
+            icon: Icons.article_outlined,
+            title: _t(
+              context,
+              'Detailed logging',
+              '詳細ログを記録',
+              zh: '记录详细日志',
+              ko: '상세 로그 기록',
+            ),
+            description: _t(
+              context,
+              'For troubleshooting. Song and library metadata are not included.',
+              '問題調査用です。曲やライブラリのメタデータは含めません。',
+              zh: '用于问题排查。不包含歌曲或资料库元数据。',
+              ko: '문제 조사용입니다. 곡 또는 보관함 메타데이터는 포함하지 않습니다.',
+            ),
+            value: detailedLoggingEnabled,
+            onChanged: diagnostics.isLoading || !supported
+                ? null
+                : (value) async {
+                    final saved = await ref
+                        .read(snapshotDetailedLoggingProvider.notifier)
+                        .setEnabled(value);
+                    if (!saved) {
+                      if (context.mounted) {
+                        _showDataManagementResult(
                           context,
-                          'Log storage',
-                          'ログ保存量',
-                          zh: '日志存储',
-                          ko: '로그 저장량',
-                        ),
-                        value: _snapshotRefreshLogStorageLabel(
-                          context,
-                          currentDiagnostics,
-                        ),
-                      ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton.tonalIcon(
-                        key: const ValueKey(
-                          'snapshot-refresh-log-download-button',
-                        ),
-                        onPressed: currentDiagnostics?.hasLogs == true
-                            ? () => _saveSnapshotRefreshLogs(context, ref)
-                            : null,
-                        icon: const Icon(Icons.download_rounded),
-                        label: Text(
                           _t(
                             context,
-                            'Save logs',
-                            'ログを保存',
-                            zh: '保存日志',
-                            ko: '로그 저장',
+                            'Could not save the detailed-log setting.',
+                            '詳細ログの設定を保存できませんでした。',
+                            zh: '无法保存详细日志设置。',
+                            ko: '상세 로그 설정을 저장할 수 없습니다.',
                           ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _t(
-                        context,
-                        'Startup diagnostics are saved when detailed logging is on. They contain timing and counts, without song names.',
-                        '起動診断は詳細ログがオンのときに保存されます。処理時間と件数を記録し、曲名は含みません。',
-                        zh: '启用详细日志后保存启动诊断。记录耗时和数量，不包含歌曲名称。',
-                        ko: '상세 로그가 켜져 있을 때 시작 진단을 저장합니다. 처리 시간과 건수를 기록하며 곡 이름은 포함하지 않습니다.',
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: OutlinedButton.icon(
-                        key: const ValueKey('startup-diagnostics-export'),
-                        onPressed: () => _saveStartupDiagnostics(context),
-                        icon: const Icon(Icons.timer_outlined),
-                        label: Text(
-                          _t(
-                            context,
-                            'Save startup diagnostics',
-                            '起動診断ログを保存',
-                            zh: '保存启动诊断',
-                            ko: '시작 진단 저장',
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (privateDiagnosticsEnabled)
-                      const _PrivateDiagnosticButtons(),
-                    const SizedBox(height: 12),
-                    Text(
-                      _t(
-                        context,
-                        'Listening diagnostics include song names, artist names, identifiers and listening times for recent records. Share only with someone you trust.',
-                        '再生数の診断には直近の記録の曲名・アーティスト名・識別子・再生日時が含まれます。信頼できる相手にのみ共有してください。',
-                        zh: '播放次数诊断包含近期记录的歌曲、艺人、标识符和播放时间。请仅与信任的人分享。',
-                        ko: '재생 횟수 진단에는 최근 기록의 곡명, 아티스트, 식별자, 재생 시간이 포함됩니다. 신뢰하는 사람과만 공유하세요.',
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: OutlinedButton.icon(
-                        key: const ValueKey('listening-diagnostics-export'),
-                        onPressed:
-                            ref
-                                    .watch(musicStatsControllerProvider)
-                                    .asData
-                                    ?.value ==
-                                null
-                            ? null
-                            : () => _saveListeningDiagnostics(context, ref),
-                        icon: const Icon(Icons.analytics_outlined),
-                        label: Text(
-                          _t(
-                            context,
-                            'Save listening diagnostics',
-                            '再生数診断を保存',
-                            zh: '保存播放诊断',
-                            ko: '재생 진단 저장',
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                        );
+                      }
+                      return;
+                    }
+                    try {
+                      await ref
+                          .read(musicStatsControllerProvider.notifier)
+                          .ensureSnapshotRefreshScheduled();
+                    } on Object {
+                      ref.invalidate(snapshotRefreshDiagnosticsProvider);
+                    }
+                  },
+          ),
+          if (currentDiagnostics != null)
+            _SettingsRow(
+              icon: Icons.folder_outlined,
+              label: _t(
+                context,
+                'Log storage',
+                'ログ保存量',
+                zh: '日志存储',
+                ko: '로그 저장량',
+              ),
+              value: _snapshotRefreshLogStorageLabel(
+                context,
+                currentDiagnostics,
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.tonalIcon(
+              key: const ValueKey('snapshot-refresh-log-download-button'),
+              onPressed: currentDiagnostics?.hasLogs == true
+                  ? () => _saveSnapshotRefreshLogs(context, ref)
+                  : null,
+              icon: const Icon(Icons.download_rounded),
+              label: Text(
+                _t(context, 'Save logs', 'ログを保存', zh: '保存日志', ko: '로그 저장'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _t(
+              context,
+              'Startup diagnostics are saved when detailed logging is on. They contain timing and counts, without song names.',
+              '起動診断は詳細ログがオンのときに保存されます。処理時間と件数を記録し、曲名は含みません。',
+              zh: '启用详细日志后保存启动诊断。记录耗时和数量，不包含歌曲名称。',
+              ko: '상세 로그가 켜져 있을 때 시작 진단을 저장합니다. 처리 시간과 건수를 기록하며 곡 이름은 포함하지 않습니다.',
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              key: const ValueKey('startup-diagnostics-export'),
+              onPressed: () => _saveStartupDiagnostics(context),
+              icon: const Icon(Icons.timer_outlined),
+              label: Text(
+                _t(
+                  context,
+                  'Save startup diagnostics',
+                  '起動診断ログを保存',
+                  zh: '保存启动诊断',
+                  ko: '시작 진단 저장',
                 ),
               ),
-            ],
+            ),
+          ),
+          if (privateDiagnosticsEnabled) const _PrivateDiagnosticButtons(),
+          const SizedBox(height: 12),
+          Text(
+            _t(
+              context,
+              'Listening diagnostics include song names, artist names, identifiers and listening times for recent records. Share only with someone you trust.',
+              '再生数の診断には直近の記録の曲名・アーティスト名・識別子・再生日時が含まれます。信頼できる相手にのみ共有してください。',
+              zh: '播放次数诊断包含近期记录的歌曲、艺人、标识符和播放时间。请仅与信任的人分享。',
+              ko: '재생 횟수 진단에는 최근 기록의 곡명, 아티스트, 식별자, 재생 시간이 포함됩니다. 신뢰하는 사람과만 공유하세요.',
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              key: const ValueKey('listening-diagnostics-export'),
+              onPressed:
+                  ref.watch(musicStatsControllerProvider).asData?.value == null
+                  ? null
+                  : () => _saveListeningDiagnostics(context, ref),
+              icon: const Icon(Icons.analytics_outlined),
+              label: Text(
+                _t(
+                  context,
+                  'Save listening diagnostics',
+                  '再生数診断を保存',
+                  zh: '保存播放诊断',
+                  ko: '재생 진단 저장',
+                ),
+              ),
+            ),
           ),
         ],
       ),

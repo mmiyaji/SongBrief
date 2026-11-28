@@ -1582,19 +1582,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
-      await _openSettingsCategory(tester, 'history');
-      final scrollable = find.descendant(
-        of: find.byType(CustomScrollView),
-        matching: find.byType(Scrollable),
-      );
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('snapshot-background-refresh-setting')),
-        400,
-        scrollable: scrollable,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Background recording'));
-      await tester.pumpAndSettle();
+      await _openSettingsCategory(tester, 'about');
       await tester.ensureVisible(find.text('Support logs'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Support logs'));
@@ -1695,7 +1683,8 @@ void main() {
     expect(find.textContaining('6 hours'), findsNothing);
     expect(find.text('Next earliest opportunity'), findsNothing);
     expect(find.text('Recent activity'), findsOneWidget);
-    expect(find.text('Support logs'), findsOneWidget);
+    // Support logs moved to App Info; background recording keeps only status.
+    expect(find.text('Support logs'), findsNothing);
 
     if (find.text('Daily record updated').evaluate().isEmpty) {
       final recentActivity = find.text('Recent activity');
@@ -1712,50 +1701,6 @@ void main() {
     expect(find.text('iCloud sync completed'), findsAtLeastNWidgets(1));
     expect(find.text('Waiting for iOS to run'), findsAtLeastNWidgets(1));
 
-    if (find.text('Detailed logging').evaluate().isEmpty) {
-      await tester.ensureVisible(find.text('Support logs'));
-      await tester.pumpAndSettle();
-      final supportLogsCenter = tester.getCenter(find.text('Support logs'));
-      final settingsScroll = tester.state<ScrollableState>(settingsScrollable);
-      final supportLogsOffset =
-          (settingsScroll.position.pixels + supportLogsCenter.dy - 400).clamp(
-            settingsScroll.position.minScrollExtent,
-            settingsScroll.position.maxScrollExtent,
-          );
-      settingsScroll.position.jumpTo(supportLogsOffset.toDouble());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Support logs'));
-      await tester.pumpAndSettle();
-    }
-
-    expect(find.text('Detailed logging'), findsOneWidget);
-    expect(
-      find.text('2 daily files / 2.00 KB / delete after 14 days'),
-      findsOneWidget,
-    );
-    expect(find.text('Save logs'), findsOneWidget);
-    // Every action in the expanded panels shares one right edge, instead of
-    // Wrap-based rows centering while Align-based buttons hug the right.
-    // A wide layout keeps each Wrap on one line, where the mismatch shows.
-    tester.view.physicalSize = const Size(1000, 844);
-    await tester.pumpAndSettle();
-    final buttonRightEdges = {
-      for (final button in [
-        // The last button of the status row ends the row.
-        find.widgetWithText(OutlinedButton, 'Refresh history'),
-        find.byKey(const ValueKey('snapshot-refresh-log-download-button')),
-        find.byKey(const ValueKey('startup-diagnostics-export')),
-        find.byKey(const ValueKey('listening-diagnostics-export')),
-        // Present only in private investigation builds.
-        for (final label in ['Save all records', 'Inspect iCloud storage'])
-          if (find.text(label).evaluate().isNotEmpty)
-            find.widgetWithText(OutlinedButton, label),
-      ])
-        tester.getRect(button).right.roundToDouble(),
-    };
-    expect(buttonRightEdges, hasLength(1));
-    tester.view.physicalSize = const Size(390, 844);
-    await tester.pumpAndSettle();
     expect(find.textContaining('12 hours'), findsNothing);
     expect(find.textContaining('24 hours'), findsNothing);
 
@@ -1777,6 +1722,45 @@ void main() {
 
     expect(tester.getSize(backgroundSetting).height, lessThan(120));
     expect(find.text('Recent activity'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // Support logs live in App Info behind a single collapsed panel.
+    final back = find.byKey(const ValueKey('settings-category-back'));
+    await tester.ensureVisible(back);
+    await tester.pumpAndSettle();
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    await _openSettingsCategory(tester, 'about');
+    expect(find.text('Support logs'), findsOneWidget);
+    expect(find.text('Save logs'), findsNothing);
+    await tester.ensureVisible(find.text('Support logs'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Support logs'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detailed logging'), findsOneWidget);
+    expect(
+      find.text('2 daily files / 2.00 KB / delete after 14 days'),
+      findsOneWidget,
+    );
+    expect(find.text('Save logs'), findsOneWidget);
+    // Every action in the panel shares one right edge. A wide layout keeps
+    // each Wrap on one line, where a centered or left-aligned row shows.
+    tester.view.physicalSize = const Size(1000, 844);
+    await tester.pumpAndSettle();
+    final buttonRightEdges = {
+      for (final button in [
+        find.byKey(const ValueKey('snapshot-refresh-log-download-button')),
+        find.byKey(const ValueKey('startup-diagnostics-export')),
+        find.byKey(const ValueKey('listening-diagnostics-export')),
+        // Present only in private investigation builds.
+        for (final label in ['Save all records', 'Inspect iCloud storage'])
+          if (find.text(label).evaluate().isNotEmpty)
+            find.widgetWithText(OutlinedButton, label),
+      ])
+        tester.getRect(button).right.roundToDouble(),
+    };
+    expect(buttonRightEdges, hasLength(1));
     expect(tester.takeException(), isNull);
   });
 }

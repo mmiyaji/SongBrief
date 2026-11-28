@@ -154,10 +154,10 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
       case _SettingsCategory.about:
         return _t(
           context,
-          'Version · Rate the app',
-          'バージョン・アプリを評価',
-          zh: '版本 · 为应用评分',
-          ko: '버전 · 앱 평가',
+          'Version · Rate the app · Support logs',
+          'バージョン・アプリを評価・サポート用ログ',
+          zh: '版本 · 为应用评分 · 支持日志',
+          ko: '버전 · 앱 평가 · 지원용 로그',
         );
     }
   }
@@ -668,6 +668,11 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
               label: Text(_t(context, 'Licenses', 'ライセンス')),
             ),
           ],
+        ),
+        const SizedBox(height: 24),
+        _SettingsGroup(
+          title: _t(context, 'Support', 'サポート', zh: '支持', ko: '지원'),
+          child: const _SupportLogsSetting(),
         ),
       ],
     );
