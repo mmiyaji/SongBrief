@@ -661,7 +661,10 @@ enum SnapshotCloudSync {
               return
             }
 
-            saveRecords(recordsToSave) { uploaded, saveError in
+            // Do not add CPU work to a large catch-up or Low Power Mode.
+            let optimizeGrouping = recordsToSave.count <= 2
+              && !ProcessInfo.processInfo.isLowPowerModeEnabled
+            saveRecords(recordsToSave, optimizeGrouping: optimizeGrouping) { uploaded, saveError in
               if let saveError {
                 finish(
                   completion,
@@ -837,7 +840,7 @@ enum SnapshotCloudSync {
         return
       }
       let recordToSave = apply(snapshot: merged, protectedBy: policy, to: record)
-      saveRecords([recordToSave]) { uploaded, error in
+      saveRecords([recordToSave], shouldContinue: shouldContinue) { uploaded, error in
         guard error == nil, uploaded > 0 else {
           completion(false, false)
           return
@@ -872,7 +875,7 @@ enum SnapshotCloudSync {
               policy: latestPolicy,
               to: latestRecord
             )
-            saveRecords([redacted]) { _, redactionError in
+            saveRecords([redacted], shouldContinue: shouldContinue) { _, redactionError in
               let handled = removedLocally && redactionError == nil
               completion(handled, handled)
             }
@@ -1445,16 +1448,60 @@ enum SnapshotCloudSync {
     return SnapshotMerge.normalized(decoded)
   }
 
-  static func cloudPayload(for snapshot: [String: Any]) throws -> String {
+  static func cloudPayload(for snapshot: [String: Any], optimizeGrouping: Bool = false) throws -> String {
     // Group the same keys together across tracks before DEFLATE. The JSON
     // values and existing versioned wire format are unchanged, but a stable
     // order significantly improves compression for large track collections.
+    let normalized = SnapshotMerge.normalized(snapshot)
     let data = try JSONSerialization.data(
-      withJSONObject: SnapshotMerge.normalized(snapshot), options: [.sortedKeys]
+      withJSONObject: normalized, options: [.sortedKeys]
     )
     // Keep the legacy representation when compression cannot save space.
     // Existing cloud records are only rewritten by the ordinary merge flow.
-    let compressed = try? ((data as NSData).compressed(using: .zlib) as Data)
+    var compressed = try? ((data as NSData).compressed(using: .zlib) as Data)
+    // Readers of zlib:v1 normalize unique IDs back into ID order. Grouping
+    // related recordings only changes the wire order and improves DEFLATE's
+    // match window, while retaining every value and both independent IDs.
+    // Leave duplicate/missing IDs untouched: their relative order may matter.
+    let ordinaryPayloadBytes = compressed.map {
+      compressedPayloadPrefix.utf8.count + (($0.count + 2) / 3) * 4
+    } ?? Int.max
+    // A retry normally skips optional grouping. If neither the raw data nor
+    // the ordinary compressed payload can fit, grouping is needed to avoid
+    // turning a recoverable conflict into a permanent size-limit failure.
+    let needsGroupingToFit = data.count > maximumInlinePayloadBytes
+      && ordinaryPayloadBytes > maximumInlinePayloadBytes
+    if (optimizeGrouping || needsGroupingToFit), data.count <= 8 * 1024 * 1024,
+       let tracks = normalized["tracks"] as? [[String: Any]],
+       tracks.count >= 512, tracks.count <= 20_000 {
+      let ids = tracks.compactMap { $0["id"] as? String }
+      if ids.count == tracks.count, ids.allSatisfy({ !$0.isEmpty }),
+         Set(ids).count == ids.count {
+        let candidate: Data? = autoreleasepool {
+          // Extract sort keys once rather than repeatedly accessing each
+          // dictionary inside the O(n log n) comparator.
+          let keyed = tracks.map { track in
+            (track: track, artist: track["artist"] as? String ?? "",
+             album: track["albumTitle"] as? String ?? "",
+             title: track["title"] as? String ?? "", id: track["id"] as? String ?? "")
+          }
+          var grouped = normalized
+          grouped["tracks"] = keyed.sorted { left, right in
+            if left.artist != right.artist { return left.artist < right.artist }
+            if left.album != right.album { return left.album < right.album }
+            if left.title != right.title { return left.title < right.title }
+            return left.id < right.id
+          }.map { $0.track }
+          guard let candidateData = try? JSONSerialization.data(withJSONObject: grouped, options: [.sortedKeys]) else {
+            return nil
+          }
+          return try? ((candidateData as NSData).compressed(using: .zlib) as Data)
+        }
+        if let candidate, candidate.count < (compressed?.count ?? Int.max) {
+          compressed = candidate
+        }
+      }
+    }
     if let compressed {
       let payload = compressedPayloadPrefix + compressed.base64EncodedString()
       if payload.utf8.count < data.count && payload.utf8.count <= maximumInlinePayloadBytes {
@@ -1607,6 +1654,8 @@ enum SnapshotCloudSync {
 
   private static func saveRecords(
     _ records: [CKRecord],
+    optimizeGrouping: Bool = false,
+    shouldContinue: @escaping () -> Bool = { true },
     completion: @escaping (Int, Error?) -> Void
   ) {
     guard !records.isEmpty else {
@@ -1616,41 +1665,43 @@ enum SnapshotCloudSync {
 
     var savedCount = 0
     var lastError: Error?
+    let resultLock = NSLock()
     let group = DispatchGroup()
     for chunk in stride(from: 0, to: records.count, by: modifyBatchSize).map({
       Array(records[$0..<min($0 + modifyBatchSize, records.count)])
     }) {
       group.enter()
-      saveRecordChunk(chunk, retryCount: 0) { chunkSaved, error in
+      saveRecordChunk(chunk, retryCount: 0, optimizeGrouping: optimizeGrouping,
+                      shouldContinue: shouldContinue) { chunkSaved, error in
+        resultLock.lock()
         savedCount += chunkSaved
         if let error {
           lastError = error
         }
+        resultLock.unlock()
         group.leave()
       }
     }
     group.notify(queue: cloudWorkQueue) {
-      completion(savedCount, lastError)
+      resultLock.lock()
+      let completedCount = savedCount
+      let completedError = lastError
+      resultLock.unlock()
+      completion(completedCount, completedError)
     }
   }
 
   private static func saveRecordChunk(
     _ records: [CKRecord],
     retryCount: Int,
+    optimizeGrouping: Bool,
+    shouldContinue: @escaping () -> Bool,
     completion: @escaping (Int, Error?) -> Void
   ) {
     // Encode at the operation boundary so every save path, including conflict
     // retries, respects CloudKit's record limit without changing the schema.
     do {
-      for record in records where record.recordID.recordName != deletionPolicyRecordName {
-        guard let decoded = snapshot(from: record) else {
-          throw NSError(
-            domain: "SongBriefSnapshotCloudSync", code: 2,
-            userInfo: [NSLocalizedDescriptionKey: "The snapshot payload could not be decoded."]
-          )
-        }
-        record[payloadField] = try cloudPayload(for: decoded) as CKRecordValue
-      }
+      try prepareRecordsForSave(records, optimizeGrouping: optimizeGrouping, shouldContinue: shouldContinue)
     } catch {
       diagnostic("snapshot_encode_error", errorDetails(error))
       completion(0, error)
@@ -1663,10 +1714,13 @@ enum SnapshotCloudSync {
       cloudWorkQueue.async {
         let savedIDs = Set((saved ?? []).map(\.recordID))
         let savedCount = savedIDs.count
-        guard let error else {
-          completion(savedCount, nil)
+        if let terminal = terminalCloudSaveResult(
+          savedCount: savedCount, error: error, shouldContinue: shouldContinue
+        ) {
+          completion(terminal.savedCount, terminal.error)
           return
         }
+        guard let error else { completion(savedCount, nil); return }
 
         let pending = records.filter { !savedIDs.contains($0.recordID) }
         var retryRecords: [CKRecord] = []
@@ -1687,13 +1741,64 @@ enum SnapshotCloudSync {
           completion(savedCount, finalError ?? error)
           return
         }
-        saveRecordChunk(retryRecords, retryCount: retryCount + 1) {
+        guard shouldContinue() else {
+          completion(savedCount, finalError ?? error)
+          return
+        }
+        // A conflict already incurred a failed upload. Avoid repeating the
+        // optional CPU-intensive grouping while retrying it.
+        saveRecordChunk(retryRecords, retryCount: retryCount + 1, optimizeGrouping: false,
+                        shouldContinue: shouldContinue) {
           retriedSaved, retryError in
           completion(savedCount + retriedSaved, finalError ?? retryError)
         }
       }
     }
-    database.add(operation)
+    guard enqueueIfActive(shouldContinue, enqueue: { database.add(operation) }) else {
+      completion(0, cancelledSaveError())
+      return
+    }
+  }
+
+  private static func cancelledSaveError() -> NSError {
+    NSError(domain: "SongBriefSnapshotCloudSync", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "The background upload expired before it could be submitted."])
+  }
+
+  /// Success and real CloudKit errors remain observable after task expiry.
+  /// Only an active, failed operation is eligible for conflict processing.
+  static func terminalCloudSaveResult(savedCount: Int, error: Error?,
+                                      shouldContinue: () -> Bool) -> (savedCount: Int, error: Error?)? {
+    if error == nil || !shouldContinue() {
+      return (savedCount, error)
+    }
+    return nil
+  }
+
+  /// Checks cancellation on both sides of potentially expensive compression.
+  /// Exposed to tests so no CloudKit network access is needed.
+  static func prepareRecordsForSave(_ records: [CKRecord], optimizeGrouping: Bool,
+                                    shouldContinue: () -> Bool) throws {
+    guard shouldContinue() else { throw cancelledSaveError() }
+    for record in records where record.recordID.recordName != deletionPolicyRecordName {
+      guard shouldContinue() else { throw cancelledSaveError() }
+      guard let decoded = snapshot(from: record) else {
+        throw NSError(domain: "SongBriefSnapshotCloudSync", code: 2,
+                      userInfo: [NSLocalizedDescriptionKey: "The snapshot payload could not be decoded."])
+      }
+      let payload = try cloudPayload(for: decoded, optimizeGrouping: optimizeGrouping)
+      guard shouldContinue() else { throw cancelledSaveError() }
+      record[payloadField] = payload as CKRecordValue
+    }
+  }
+
+  /// The final check sits directly beside CloudKit's enqueue call. A task can
+  /// still expire after enqueue; the existing completion path retains pending
+  /// uploads for retry in that case.
+  static func enqueueIfActive(_ shouldContinue: () -> Bool, enqueue: () -> Void) -> Bool {
+    guard shouldContinue() else { return false }
+    enqueue()
+    return true
   }
 
   private static func itemError(for recordID: CKRecord.ID, in error: Error) -> Error? {

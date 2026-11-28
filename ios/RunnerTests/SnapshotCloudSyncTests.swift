@@ -1,4 +1,5 @@
 import CloudKit
+import CryptoKit
 import Foundation
 import XCTest
 @testable import Runner
@@ -411,13 +412,208 @@ final class SnapshotCloudSyncTests: XCTestCase {
     let compressed = try XCTUnwrap(Data(base64Encoded: String(first.dropFirst(prefix.count))))
     let bytes = try (compressed as NSData).decompressed(using: .zlib) as Data
     let canonical = try JSONSerialization.data(withJSONObject: normalized, options: [.sortedKeys])
-    XCTAssertEqual(bytes, canonical)
+    let wireSnapshot = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+    XCTAssertTrue(NSDictionary(dictionary: SnapshotMerge.normalized(wireSnapshot)).isEqual(to: normalized))
     XCTAssertLessThan(first.utf8.count, canonical.count / 2)
     let record = cloudRecord(snapshot: original)
     record["payload"] = first as CKRecordValue
     let decoded = try XCTUnwrap(SnapshotCloudSync.snapshot(from: record))
     XCTAssertTrue(NSDictionary(dictionary: normalized).isEqual(to: decoded))
     XCTAssertEqual((decoded["tracks"] as? [[String: Any]])?.count, 1500)
+  }
+
+  func testGroupingForCompressionPreservesBothIDFamiliesAndAllFields() throws {
+    let tracks: [[String: Any]] = ["a", "b"].flatMap { family in
+      (0..<1200).map { index in
+        ["id": "\(family)-\(String(format: "%04d", index))",
+         "title": "Distinct track \(index)", "artist": "Performer \(index % 19)",
+         "albumTitle": "Collection \(index % 37)", "playCount": index % 83,
+         "skipCount": index % 7, "unknownField": "preserve-\(family)-\(index)"] as [String: Any]
+      }
+    }
+    var original = librarySnapshot(capturedAtMillis: 100, tracks: tracks)
+    original["filterSignature"] = "filter-v1"
+    original["_replacesDeletionPolicy"] = "preserve"
+    let normalized = SnapshotMerge.normalized(original)
+    let canonical = try JSONSerialization.data(withJSONObject: normalized, options: [.sortedKeys])
+    let ordinary = try (canonical as NSData).compressed(using: .zlib) as Data
+    let payload = try SnapshotCloudSync.cloudPayload(for: original, optimizeGrouping: true)
+    let prefix = "songbrief:zlib:v1:"
+    XCTAssertTrue(payload.hasPrefix(prefix))
+    let compressed = try XCTUnwrap(Data(base64Encoded: String(payload.dropFirst(prefix.count))))
+    XCTAssertLessThan(compressed.count, ordinary.count)
+    let record = cloudRecord(snapshot: original)
+    record["payload"] = payload as CKRecordValue
+    let decoded = try XCTUnwrap(SnapshotCloudSync.snapshot(from: record))
+    XCTAssertTrue(NSDictionary(dictionary: normalized).isEqual(to: decoded))
+    let decodedTracks = try XCTUnwrap(decoded["tracks"] as? [[String: Any]])
+    XCTAssertEqual(decodedTracks.count, 2400)
+    XCTAssertEqual(Set(decodedTracks.compactMap { $0["id"] as? String }).count, 2400)
+    // The sync's semantic comparison must not interpret wire order as a change.
+    XCTAssertTrue(NSDictionary(dictionary: decoded).isEqual(to: normalized))
+  }
+
+  func testCompressionDoesNotReorderDuplicateOrMissingTrackIDs() throws {
+    for duplicate in [true, false] {
+      var tracks: [[String: Any]] = ["a", "b"].flatMap { family in
+        (0..<400).map { index in
+          ["id": "\(family)-\(String(format: "%04d", index))",
+           "title": "Distinct track \(index)", "artist": "Performer \(index % 19)",
+           "albumTitle": "Collection \(index % 37)", "playCount": index % 83,
+           "unknownField": "preserve-\(family)-\(index)"] as [String: Any]
+        }
+      }
+      if duplicate {
+        tracks[1]["id"] = tracks[0]["id"]
+      } else {
+        tracks[1].removeValue(forKey: "id")
+      }
+      let original = librarySnapshot(capturedAtMillis: 100, tracks: tracks)
+      let canonical = try JSONSerialization.data(
+        withJSONObject: SnapshotMerge.normalized(original), options: [.sortedKeys]
+      )
+      // Prove grouping would otherwise be chosen, so this test fails if the
+      // duplicate/missing ID guard is accidentally removed.
+      var grouped = SnapshotMerge.normalized(original)
+      grouped["tracks"] = tracks.sorted { a, b in
+        for key in ["artist", "albumTitle", "title", "id"] {
+          let left = a[key] as? String ?? ""
+          let right = b[key] as? String ?? ""
+          if left != right { return left < right }
+        }
+        return false
+      }
+      let groupedData = try JSONSerialization.data(withJSONObject: grouped, options: [.sortedKeys])
+      let groupedCompressed = try (groupedData as NSData).compressed(using: .zlib) as Data
+      let canonicalCompressed = try (canonical as NSData).compressed(using: .zlib) as Data
+      XCTAssertLessThan(groupedCompressed.count, canonicalCompressed.count)
+      let payload = try SnapshotCloudSync.cloudPayload(for: original, optimizeGrouping: true)
+      let prefix = "songbrief:zlib:v1:"
+      XCTAssertTrue(payload.hasPrefix(prefix))
+      let compressed = try XCTUnwrap(Data(base64Encoded: String(payload.dropFirst(prefix.count))))
+      let bytes = try (compressed as NSData).decompressed(using: .zlib) as Data
+      XCTAssertEqual(bytes, canonical)
+    }
+  }
+
+  func testDefaultCompressionKeepsIDOrderForBackgroundAndBulkSaves() throws {
+    let tracks: [[String: Any]] = (0..<600).map { index in
+      ["id": "id-\(index)", "title": "Track \(600 - index)",
+       "artist": "Artist \(index % 20)", "playCount": index] as [String: Any]
+    }
+    let original = librarySnapshot(capturedAtMillis: 100, tracks: tracks)
+    let canonical = try JSONSerialization.data(
+      withJSONObject: SnapshotMerge.normalized(original), options: [.sortedKeys]
+    )
+    let payload = try SnapshotCloudSync.cloudPayload(for: original)
+    let prefix = "songbrief:zlib:v1:"
+    XCTAssertTrue(payload.hasPrefix(prefix))
+    let compressed = try XCTUnwrap(Data(base64Encoded: String(payload.dropFirst(prefix.count))))
+    let bytes = try (compressed as NSData).decompressed(using: .zlib) as Data
+    XCTAssertEqual(bytes, canonical)
+  }
+
+  func testRequiredGroupingKeepsOversizeConflictRetryUploadable() throws {
+    // Deterministic high-entropy titles, repeated under independent ID
+    // families: normal ID-order compression exceeds the inline limit, but
+    // grouping the same observations fits without dropping any data.
+    let titles = (0..<2500).map { index in
+      (0..<5).map { part in
+        SHA256.hash(data: Data("\(index)-\(part)".utf8))
+          .map { String(format: "%02x", $0) }.joined()
+      }.joined()
+    }
+    let tracks: [[String: Any]] = ["a", "b"].flatMap { family in
+      (0..<2500).map { index in
+        ["id": "\(family)-\(String(format: "%04d", index))",
+         "title": titles[index], "artist": "Artist \(index % 19)",
+         "albumTitle": "Album \(index % 37)", "playCount": index % 83] as [String: Any]
+      }
+    }
+    let original = librarySnapshot(capturedAtMillis: 100, tracks: tracks)
+    let canonical = try JSONSerialization.data(
+      withJSONObject: SnapshotMerge.normalized(original), options: [.sortedKeys]
+    )
+    let compressed = try (canonical as NSData).compressed(using: .zlib) as Data
+    let prefixBytes = "songbrief:zlib:v1:".utf8.count
+    XCTAssertGreaterThan(canonical.count, SnapshotCloudSync.maximumInlinePayloadBytes)
+    XCTAssertGreaterThan(prefixBytes + ((compressed.count + 2) / 3) * 4,
+                         SnapshotCloudSync.maximumInlinePayloadBytes)
+
+    // The default is also the conflict-retry mode. It may try grouping only
+    // when the ordinary representation cannot be uploaded.
+    let payload = try SnapshotCloudSync.cloudPayload(for: original)
+    XCTAssertLessThanOrEqual(payload.utf8.count, SnapshotCloudSync.maximumInlinePayloadBytes)
+    let record = cloudRecord(snapshot: original)
+    record["payload"] = payload as CKRecordValue
+    let decoded = try XCTUnwrap(SnapshotCloudSync.snapshot(from: record))
+    XCTAssertTrue(NSDictionary(dictionary: SnapshotMerge.normalized(original)).isEqual(to: decoded))
+
+    // Never reorder ambiguous IDs just to force the record under the limit.
+    var ambiguousTracks = tracks
+    ambiguousTracks[1]["id"] = ambiguousTracks[0]["id"]
+    let ambiguous = librarySnapshot(capturedAtMillis: 100, tracks: ambiguousTracks)
+    XCTAssertThrowsError(try SnapshotCloudSync.cloudPayload(for: ambiguous))
+    XCTAssertEqual((ambiguous["tracks"] as? [[String: Any]])?.count, 5000)
+  }
+
+  func testExpiredBackgroundSaveDoesNotEnqueueOrReplacePreparedPayload() throws {
+    let tracks: [[String: Any]] = (0..<800).map { index in
+      ["id": "id-\(index)", "title": "Song \(index)", "playCount": index] as [String: Any]
+    }
+    let original = librarySnapshot(capturedAtMillis: 100, tracks: tracks)
+    let record = cloudRecord(snapshot: original)
+    let initialPayload = try XCTUnwrap(record["payload"] as? String)
+    var checks = 0
+    XCTAssertThrowsError(try SnapshotCloudSync.prepareRecordsForSave(
+      [record], optimizeGrouping: true, shouldContinue: {
+        checks += 1
+        return checks < 3 // Expires after encoding but before assigning it.
+      }
+    )) { error in
+      XCTAssertEqual((error as NSError).domain, "SongBriefSnapshotCloudSync")
+      XCTAssertEqual((error as NSError).code, 3)
+    }
+    XCTAssertEqual(checks, 3)
+    XCTAssertEqual(record["payload"] as? String, initialPayload)
+
+    var enqueueCount = 0
+    XCTAssertFalse(SnapshotCloudSync.enqueueIfActive({ false }) { enqueueCount += 1 })
+    XCTAssertEqual(enqueueCount, 0)
+    XCTAssertTrue(SnapshotCloudSync.enqueueIfActive({ true }) { enqueueCount += 1 })
+    XCTAssertEqual(enqueueCount, 1)
+  }
+
+  func testExpirationBetweenPreparationAndEnqueueLeavesUploadUnsent() throws {
+    let original = cloudSnapshot(capturedAtMillis: 100, plays: 4)
+    let record = cloudRecord(snapshot: original)
+    try SnapshotCloudSync.prepareRecordsForSave([record], optimizeGrouping: false) { true }
+    var submitted = false
+    XCTAssertFalse(SnapshotCloudSync.enqueueIfActive({ false }) { submitted = true })
+    XCTAssertFalse(submitted)
+    let decoded = try XCTUnwrap(SnapshotCloudSync.snapshot(from: record))
+    XCTAssertTrue(NSDictionary(dictionary: SnapshotMerge.normalized(original)).isEqual(to: decoded))
+  }
+
+  func testExpiredCloudCompletionPreservesSuccessAndOriginalFailure() throws {
+    var expiryChecks = 0
+    let success = try XCTUnwrap(SnapshotCloudSync.terminalCloudSaveResult(
+      savedCount: 1, error: nil, shouldContinue: { expiryChecks += 1; return false }
+    ))
+    XCTAssertEqual(success.savedCount, 1)
+    XCTAssertNil(success.error)
+    XCTAssertEqual(expiryChecks, 0)
+
+    let quota = NSError(domain: CKErrorDomain, code: CKError.Code.quotaExceeded.rawValue)
+    let failure = try XCTUnwrap(SnapshotCloudSync.terminalCloudSaveResult(
+      savedCount: 0, error: quota, shouldContinue: { false }
+    ))
+    XCTAssertEqual(failure.savedCount, 0)
+    XCTAssertEqual((failure.error as NSError?)?.domain, CKErrorDomain)
+    XCTAssertEqual((failure.error as NSError?)?.code, CKError.Code.quotaExceeded.rawValue)
+    XCTAssertNil(SnapshotCloudSync.terminalCloudSaveResult(
+      savedCount: 0, error: quota, shouldContinue: { true }
+    ))
   }
 
   func testCloudPayloadPreservesSmallSnapshotsWithoutIncreasingSize() throws {
