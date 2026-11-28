@@ -350,7 +350,8 @@ class SnapshotDelta {
     this.possibleDelayedDuplicatePlayCount = 0,
   });
 
-  /// Counts uncertain late counter updates; underlying observations are kept.
+  /// Retained for callers that flag uncertain counts. The song-level
+  /// comparison already excludes mirrored replica updates, so it stays 0.
   final int possibleDelayedDuplicatePlayCount;
   final DailyLibrarySnapshot previous;
   final DailyLibrarySnapshot current;
@@ -376,23 +377,20 @@ class SnapshotDelta {
     // differences, so two copies of a single counter cannot both contribute.
     final previousTracks = _counterMap(previous.tracks);
     final currentTracks = _counterMap(current.tracks);
+    if (!currentTracks.keys.any(previousTracks.containsKey)) return null;
     var totalPlayDelta = 0;
-    var hasSharedTrack = false;
     var totalSkipDelta = 0;
     var totalListeningSecondsDelta = 0;
     final trackDeltasByIdentity = <String, TrackCounterDelta>{};
-    for (final track in currentTracks.values) {
-      final baseline = previousTracks[track.id];
-      if (baseline == null) {
-        continue;
-      }
-      hasSharedTrack = true;
-      final playDelta = _positiveDelta(
-        track.playCount,
-        baseline.playCount < 0 ? 0 : baseline.playCount,
-      );
+    for (final change in _counterChanges(
+      previousTracks,
+      currentTracks,
+      previous.capturedAt,
+    )) {
+      final track = change.track;
+      final playDelta = change.playDelta;
       totalPlayDelta += playDelta;
-      final skipDelta = _positiveDelta(track.skipCount, baseline.skipCount);
+      final skipDelta = change.skipDelta;
       totalSkipDelta += skipDelta;
       // Stored seconds are duration times lifetime plays. Apply today's
       // duration only to the plays gained since the baseline.
@@ -420,7 +418,6 @@ class SnapshotDelta {
           ? delta
           : existing.merge(delta);
     }
-    if (!hasSharedTrack) return null;
     final trackDeltas = trackDeltasByIdentity.values.toList();
     trackDeltas.sort((a, b) {
       final byPlays = b.playDelta.compareTo(a.playDelta);
@@ -445,13 +442,118 @@ class SnapshotDelta {
       totalSkipDelta: totalSkipDelta,
       totalListeningSecondsDelta: totalListeningSecondsDelta,
       trackDeltas: List.unmodifiable(trackDeltas),
-      possibleDelayedDuplicatePlayCount: _possibleDelayedDuplicatePlayCount(
-        previousTracks,
-        currentTracks.values,
-        previous.capturedAt,
-      ),
     );
   }
+}
+
+class _CounterChange {
+  const _CounterChange(this.track, this.playDelta, this.skipDelta);
+
+  final TrackCounterSnapshot track;
+  final int playDelta;
+  final int skipDelta;
+}
+
+// iCloud Music Library gives each device its own persistent ID for one song
+// and syncs the song's counters to every ID, sometimes days later. Summing the
+// per-ID increases therefore counts one play once per device. Treat the IDs of
+// one song as replicas of a shared counter and count only the rise of their
+// maximum. A lagging replica catching up cannot raise the maximum, so the sum
+// of interval deltas never exceeds the song's real increase.
+//
+// Songs whose metadata is incomplete, or that have more than two IDs (distinct
+// library items sharing title, artist and album), keep per-ID counting because
+// replicas cannot be told apart from independent items without provenance.
+Iterable<_CounterChange> _counterChanges(
+  Map<String, TrackCounterSnapshot> previousTracks,
+  Map<String, TrackCounterSnapshot> currentTracks,
+  DateTime previousCapturedAt,
+) sync* {
+  final previousBySong = <String, List<TrackCounterSnapshot>>{};
+  for (final track in previousTracks.values) {
+    final song = _songIdentity(track);
+    if (song != null) previousBySong.putIfAbsent(song, () => []).add(track);
+  }
+  final currentBySong = <String, List<TrackCounterSnapshot>>{};
+  final perId = <TrackCounterSnapshot>[];
+  for (final track in currentTracks.values) {
+    final song = _songIdentity(track);
+    if (song == null) {
+      perId.add(track);
+    } else {
+      currentBySong.putIfAbsent(song, () => []).add(track);
+    }
+  }
+
+  for (final MapEntry(key: song, value: group) in currentBySong.entries) {
+    final baselines = <String, TrackCounterSnapshot>{
+      for (final track in group) track.id: ?previousTracks[track.id],
+      // An ID now filed under other metadata belongs to that other song.
+      for (final track in previousBySong[song] ?? const [])
+        if (currentTracks[track.id] case final now
+            when now == null || _songIdentity(now) == song)
+          track.id: track,
+    };
+    if (group.length > 2 || baselines.length > 2) {
+      perId.addAll(group);
+      continue;
+    }
+    if (baselines.isEmpty) continue;
+    // A replica missing from the previous snapshot only shows plays made in
+    // this interval; older plays on it were counted by an earlier snapshot.
+    final candidates = [
+      for (final track in group)
+        if (previousTracks.containsKey(track.id) ||
+            (track.lastPlayedAt?.isAfter(previousCapturedAt) ?? false))
+          track,
+    ];
+    if (candidates.isEmpty) continue;
+    var basePlays = 0;
+    int? baseSkips;
+    for (final baseline in baselines.values) {
+      if (baseline.playCount > basePlays) basePlays = baseline.playCount;
+      if (baseSkips == null || baseline.skipCount > baseSkips) {
+        baseSkips = baseline.skipCount;
+      }
+    }
+    var lead = candidates.first;
+    var skips = lead.skipCount;
+    for (final track in candidates.skip(1)) {
+      if (track.playCount > lead.playCount ||
+          (track.playCount == lead.playCount &&
+              track.skipCount > lead.skipCount)) {
+        lead = track;
+      }
+      if (track.skipCount > skips) skips = track.skipCount;
+    }
+    yield _CounterChange(
+      lead,
+      _positiveDelta(lead.playCount, basePlays),
+      _positiveDelta(skips, baseSkips!),
+    );
+  }
+
+  for (final track in perId) {
+    final baseline = previousTracks[track.id];
+    if (baseline == null) continue;
+    yield _CounterChange(
+      track,
+      _positiveDelta(
+        track.playCount,
+        baseline.playCount < 0 ? 0 : baseline.playCount,
+      ),
+      _positiveDelta(track.skipCount, baseline.skipCount),
+    );
+  }
+}
+
+String? _songIdentity(TrackCounterSnapshot track) {
+  if (track.title.trim().isEmpty ||
+      track.artist.trim().isEmpty ||
+      track.albumTitle.trim().isEmpty) {
+    return null;
+  }
+  return _trackCounterIdentity(track);
 }
 
 Map<String, TrackCounterSnapshot> _counterMap(
@@ -468,101 +570,6 @@ Map<String, TrackCounterSnapshot> _counterMap(
     }
   }
   return byId;
-}
-
-// A late update can mirror a play already present under a different library ID.
-// This is evidence of ambiguity, not proof: independent plays can also produce
-// the same counters and timestamp. Never mutate or silently remove either one.
-int _possibleDelayedDuplicatePlayCount(
-  Map<String, TrackCounterSnapshot> previous,
-  Iterable<TrackCounterSnapshot> current,
-  DateTime previousCapturedAt,
-) {
-  String? identityOf(TrackCounterSnapshot track) {
-    if (track.id.isEmpty ||
-        track.title.trim().isEmpty ||
-        track.artist.trim().isEmpty ||
-        track.albumTitle.trim().isEmpty) {
-      return null;
-    }
-    return [
-      track.title,
-      track.artist,
-      track.albumTitle,
-      track.albumArtist ?? '',
-      track.genre ?? '',
-    ].join('\u0000');
-  }
-
-  final candidates = <String>{};
-  for (final track in current) {
-    final baseline = previous[track.id];
-    final time = track.lastPlayedAt;
-    if (baseline == null ||
-        track.playCount != baseline.playCount + 1 ||
-        time == null ||
-        time.isAfter(previousCapturedAt)) {
-      continue;
-    }
-    final identity = identityOf(track);
-    if (identity != null) candidates.add(identity);
-  }
-  if (candidates.isEmpty) return 0;
-  final groups = <String, List<TrackCounterSnapshot>>{};
-  for (final track in current) {
-    final identity = identityOf(track);
-    if (identity != null && candidates.contains(identity)) {
-      groups.putIfAbsent(identity, () => []).add(track);
-    }
-  }
-  var count = 0;
-  for (final group in groups.values) {
-    if (group.length != 2 || group[0].id == group[1].id) continue;
-    for (var i = 0; i < 2; i++) {
-      final late = group[i];
-      final lead = group[1 - i];
-      final beforeLate = previous[late.id];
-      final beforeLead = previous[lead.id];
-      if (beforeLate == null || beforeLead == null) continue;
-      // Metadata must also match across the interval, excluding replacements.
-      bool sameMetadata(TrackCounterSnapshot a, TrackCounterSnapshot b) =>
-          a.title == b.title &&
-          a.artist == b.artist &&
-          a.albumTitle == b.albumTitle &&
-          a.albumArtist == b.albumArtist &&
-          a.genre == b.genre;
-      if (!sameMetadata(late, beforeLate) || !sameMetadata(lead, beforeLead)) {
-        continue;
-      }
-      if (late.playCount != beforeLate.playCount + 1 ||
-          lead.playCount != beforeLead.playCount ||
-          lead.playCount != late.playCount ||
-          beforeLead.playCount != beforeLate.playCount + 1) {
-        continue;
-      }
-      final lateTime = late.lastPlayedAt;
-      final leadTime = lead.lastPlayedAt;
-      final oldLeadTime = beforeLead.lastPlayedAt;
-      if (lateTime == null ||
-          leadTime == null ||
-          oldLeadTime == null ||
-          lateTime.isAfter(previousCapturedAt) ||
-          lateTime.millisecondsSinceEpoch ~/ 1000 !=
-              leadTime.millisecondsSinceEpoch ~/ 1000 ||
-          leadTime.millisecondsSinceEpoch ~/ 1000 !=
-              oldLeadTime.millisecondsSinceEpoch ~/ 1000) {
-        continue;
-      }
-      if (late.playCount <= 0 ||
-          lead.playCount <= 0 ||
-          late.listeningSeconds ~/ late.playCount !=
-              lead.listeningSeconds ~/ lead.playCount) {
-        continue;
-      }
-      count++;
-    }
-  }
-  return count;
 }
 
 String? _normalizedFilterSignature(String? value) {

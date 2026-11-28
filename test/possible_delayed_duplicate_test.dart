@@ -57,7 +57,7 @@ void main() {
       expect(after.tracks, hasLength(2));
     }
   });
-  test('different persistent IDs remain independent despite same metadata', () {
+  test('replica IDs of one song count their shared counter once', () {
     final before = snap(26, [item('a', 10, prior), item('b', 10, prior)]);
     final after = snap(27, [
       item('a', 11, samePlay),
@@ -65,8 +65,8 @@ void main() {
       item('b', 11, samePlay),
     ]);
     final delta = SnapshotDelta.compare(previous: before, current: after)!;
-    expect(delta.totalPlayDelta, 2);
-    expect(delta.trackDeltas.single.playDelta, 2);
+    expect(delta.totalPlayDelta, 1);
+    expect(delta.trackDeltas.single.playDelta, 1);
     expect(after.tracks, hasLength(3));
   });
   test('empty ID cannot be treated as a shared counter', () {
@@ -99,27 +99,17 @@ void main() {
     ], filterSignature: 'two');
     expect(SnapshotDelta.compare(previous: before, current: after), isNull);
   });
-  test('late matching counter is marked uncertain without changing totals', () {
+  test('late mirrored counter is not counted again', () {
     final before = snap(26, [item('a', 11, samePlay), item('b', 10, prior)]);
     final after = snap(27, [
       item('a', 11, samePlay),
       item('b', 11, secondPrecisionMatch),
     ]);
     final delta = SnapshotDelta.compare(previous: before, current: after)!;
-    expect(delta.totalPlayDelta, 1);
-    expect(delta.possibleDelayedDuplicatePlayCount, 1);
+    // The play was counted when 'a' rose; 'b' only caught up with it.
+    expect(delta.totalPlayDelta, 0);
+    expect(delta.possibleDelayedDuplicatePlayCount, 0);
     expect(after.tracks, hasLength(2));
-  });
-  test('same-second independent plays are not discarded', () {
-    final before = snap(26, [item('a', 11, samePlay), item('b', 10, prior)]);
-    final after = snap(27, [
-      item('a', 11, samePlay),
-      item('b', 11, secondPrecisionMatch),
-    ]);
-    final delta = SnapshotDelta.compare(previous: before, current: after)!;
-    // The available data are identical to a mirrored update. Both remain.
-    expect(delta.totalPlayDelta, 1);
-    expect(delta.possibleDelayedDuplicatePlayCount, 1);
   });
   test(
     'different albums, uncertain timestamps, or multiple plays are retained',

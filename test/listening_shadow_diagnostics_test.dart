@@ -52,9 +52,9 @@ Map<String, dynamic> shadow(Map<String, dynamic> r) =>
 
 void main() {
   final t = DateTime.utc(2026, 11, 25);
-  test('two different ground truths produce identical observations and remain ambiguous', () {
-    // The same observed counters could mean one mirrored play OR two distinct
-    // plays. No export-only heuristic can distinguish these two ground truths.
+  test('shadow pairs keep both counter models for one replica pair', () {
+    // Replica IDs of one song mirror a shared counter, so the native total
+    // follows the shared model. The pair still reports both hypotheses.
     final before = snap(26, [counter('a', 10, t), counter('b', 10, t)]);
     final after = snap(27, [counter('a', 11, t), counter('b', 11, t)]);
     for (final truePlays in [1, 2]) {
@@ -70,7 +70,7 @@ void main() {
         interval['currentCapturedAtEpochMillis'],
         after.capturedAt.millisecondsSinceEpoch,
       );
-      expect(interval['nativePlayDelta'], 2);
+      expect(interval['nativePlayDelta'], 1);
       final comparison = shadow(r);
       expect(comparison['deviceProvenanceAvailable'], false);
       expect(comparison['perTrackObservationTimeAvailable'], false);
@@ -84,12 +84,12 @@ void main() {
       expect(after.tracks.map((v) => v.playCount), [11, 11]);
     }
   });
-  test('late mirror hypothesis is reported without changing native total', () {
+  test('late mirror is excluded from the native total', () {
     final before = snap(26, [counter('a', 11, t), counter('b', 10, t)]);
     final after = snap(27, [counter('a', 11, t), counter('b', 11, t)]);
     final r = report([before, after]);
-    expect((r['intervals'] as List).single['nativePlayDelta'], 1);
-    expect(shadow(r)['strictDelayedCandidateCount'], 1);
+    expect((r['intervals'] as List).single['nativePlayDelta'], 0);
+    expect(shadow(r)['strictDelayedCandidateCount'], 0);
     final pair = (shadow(r)['pairs'] as List).single;
     expect(pair['independentCounterModelDelta'], 1);
     expect(pair['sharedCounterModelDelta'], 0);

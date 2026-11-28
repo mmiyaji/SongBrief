@@ -2,102 +2,181 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:songbrief/src/domain/library_snapshot.dart';
 import 'package:songbrief/src/domain/listening_activity.dart';
 
-void main() {
-  test('same summary with different IDs yields different device deltas', () {
-    TrackCounterSnapshot counter(String id, int plays) => TrackCounterSnapshot(
-      id: id,
-      title: 'Synthetic $id',
-      artist: 'Synthetic artist',
-      albumTitle: 'Synthetic album',
-      playCount: plays,
-      skipCount: 0,
-      listeningSeconds: plays * 180,
-    );
-    DailyLibrarySnapshot day(int date, List<TrackCounterSnapshot> tracks) =>
-        DailyLibrarySnapshot(
-          dateKey: '2026-11-$date',
-          capturedAt: DateTime(2026, 11, date, 23),
-          source: 'test',
-          trackCount: 23,
-          totalPlayCount: date == 25 ? 230 : 248,
-          totalSkipCount: 0,
-          totalListeningSeconds: 0,
-          tracks: tracks,
-        );
-    final subsetBefore = [for (var i = 0; i < 5; i++) counter('a$i', 10)];
-    final fullBefore = [
-      ...subsetBefore,
-      for (var i = 0; i < 18; i++) counter('b$i', 10),
-    ];
-    final after = [
-      for (var i = 0; i < 5; i++) counter('a$i', 11),
-      for (var i = 0; i < 18; i++) counter('b$i', 11),
-    ];
-    final subsetDelta = listeningActivityDelta(
-      previous: day(25, subsetBefore),
-      current: day(26, after),
-    )!;
-    final fullDelta = listeningActivityDelta(
-      previous: day(25, fullBefore),
-      current: day(26, after),
-    )!;
+// Patterns below are anonymized from two-device diagnostics exports. Each
+// device has its own persistent ID per song; iCloud Music Library syncs the
+// song's counter and last-played time to the other device's ID later. The
+// playing device records milliseconds, the mirrored copy whole seconds.
+TrackCounterSnapshot counter(
+  String id,
+  int plays, {
+  DateTime? last,
+  String title = 'Synthetic song',
+  String album = 'Synthetic album',
+}) => TrackCounterSnapshot(
+  id: id,
+  title: title,
+  artist: 'Synthetic artist',
+  albumTitle: album,
+  playCount: plays,
+  skipCount: 0,
+  listeningSeconds: plays * 180,
+  lastPlayedAt: last,
+);
 
-    // The same summaries do not establish that either detailed observation
-    // contains the complete set of plays, or that their ID groups overlap.
-    expect(subsetDelta.totalPlayDelta, 5);
-    expect(fullDelta.totalPlayDelta, 23);
+DailyLibrarySnapshot day(int date, List<TrackCounterSnapshot> tracks) =>
+    DailyLibrarySnapshot(
+      dateKey: '2026-11-$date',
+      capturedAt: DateTime(2026, 11, date, 23),
+      source: 'test',
+      trackCount: tracks.length,
+      totalPlayCount: 0,
+      totalSkipCount: 0,
+      totalListeningSeconds: 0,
+      tracks: tracks,
+    );
+
+int plays(DailyLibrarySnapshot previous, DailyLibrarySnapshot current) =>
+    listeningActivityDelta(
+      previous: previous,
+      current: current,
+    )!.totalPlayDelta;
+
+void main() {
+  final old = DateTime(2026, 10, 1, 10);
+
+  test('a lagging replica catching up is not another play', () {
+    final previous = day(25, [
+      counter('device-a', 10),
+      counter('device-b', 11),
+    ]);
+    final current = day(26, [counter('device-a', 11), counter('device-b', 11)]);
+    expect(plays(previous, current), 0);
+  });
+
+  test('a play mirrored on the next day is counted once', () {
+    final played = DateTime(2026, 11, 26, 11, 41, 44);
+    final first = day(25, [
+      counter('device-a', 268, last: old),
+      counter('device-b', 268, last: old),
+    ]);
+    final second = day(26, [
+      counter(
+        'device-a',
+        269,
+        last: played.add(const Duration(milliseconds: 571)),
+      ),
+      counter('device-b', 268, last: old),
+    ]);
+    final third = day(27, [
+      counter(
+        'device-a',
+        269,
+        last: played.add(const Duration(milliseconds: 571)),
+      ),
+      counter('device-b', 269, last: played),
+    ]);
+    expect(plays(first, second), 1);
+    expect(plays(second, third), 0);
     expect(
-      fullDelta.current.totalPlayCount - fullDelta.previous.totalPlayCount,
-      18,
+      listeningActivityDelta(
+        previous: second,
+        current: third,
+      )!.possibleDelayedDuplicatePlayCount,
+      0,
     );
   });
 
-  test('reproduces delayed duplicate counter increases for one recording', () {
-    TrackCounterSnapshot counter(String id, int plays, DateTime last) =>
-        TrackCounterSnapshot(
-          id: id,
-          title: 'Synthetic song',
-          artist: 'Synthetic artist',
-          albumTitle: 'Synthetic album',
-          playCount: plays,
-          skipCount: 0,
-          listeningSeconds: plays * 180,
-          lastPlayedAt: last,
-        );
-    DailyLibrarySnapshot day(int n, List<TrackCounterSnapshot> tracks) =>
-        DailyLibrarySnapshot(
-          dateKey: '2026-11-$n',
-          capturedAt: DateTime(2026, 11, n, 23),
-          source: 'test',
-          trackCount: 1,
-          totalPlayCount: 11,
-          totalSkipCount: 0,
-          totalListeningSeconds: 1980,
-          tracks: tracks,
-        );
-    final old = DateTime(2026, 10, 1, 10);
-    final played = DateTime(2026, 11, 26, 11, 38, 23);
-    final first = day(25, [
-      counter('device-a', 10, old),
-      counter('device-b', 10, old),
+  test('a play mirrored within the same interval is counted once', () {
+    final played = DateTime(2026, 11, 26, 9, 27, 50);
+    final previous = day(25, [
+      counter('device-a', 17, last: old),
+      counter('device-b', 17, last: old),
     ]);
-    final second = day(26, [
-      counter('device-a', 11, played.add(const Duration(milliseconds: 426))),
-      counter('device-b', 10, old),
+    final current = day(26, [
+      counter(
+        'device-a',
+        18,
+        last: played.add(const Duration(milliseconds: 218)),
+      ),
+      counter('device-b', 18, last: played),
     ]);
-    final third = day(27, [
-      counter('device-a', 11, played),
-      counter('device-b', 11, played),
+    expect(plays(previous, current), 1);
+  });
+
+  test('plays on both devices converge to their true total', () {
+    // Device B plays at 02:05, device A at 11:15 (receiving B's play), then
+    // device A plays again on the next day.
+    final snapshots = [
+      day(25, [counter('device-a', 5), counter('device-b', 5)]),
+      day(26, [counter('device-a', 7), counter('device-b', 6)]),
+      day(27, [counter('device-a', 7), counter('device-b', 8)]),
+      day(28, [counter('device-a', 8), counter('device-b', 8)]),
+    ];
+    final deltas = [
+      for (var i = 1; i < snapshots.length; i++)
+        plays(snapshots[i - 1], snapshots[i]),
+    ];
+    expect(deltas, [2, 1, 0]);
+  });
+
+  test('a replica missing from the previous snapshot adds only new plays', () {
+    // Some stored days hold only this device's IDs. The other device's ID
+    // reappears with plays made both before and during the interval.
+    final previous = day(25, [
+      counter('device-a', 268, last: old),
+      counter('other-a', 30, last: old, title: 'Other song'),
     ]);
-    final delta1 = listeningActivityDelta(previous: first, current: second)!;
-    final delta2 = listeningActivityDelta(previous: second, current: third)!;
-    expect(delta1.totalPlayDelta, 1);
-    // This explicitly documents the existing bug. There was one synthetic play,
-    // but the mirrored counter appears as another play on the following day.
-    expect(delta2.totalPlayDelta, 1);
-    expect(delta2.possibleDelayedDuplicatePlayCount, 1);
-    // The exact same counters could also describe independent plays. Keep the
-    // upper count and mark the ambiguity; never discard source observations.
-    expect(delta1.totalPlayDelta + delta2.totalPlayDelta, 2);
+    final current = day(26, [
+      counter('device-a', 268, last: old),
+      counter('device-b', 269, last: DateTime(2026, 11, 26, 11, 41, 44, 571)),
+      counter('other-a', 30, last: old, title: 'Other song'),
+      // Its last play predates the previous snapshot, so the higher count
+      // was observed on an earlier day rather than played in this interval.
+      counter('other-b', 31, last: old, title: 'Other song'),
+    ]);
+    expect(plays(previous, current), 1);
+  });
+
+  test('three IDs with the same metadata keep per-ID counting', () {
+    final previous = day(25, [
+      counter('a', 10),
+      counter('b', 10),
+      counter('c', 4),
+    ]);
+    final current = day(26, [
+      counter('a', 11),
+      counter('b', 11),
+      counter('c', 5),
+    ]);
+    expect(plays(previous, current), 3);
+  });
+
+  test('same title on different albums stays independent', () {
+    final previous = day(25, [
+      counter('a', 10),
+      counter('b', 10, album: 'Live album'),
+    ]);
+    final current = day(26, [
+      counter('a', 11),
+      counter('b', 11, album: 'Live album'),
+    ]);
+    expect(plays(previous, current), 2);
+  });
+
+  test('same summary with different IDs yields different device deltas', () {
+    TrackCounterSnapshot track(String id, int n) =>
+        counter(id, n, title: 'Synthetic $id');
+    final subsetBefore = [for (var i = 0; i < 5; i++) track('a$i', 10)];
+    final fullBefore = [
+      ...subsetBefore,
+      for (var i = 0; i < 18; i++) track('b$i', 10),
+    ];
+    final after = [
+      for (var i = 0; i < 5; i++) track('a$i', 11),
+      for (var i = 0; i < 18; i++) track('b$i', 11),
+    ];
+    // Distinct songs are never collapsed, whichever IDs the baseline holds.
+    expect(plays(day(25, subsetBefore), day(26, after)), 5);
+    expect(plays(day(25, fullBefore), day(26, after)), 23);
   });
 }

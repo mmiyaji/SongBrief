@@ -206,7 +206,7 @@ void main() {
     expect(delta?.totalPlayDelta, 1);
   });
 
-  test('combines counter deltas for duplicate synced track ids', () {
+  test('counts replica ids of one synced song once', () {
     final previous = _snapshotWithTracks(
       date: DateTime(2026, 7, 11),
       tracks: [
@@ -226,7 +226,8 @@ void main() {
 
     expect(delta?.trackDeltas, hasLength(1));
     expect(delta?.trackDeltas.single.title, 'Synced Song');
-    expect(delta?.trackDeltas.single.playDelta, 2);
+    // Both IDs mirror one shared counter, whose maximum rose from 5 to 6.
+    expect(delta?.trackDeltas.single.playDelta, 1);
   });
 
   test('preserves album artist in compared and merged deltas', () {
@@ -248,7 +249,7 @@ void main() {
     final delta = SnapshotDelta.compare(previous: previous, current: current);
 
     expect(delta?.trackDeltas.single.albumArtist, 'Various Artists');
-    expect(delta?.trackDeltas.single.playDelta, 2);
+    expect(delta?.trackDeltas.single.playDelta, 1);
   });
 
   test('keeps same-title tracks on different albums separate', () {
