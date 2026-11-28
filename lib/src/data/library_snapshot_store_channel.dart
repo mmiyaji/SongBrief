@@ -81,7 +81,7 @@ class MethodChannelSnapshotStore implements SnapshotStore {
           {
             'detailedLimit': detailedSnapshotHistoryEntries,
             'offset': offset,
-            'batchSize': 4,
+            'batchSize': 16,
             'revision': revision,
             if (privateDiagnosticsEnabled && offset == 0)
               'privateProfile': true,

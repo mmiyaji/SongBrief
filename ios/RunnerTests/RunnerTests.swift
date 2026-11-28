@@ -5,6 +5,54 @@ import XCTest
 @testable import Runner
 
 final class RunnerTests: XCTestCase {
+  func testSnapshotBatchLoadsMoreDatesWithoutLosingTheRemainder() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer {
+      SnapshotFileStore.releaseSnapshotHistoryReadCache()
+      try? FileManager.default.removeItem(at: dir)
+    }
+    try writeIndexedSnapshotHistory(in: dir, captureTimes: Array(repeating: 1, count: 20))
+    let first = try XCTUnwrap(SnapshotFileStore.readSnapshotHistoryJSON(
+      detailedLimit: 400, offset: 0, batchSize: 100, expectedRevision: nil, directoryOverride: dir
+    ))
+    let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: first) as? [String: Any])
+    XCTAssertEqual(envelope["dates"] as? [String], (1...16).map { String(format: "2026-01-%02d", $0) })
+    XCTAssertEqual(envelope["next"] as? Int, 16)
+    let revision = try XCTUnwrap(envelope["revision"] as? String)
+    let last = try XCTUnwrap(SnapshotFileStore.readSnapshotHistoryJSON(
+      detailedLimit: 400, offset: 16, batchSize: 100, expectedRevision: revision, directoryOverride: dir
+    ))
+    let lastEnvelope = try XCTUnwrap(JSONSerialization.jsonObject(with: last) as? [String: Any])
+    XCTAssertEqual(lastEnvelope["dates"] as? [String], (17...20).map { String(format: "2026-01-%02d", $0) })
+    XCTAssertTrue(lastEnvelope["next"] is NSNull)
+  }
+
+  func testSnapshotBatchContinuesWhenByteLimitSplitsDates() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer {
+      SnapshotFileStore.releaseSnapshotHistoryReadCache()
+      try? FileManager.default.removeItem(at: dir)
+    }
+    try writeIndexedSnapshotHistory(in: dir, captureTimes: [1, 1], paddingBytes: 4 * 1024 * 1024)
+    let first = try XCTUnwrap(SnapshotFileStore.readSnapshotHistoryJSON(
+      detailedLimit: 400, offset: 0, batchSize: 16, expectedRevision: nil, directoryOverride: dir
+    ))
+    let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: first) as? [String: Any])
+    XCTAssertEqual(envelope["dates"] as? [String], ["2026-01-01"])
+    XCTAssertEqual(envelope["next"] as? Int, 1)
+    let revision = try XCTUnwrap(envelope["revision"] as? String)
+    let last = try XCTUnwrap(SnapshotFileStore.readSnapshotHistoryJSON(
+      detailedLimit: 400, offset: 1, batchSize: 16, expectedRevision: revision, directoryOverride: dir
+    ))
+    let lastEnvelope = try XCTUnwrap(JSONSerialization.jsonObject(with: last) as? [String: Any])
+    XCTAssertEqual(lastEnvelope["dates"] as? [String], ["2026-01-02"])
+    XCTAssertTrue(lastEnvelope["next"] is NSNull)
+    let snapshot = try XCTUnwrap((lastEnvelope["snapshots"] as? [[String: Any]])?.first)
+    XCTAssertEqual((snapshot["padding"] as? String)?.utf8.count, 4 * 1024 * 1024)
+  }
+
   func testSnapshotBatchDetectsFileChangeBeforeLastBatch() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -105,7 +153,7 @@ final class RunnerTests: XCTestCase {
     XCTAssertEqual(envelope["dates"] as? [String], ["2026-01-02"])
   }
 
-  private func writeIndexedSnapshotHistory(in dir: URL, captureTimes: [Int?] = [1, 1]) throws {
+  private func writeIndexedSnapshotHistory(in dir: URL, captureTimes: [Int?] = [1, 1], paddingBytes: Int = 0) throws {
     var states: [[String: Any]] = []
     var summaries: [[String: Any]] = []
     for (index, capturedAt) in captureTimes.enumerated() {
@@ -115,6 +163,7 @@ final class RunnerTests: XCTestCase {
       if let capturedAt { summary["capturedAtMillis"] = capturedAt }
       var snapshot = summary
       snapshot["tracks"] = []
+      if paddingBytes > 0 { snapshot["padding"] = String(repeating: "x", count: paddingBytes) }
       try JSONSerialization.data(withJSONObject: snapshot).write(to: url)
       let values = try url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
       states.append(["dateKey": date, "modifiedMillis": Int(try XCTUnwrap(values.contentModificationDate).timeIntervalSince1970 * 1000), "sizeBytes": try XCTUnwrap(values.fileSize)])

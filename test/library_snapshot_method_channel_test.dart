@@ -22,6 +22,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           calls.add(call.method);
+          expect((call.arguments as Map)['batchSize'], 16);
           return Uint8List.fromList(
             utf8.encode(
               jsonEncode({

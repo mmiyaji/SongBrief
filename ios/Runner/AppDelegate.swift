@@ -852,7 +852,7 @@ enum SnapshotFileStore {
     }
     guard offset >= 0, offset <= cache.summaries.count else { return nil }
     let detailedStart = max(0, cache.summaries.count - max(0, detailedLimit))
-    let maximumEnd = min(cache.summaries.count, offset + max(1, min(batchSize, 4)))
+    let maximumEnd = min(cache.summaries.count, offset + max(1, min(batchSize, 16)))
     var payloads: [Data] = []
     var totalBytes = 0
     for index in offset..<maximumEnd {

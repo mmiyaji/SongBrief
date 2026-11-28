@@ -5,6 +5,54 @@ import XCTest
 @testable import Runner
 
 final class SnapshotCloudSyncTests: XCTestCase {
+  func testDiagnosticFieldInventoryMeasuresAvailableValuesWithoutExposingThem() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data([1, 2, 3, 4]).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let record = CKRecord(recordType: "DailySnapshot")
+    record["text"] = "音楽" as CKRecordValue
+    record["data"] = Data([1, 2, 3]) as CKRecordValue
+    record["asset"] = CKAsset(fileURL: url)
+    record["count"] = NSNumber(value: 12)
+    record["names"] = ["音", "ab"] as CKRecordValue
+    record["many"] = Array(repeating: "x", count: 257) as CKRecordValue
+    record["assets"] = [CKAsset(fileURL: url)] as CKRecordValue
+    record["date"] = Date(timeIntervalSince1970: 1) as CKRecordValue
+    record["reference"] = CKRecord.Reference(recordID: CKRecord.ID(recordName: "other"), action: .none)
+    let rows = SnapshotCloudSync.diagnosticFieldInventory(record)
+    let fields = Dictionary(uniqueKeysWithValues: rows.map { ($0["name"] as! String, $0) })
+    XCTAssertEqual(fields["text"]?["bytes"] as? Int, 6)
+    XCTAssertEqual(fields["data"]?["bytes"] as? Int, 3)
+    XCTAssertEqual(fields["asset"]?["bytes"] as? Int, 4)
+    XCTAssertNil(fields["asset"]?["reason"])
+    XCTAssertEqual(fields["count"]?["type"] as? String, "number")
+    XCTAssertTrue(fields["count"]?["bytes"] is NSNull)
+    XCTAssertEqual(fields["names"]?["bytes"] as? Int, 5)
+    XCTAssertEqual(fields["assets"]?["bytes"] as? Int, 4)
+    XCTAssertEqual(fields["many"]?["measuredBytes"] as? Int, 256)
+    XCTAssertEqual(fields["many"]?["truncated"] as? Bool, true)
+    XCTAssertTrue(fields["many"]?["bytes"] is NSNull)
+    XCTAssertEqual(fields["date"]?["type"] as? String, "date")
+    XCTAssertEqual(fields["reference"]?["type"] as? String, "reference")
+    XCTAssertFalse(String(describing: rows).contains("音楽"))
+    XCTAssertFalse(String(describing: rows).contains(url.path))
+    XCTAssertTrue(JSONSerialization.isValidJSONObject(rows))
+    let json = try JSONSerialization.data(withJSONObject: rows)
+    let text = try XCTUnwrap(String(data: json, encoding: .utf8))
+    XCTAssertFalse(text.contains("音楽"))
+    XCTAssertFalse(text.contains(url.path))
+
+    try FileManager.default.removeItem(at: url)
+    let missing = SnapshotCloudSync.diagnosticFieldInventory(record)
+      .first { $0["name"] as? String == "asset" }
+    XCTAssertTrue(missing?["bytes"] is NSNull)
+    XCTAssertEqual(missing?["reason"] as? String, "asset_file_unavailable")
+    let missingArray = SnapshotCloudSync.diagnosticFieldInventory(record)
+      .first { $0["name"] as? String == "assets" }
+    XCTAssertEqual(missingArray?["complete"] as? Bool, false)
+    XCTAssertTrue(missingArray?["bytes"] is NSNull)
+  }
+
   func testInventoryCompletenessRequiresEveryZoneAndPageToSucceed() {
     let drained: [String: Any] = ["status": "drained", "hasMore": false, "recordErrors": 0, "truncated": false, "unknownPayloadTypes": 0]
     XCTAssertTrue(SnapshotCloudSync.inventoryPagesDrained(zoneEnumerationSucceeded: true, zones: [drained, drained]))

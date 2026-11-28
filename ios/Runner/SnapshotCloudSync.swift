@@ -371,6 +371,59 @@ enum SnapshotCloudSync {
       && zones.allSatisfy { ($0["unknownPayloadTypes"] as? Int) == 0 }
   }
 
+  /// Field lengths are diagnostic observations, not CloudKit billing sizes.
+  /// Keep unknown or inaccessible values explicit rather than counting them as zero.
+  static func diagnosticFieldInventory(_ record: CKRecord) -> [[String: Any]] {
+    func describe(_ value: Any?, allowArray: Bool) -> [String: Any] {
+      var row: [String: Any] = ["type": "unmeasured", "bytes": NSNull()]
+      if let string = value as? String {
+        row["type"] = "string"
+        row["bytes"] = string.utf8.count
+      } else if let data = value as? Data {
+        row["type"] = "data"
+        row["bytes"] = data.count
+      } else if let asset = value as? CKAsset {
+        row["type"] = "asset"
+        row["reason"] = "asset_file_unavailable"
+        if let url = asset.fileURL,
+           let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+           attributes[.type] as? FileAttributeType == .typeRegular,
+           let size = attributes[.size] as? NSNumber {
+          row["bytes"] = size
+          row.removeValue(forKey: "reason")
+        }
+      } else if value is NSNumber {
+        row["type"] = "number"
+      } else if value is Date {
+        row["type"] = "date"
+      } else if value is CKRecord.Reference {
+        row["type"] = "reference"
+      } else if let values = value as? [Any], allowArray {
+        let elements = values.prefix(256).map { describe($0, allowArray: false) }
+        row["type"] = "array"
+        row["count"] = values.count
+        row["truncated"] = values.count > elements.count
+        row["elements"] = elements
+        var total = 0
+        var complete = values.count == elements.count
+        for element in elements {
+          guard let bytes = element["bytes"] as? Int else { complete = false; continue }
+          let result = total.addingReportingOverflow(bytes)
+          if result.overflow { complete = false } else { total = result.partialValue }
+        }
+        row["measuredBytes"] = total
+        row["complete"] = complete
+        if complete { row["bytes"] = total }
+      }
+      return row
+    }
+    return record.allKeys().sorted().map { key in
+      var row = describe(record[key], allowArray: true)
+      row["name"] = key
+      return row
+    }
+  }
+
   /// Respect CloudKit's retry-after value; if the requested wait is too long
   /// for an interactive export, report partial and let the user retry later.
   static func inventoryRetryDelay(_ error: Error, attempt: Int) -> TimeInterval? {
@@ -617,6 +670,8 @@ enum SnapshotCloudSync {
         let found = summaries.keys.sorted { $0.recordName < $1.recordName }
         var rows: [[String: Any]] = []
         var totalBytes = 0
+        var unmeasuredPayloads = 0
+        let fieldScope = "Non-nil fields from known daily IDs in the default zone and canonical control IDs only; query inventory fields are excluded. Bytes are logical sizes, not CloudKit billing. Unknown values and truncated arrays are incomplete."
         let archive = FileManager.default.temporaryDirectory.appendingPathComponent("songbrief-private-cloud-\(UUID().uuidString).jsonl")
         guard FileManager.default.createFile(atPath: archive.path, contents: nil),
               let handle = try? FileHandle(forWritingTo: archive) else {
@@ -639,6 +694,9 @@ enum SnapshotCloudSync {
           report["candidateCount"] = ids.count
           report["completedRecords"] = rows.count
           report["payloadBytes"] = totalBytes
+          report["unmeasuredPayloadCount"] = unmeasuredPayloads
+          report["candidatePayloadSizesComplete"] = false
+          report["fieldScope"] = fieldScope
           report["discoveryTrailingDays"] = maxTrackedDays
           report["durationMillis"] = Int(Date().timeIntervalSince(started) * 1000)
           report["scope"] = "Partial candidate scan; payload bytes exclude overhead and undiscovered records."
@@ -660,13 +718,18 @@ enum SnapshotCloudSync {
             let controls = [supplementalHistoryRecordName, deletionPolicyRecordName].map { CKRecord.ID(recordName: $0) }
             fetchRecords(ids: controls, desiredKeys: nil, diagnosticDeadline: deadline) { controlRecords, controlError in
               let controlRows: [[String: Any]] = controlRecords.map { id, record in
-                ["recordName": id.recordName, "payloadBytes": (record[payloadField] as? String)?.utf8.count ?? 0]
+                ["recordName": id.recordName, "recordType": record.recordType,
+                 "zoneName": id.zoneID.zoneName, "ownerName": id.zoneID.ownerName,
+                 "payloadBytes": (record[payloadField] as? String)?.utf8.count as Any? ?? NSNull()]
               }
               var report: [String: Any] = [
                 "status": controlError == nil ? "success" : "partial",
                 "candidateCount": ids.count, "recordCount": rows.count,
-                "payloadBytes": totalBytes, "discoveryTrailingDays": maxTrackedDays,
-                "scope": "Local date keys plus the most recent 1095 days; payload bytes exclude CloudKit overhead and may omit undiscovered records.",
+                "payloadBytes": totalBytes, "unmeasuredPayloadCount": unmeasuredPayloads,
+                "candidatePayloadSizesComplete": unmeasuredPayloads == 0,
+                "discoveryTrailingDays": maxTrackedDays,
+                "scope": "Local date keys plus the most recent 1095 days; payloadBytes and unmeasuredPayloadCount cover daily records only, exclude CloudKit overhead and may omit undiscovered records.",
+                "fieldScope": fieldScope,
                 "durationMillis": Int(Date().timeIntervalSince(started) * 1000),
                 "records": rows, "controlRecords": controlRows,
               ]
@@ -674,7 +737,10 @@ enum SnapshotCloudSync {
               do {
                 for (id, record) in controlRecords {
                   try write(["type": "control", "recordName": id.recordName,
-                             "payload": record[payloadField] as? String as Any? ?? NSNull()])
+                             "payload": record[payloadField] as? String as Any? ?? NSNull(),
+                             "recordType": record.recordType, "zoneName": id.zoneID.zoneName,
+                             "ownerName": id.zoneID.ownerName,
+                             "fields": diagnosticFieldInventory(record)])
                 }
               } catch {
                 fail(["status": "error", "phase": "write_archive", "errorDescription": String(describing: error)])
@@ -723,13 +789,17 @@ enum SnapshotCloudSync {
             for id in found[offset..<end] {
               guard let record = records[id] else { continue }
               let payload = record[payloadField] as? String
-              let size = payload?.utf8.count ?? 0
-              totalBytes += size
+              let size = payload?.utf8.count
+              totalBytes += size ?? 0
+              if size == nil { unmeasuredPayloads += 1 }
               let decoded = snapshot(from: record)
               let tracks = decoded?["tracks"] as? [[String: Any]]
               do {
                 try write(["type": "snapshot", "recordName": id.recordName,
                            "payload": payload as Any? ?? NSNull(),
+                           "recordType": record.recordType, "zoneName": id.zoneID.zoneName,
+                           "ownerName": id.zoneID.ownerName,
+                           "fields": diagnosticFieldInventory(record),
                            "changeTag": record.recordChangeTag as Any? ?? NSNull(),
                            "modifiedAt": record.modificationDate.map { ISO8601DateFormatter().string(from: $0) } as Any? ?? NSNull()])
               } catch {
@@ -737,7 +807,9 @@ enum SnapshotCloudSync {
                 return
               }
               rows.append([
-                "dateKey": id.recordName, "payloadBytes": size,
+                "dateKey": id.recordName, "payloadBytes": size as Any? ?? NSNull(),
+                "recordType": record.recordType, "zoneName": id.zoneID.zoneName,
+                "ownerName": id.zoneID.ownerName,
                 "compressed": payload?.hasPrefix(compressedPayloadPrefix) ?? false,
                 "summaryTrackCount": int64Value(record[trackCountField]),
                 "capturedAtMillis": int64Value(record[capturedAtField]),

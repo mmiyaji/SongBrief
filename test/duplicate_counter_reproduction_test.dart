@@ -3,6 +3,55 @@ import 'package:songbrief/src/domain/library_snapshot.dart';
 import 'package:songbrief/src/domain/listening_activity.dart';
 
 void main() {
+  test('same summary with different IDs yields different device deltas', () {
+    TrackCounterSnapshot counter(String id, int plays) => TrackCounterSnapshot(
+      id: id,
+      title: 'Synthetic $id',
+      artist: 'Synthetic artist',
+      albumTitle: 'Synthetic album',
+      playCount: plays,
+      skipCount: 0,
+      listeningSeconds: plays * 180,
+    );
+    DailyLibrarySnapshot day(int date, List<TrackCounterSnapshot> tracks) =>
+        DailyLibrarySnapshot(
+          dateKey: '2026-11-$date',
+          capturedAt: DateTime(2026, 11, date, 23),
+          source: 'test',
+          trackCount: 23,
+          totalPlayCount: date == 25 ? 230 : 248,
+          totalSkipCount: 0,
+          totalListeningSeconds: 0,
+          tracks: tracks,
+        );
+    final subsetBefore = [for (var i = 0; i < 5; i++) counter('a$i', 10)];
+    final fullBefore = [
+      ...subsetBefore,
+      for (var i = 0; i < 18; i++) counter('b$i', 10),
+    ];
+    final after = [
+      for (var i = 0; i < 5; i++) counter('a$i', 11),
+      for (var i = 0; i < 18; i++) counter('b$i', 11),
+    ];
+    final subsetDelta = listeningActivityDelta(
+      previous: day(25, subsetBefore),
+      current: day(26, after),
+    )!;
+    final fullDelta = listeningActivityDelta(
+      previous: day(25, fullBefore),
+      current: day(26, after),
+    )!;
+
+    // The same summaries do not establish that either detailed observation
+    // contains the complete set of plays, or that their ID groups overlap.
+    expect(subsetDelta.totalPlayDelta, 5);
+    expect(fullDelta.totalPlayDelta, 23);
+    expect(
+      fullDelta.current.totalPlayCount - fullDelta.previous.totalPlayCount,
+      18,
+    );
+  });
+
   test('reproduces delayed duplicate counter increases for one recording', () {
     TrackCounterSnapshot counter(String id, int plays, DateTime last) =>
         TrackCounterSnapshot(
