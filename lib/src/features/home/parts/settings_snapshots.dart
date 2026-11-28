@@ -687,9 +687,9 @@ class _PrivateDiagnosticButtonsState extends State<_PrivateDiagnosticButtons> {
         final data = await _channel.invokeMapMethod<String, Object?>(
           'inspectCloudStorage',
         );
+        archivePath = data?['archivePath'] as String?;
         if (!mounted) return;
         if (data == null) throw StateError('No CloudKit inspection result');
-        archivePath = data['archivePath'] as String?;
         if (archivePath == null) {
           await _shareFileForSaving(
             context,

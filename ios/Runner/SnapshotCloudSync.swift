@@ -353,22 +353,244 @@ enum SnapshotCloudSync {
     CKContainer(identifier: containerIdentifier).privateCloudDatabase
   }
 
+  /// A bounded inventory of the record type known to this app. CloudKit query
+  /// indexes update asynchronously, so even fully drained pages are not a
+  /// point-in-time or billing-complete inventory.
+  static func inventoryPagesDrained(zoneEnumerationSucceeded: Bool, zones: [[String: Any]]) -> Bool {
+    zoneEnumerationSucceeded && !zones.isEmpty && zones.allSatisfy {
+      ($0["status"] as? String) == "drained"
+        && ($0["hasMore"] as? Bool) == false
+        && ($0["recordErrors"] as? Int) == 0
+        && ($0["truncated"] as? Bool) == false
+    }
+  }
+
+  static func inventoryPayloadSizesComplete(zones: [[String: Any]]) -> Bool {
+    inventoryPagesDrained(zoneEnumerationSucceeded: true, zones: zones)
+      && zones.allSatisfy { ($0["unknownPayloadTypes"] as? Int) == 0 }
+  }
+
+  /// Respect CloudKit's retry-after value; if the requested wait is too long
+  /// for an interactive export, report partial and let the user retry later.
+  static func inventoryRetryDelay(_ error: Error, attempt: Int) -> TimeInterval? {
+    guard attempt < 2, let cloudError = error as? CKError,
+          cloudError.code == .requestRateLimited || cloudError.code == .serviceUnavailable || cloudError.code == .zoneBusy else {
+      return nil
+    }
+    let delay = max(1, cloudError.retryAfterSeconds ?? 1)
+    return delay <= 30 ? delay : nil
+  }
+
+  private static func inspectKnownCloudRecords(
+    deadline: Date,
+    writeRow: @escaping ([String: Any]) throws -> Void,
+    completion: @escaping ([String: Any], Error?) -> Void
+  ) {
+    let maxPagesPerZone = 1_000
+    let maxRecordsPerZone = 20_000
+    let isoFormatter = ISO8601DateFormatter()
+    guard deadline.timeIntervalSinceNow > 0 else {
+      completion(["zoneEnumerationSucceeded": false, "queryPagesDrained": false,
+                  "payloadSizesComplete": false, "completeness": "unverified",
+                  "zoneError": "Interactive diagnostic deadline exceeded", "recordTypes": [recordType],
+                  "scope": "Private database, known app record type only; excludes unknown types, other containers and backups.",
+                  "zones": []], nil)
+      return
+    }
+    let zonesOperation = CKFetchRecordZonesOperation.fetchAllRecordZonesOperation()
+    configureDiagnosticTimeout(zonesOperation, deadline: deadline)
+    zonesOperation.fetchRecordZonesCompletionBlock = { zoneDictionary, zoneError in
+      cloudWorkQueue.async {
+        let fetchedZones = zoneDictionary.map { Array($0.values) }
+        guard zoneError == nil, let fetchedZones, !fetchedZones.isEmpty else {
+          let errorDescription = zoneError.map { String(describing: $0) } ?? "No zones returned"
+          completion([
+            "zoneEnumerationSucceeded": false, "queryPagesDrained": false,
+            "payloadSizesComplete": false, "completeness": "unverified", "zoneError": errorDescription,
+            "recordTypes": [recordType], "zones": [],
+            "scope": "Private database, known app record type only; excludes unknown types, other containers and backups. Query indexes are eventually consistent."
+          ], nil)
+          return
+        }
+        let zoneIDs = fetchedZones.map(\.zoneID).sorted {
+          if $0.ownerName != $1.ownerName { return $0.ownerName < $1.ownerName }
+          return $0.zoneName < $1.zoneName
+        }
+        var zoneReports: [[String: Any]] = []
+        func runZone(_ zoneIndex: Int) {
+          guard zoneIndex < zoneIDs.count else {
+            completion([
+              "zoneEnumerationSucceeded": true,
+              "queryPagesDrained": inventoryPagesDrained(zoneEnumerationSucceeded: true, zones: zoneReports),
+              "payloadSizesComplete": inventoryPayloadSizesComplete(zones: zoneReports),
+              "completeness": "unverified", "zoneCount": zoneIDs.count,
+              "recordTypes": [recordType], "zones": zoneReports,
+              "scope": "Private database, known app record type only; excludes unknown types, other containers and backups. Query indexes are eventually consistent."
+            ], nil)
+            return
+          }
+          let zoneID = zoneIDs[zoneIndex]
+          var pages = 0
+          var attempts = 0
+          var uniqueIDs = Set<CKRecord.ID>()
+          var failedIDs = Set<CKRecord.ID>()
+          var payloadBytes = 0
+          var unknownPayloadTypes = 0
+          var truncated = false
+          func finishZone(status: String, hasMore: Bool?, error: Error? = nil) {
+            var report: [String: Any] = [
+              "zoneName": zoneID.zoneName, "ownerName": zoneID.ownerName,
+              "recordType": recordType, "status": status, "pageCount": pages, "pageAttempts": attempts,
+              "recordCount": uniqueIDs.count, "payloadBytes": payloadBytes,
+              "recordErrors": failedIDs.subtracting(uniqueIDs).count, "unknownPayloadTypes": unknownPayloadTypes,
+              "hasMore": hasMore as Any? ?? NSNull(), "truncated": truncated,
+            ]
+            if let error {
+              report["errorDescription"] = String(describing: error)
+              report["error"] = errorDetails(error)
+              if let retry = (error as? CKError)?.retryAfterSeconds { report["retryAfterSeconds"] = retry }
+            }
+            zoneReports.append(report)
+            cloudWorkQueue.async { runZone(zoneIndex + 1) }
+          }
+          func readPage(_ cursor: CKQueryOperation.Cursor?, retryCount: Int = 0) {
+            guard deadline.timeIntervalSinceNow > 0 else {
+              finishZone(status: "timed_out", hasMore: nil)
+              return
+            }
+            let operation: CKQueryOperation
+            if let cursor {
+              operation = CKQueryOperation(cursor: cursor)
+            } else {
+              operation = CKQueryOperation(query: CKQuery(recordType: recordType, predicate: NSPredicate(value: true)))
+              operation.zoneID = zoneID
+            }
+            operation.desiredKeys = [payloadField]
+            // Fetch at most 20 payloads in a page, bounding framework buffering.
+            operation.resultsLimit = 20
+            configureDiagnosticTimeout(operation, deadline: deadline)
+            let callbackLock = NSLock()
+            var writeError: Error?
+            operation.recordMatchedBlock = { id, result in
+              callbackLock.lock()
+              defer { callbackLock.unlock() }
+              guard writeError == nil else { return }
+              switch result {
+              case .failure(let error):
+                guard failedIDs.insert(id).inserted else { return }
+                do {
+                  try writeRow([
+                    "type": "inventoryRecordError", "recordType": recordType,
+                    "zoneName": zoneID.zoneName, "ownerName": zoneID.ownerName,
+                    "recordName": id.recordName, "error": errorDetails(error),
+                    "errorDescription": String(describing: error),
+                  ])
+                } catch { writeError = error }
+              case .success(let record):
+                guard !uniqueIDs.contains(id) else { return }
+                guard uniqueIDs.count < maxRecordsPerZone else { truncated = true; return }
+                uniqueIDs.insert(id)
+                let value = record[payloadField]
+                let size: Int?
+                if value == nil { size = 0 }
+                else if let string = value as? String { size = string.utf8.count }
+                else if let bytes = value as? Data { size = bytes.count }
+                else { size = nil; unknownPayloadTypes += 1 }
+                payloadBytes += size ?? 0
+                do {
+                  try writeRow([
+                    "type": "inventoryRecord", "recordType": recordType,
+                    "zoneName": zoneID.zoneName, "ownerName": zoneID.ownerName,
+                    "recordName": id.recordName,
+                    "payloadPresent": value != nil,
+                    "payloadBytes": size as Any? ?? NSNull(),
+                    "changeTag": record.recordChangeTag as Any? ?? NSNull(),
+                    "modifiedAt": record.modificationDate.map { isoFormatter.string(from: $0) } as Any? ?? NSNull(),
+                  ])
+                } catch { writeError = error }
+              }
+            }
+            operation.queryResultBlock = { result in
+              cloudWorkQueue.async {
+                attempts += 1
+                callbackLock.lock()
+                let outputError = writeError
+                callbackLock.unlock()
+                if let outputError { completion([:], outputError); return }
+                switch result {
+                case .failure(let error):
+                  if deadline.timeIntervalSinceNow <= 0 {
+                    finishZone(status: "timed_out", hasMore: nil, error: error)
+                  } else if attempts < maxPagesPerZone, let delay = inventoryRetryDelay(error, attempt: retryCount),
+                            deadline.timeIntervalSinceNow > delay {
+                    cloudWorkQueue.asyncAfter(deadline: .now() + delay) { readPage(cursor, retryCount: retryCount + 1) }
+                  } else {
+                    finishZone(status: "error", hasMore: nil, error: error)
+                  }
+                case .success(let next):
+                  pages += 1
+                  if truncated || (next != nil && attempts >= maxPagesPerZone) {
+                    truncated = true
+                    finishZone(status: "limited", hasMore: true)
+                  } else if let next {
+                    readPage(next)
+                  } else {
+                    finishZone(status: failedIDs.subtracting(uniqueIDs).isEmpty ? "drained" : "partial", hasMore: false)
+                  }
+                }
+              }
+            }
+            database.add(operation)
+          }
+          readPage(nil)
+        }
+        runZone(0)
+      }
+    }
+    database.add(zonesOperation)
+  }
+
+  private static func configureDiagnosticTimeout(_ operation: CKOperation, deadline: Date) {
+    let remaining = max(1, deadline.timeIntervalSinceNow)
+    let configuration = CKOperation.Configuration()
+    configuration.timeoutIntervalForRequest = min(30, remaining)
+    configuration.timeoutIntervalForResource = min(60, remaining)
+    operation.configuration = configuration
+    // Resource timeouts begin once CloudKit executes the operation; cancel at
+    // the shared deadline as well, including time spent waiting in its queue.
+    cloudWorkQueue.asyncAfter(deadline: .now() + remaining) { [weak operation] in operation?.cancel() }
+  }
+
   /// Private, read-only inspection. Payloads are fetched in small batches and
   /// never modified. CloudKit storage accounting may include other overhead.
   static func inspectCloudStorage(completion: @escaping ([String: Any]) -> Void) {
     let started = Date()
+    let deadline = started.addingTimeInterval(180)
+    let accountLock = NSLock()
+    var accountResolved = false
+    func claimAccountResult() -> Bool {
+      accountLock.lock()
+      defer { accountLock.unlock() }
+      guard !accountResolved else { return false }
+      accountResolved = true
+      return true
+    }
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30) {
+      if claimAccountResult() { completion(["status": "error", "phase": "account_timeout"]) }
+    }
     CKContainer(identifier: containerIdentifier).accountStatus { status, error in
+      guard claimAccountResult() else { return }
       guard error == nil, status == .available else {
-        completion(["status": "unavailable"])
+        completion(["status": "unavailable", "phase": "account"])
         return
       }
       let ids = candidateRecordIDs(
         localDateKeys: Set(SnapshotFileStore.snapshotDateKeys()),
         trailingDays: maxTrackedDays
       )
-      fetchRecords(ids: ids, desiredKeys: summaryFields) { summaries, fetchError in
+      fetchRecords(ids: ids, desiredKeys: summaryFields, diagnosticDeadline: deadline) { summaries, fetchError in
         if let fetchError {
-          completion(["status": "error", "phase": "summaries", "error": errorDetails(fetchError),
+          completion(["status": "partial", "phase": "summaries", "error": errorDetails(fetchError),
                       "errorDescription": String(describing: fetchError)])
           return
         }
@@ -391,10 +613,32 @@ enum SnapshotCloudSync {
           try handle.write(contentsOf: data)
           try handle.write(contentsOf: Data([10]))
         }
+        func finishPartial(_ detail: [String: Any]) {
+          var report = detail
+          report["status"] = "partial"
+          report["candidateCount"] = ids.count
+          report["completedRecords"] = rows.count
+          report["payloadBytes"] = totalBytes
+          report["discoveryTrailingDays"] = maxTrackedDays
+          report["durationMillis"] = Int(Date().timeIntervalSince(started) * 1000)
+          report["scope"] = "Partial candidate scan; payload bytes exclude overhead and undiscovered records."
+          do {
+            try write(["type": "summary", "report": report])
+            try handle.close()
+            try FileManager.default.setAttributes(
+              [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+              ofItemAtPath: archive.path
+            )
+            report["archivePath"] = archive.path
+            completion(report)
+          } catch {
+            fail(["status": "error", "phase": "write_archive", "errorDescription": String(describing: error)])
+          }
+        }
         func readBatch(_ offset: Int) {
           guard offset < found.count else {
             let controls = [supplementalHistoryRecordName, deletionPolicyRecordName].map { CKRecord.ID(recordName: $0) }
-            fetchRecords(ids: controls, desiredKeys: nil) { controlRecords, controlError in
+            fetchRecords(ids: controls, desiredKeys: nil, diagnosticDeadline: deadline) { controlRecords, controlError in
               let controlRows: [[String: Any]] = controlRecords.map { id, record in
                 ["recordName": id.recordName, "payloadBytes": (record[payloadField] as? String)?.utf8.count ?? 0]
               }
@@ -412,30 +656,48 @@ enum SnapshotCloudSync {
                   try write(["type": "control", "recordName": id.recordName,
                              "payload": record[payloadField] as? String as Any? ?? NSNull()])
                 }
-                try write(["type": "summary", "report": report])
-                try handle.close()
-                try FileManager.default.setAttributes(
-                  [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-                  ofItemAtPath: archive.path
-                )
-                report["archivePath"] = archive.path
-                completion(report)
               } catch {
                 fail(["status": "error", "phase": "write_archive", "errorDescription": String(describing: error)])
+                return
+              }
+              inspectKnownCloudRecords(deadline: deadline, writeRow: write) { inventory, inventoryWriteError in
+                if let inventoryWriteError {
+                  fail(["status": "error", "phase": "write_inventory", "errorDescription": String(describing: inventoryWriteError)])
+                  return
+                }
+                report["candidateStatus"] = report["status"]
+                report["inventory"] = inventory
+                if report["status"] as? String == "success",
+                   (inventory["queryPagesDrained"] as? Bool) != true
+                    || (inventory["payloadSizesComplete"] as? Bool) != true { report["status"] = "partial" }
+                report["durationMillis"] = Int(Date().timeIntervalSince(started) * 1000)
+                do {
+                  try write(["type": "summary", "report": report])
+                  try handle.close()
+                  try FileManager.default.setAttributes(
+                    [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                    ofItemAtPath: archive.path
+                  )
+                  report["archivePath"] = archive.path
+                  completion(report)
+                } catch {
+                  fail(["status": "error", "phase": "write_archive", "errorDescription": String(describing: error)])
+                }
               }
             }
             return
           }
           let end = min(offset + 20, found.count)
-          fetchRecords(ids: Array(found[offset..<end]), desiredKeys: nil) { records, batchError in
+          fetchRecords(ids: Array(found[offset..<end]), desiredKeys: nil, diagnosticDeadline: deadline) { records, batchError in
             if let batchError {
-              fail(["status": "error", "phase": "payloads", "completedRecords": rows.count,
-                          "error": errorDetails(batchError), "errorDescription": String(describing: batchError)])
+              finishPartial(["phase": "payloads", "error": errorDetails(batchError),
+                             "errorDescription": String(describing: batchError)])
               return
             }
             // A record disappearing during inspection is not silently counted.
             guard records.count == end - offset else {
-              fail(["status": "error", "phase": "records_changed", "completedRecords": rows.count])
+              let missing = found[offset..<end].filter { records[$0] == nil }.map(\.recordName)
+              finishPartial(["phase": "records_changed", "missingRecordNames": missing])
               return
             }
             for id in found[offset..<end] {
@@ -1582,11 +1844,66 @@ enum SnapshotCloudSync {
     return cleaned
   }
 
+  static func diagnosticRecordNameIsValid(_ name: String) -> Bool { !name.isEmpty }
+
+  /// Tracks the identity of every diagnostic fetch callback. A missing,
+  /// duplicated or unexpected callback cannot prove that the scan completed.
+  struct DiagnosticFetchCoverage {
+    private let expected: Set<CKRecord.ID>
+    private var received = Set<CKRecord.ID>()
+    private var invalidCallbacks = 0
+    private let invalidRequest: Bool
+
+    init(ids: [CKRecord.ID]) {
+      let unique = Set(ids)
+      expected = unique
+      invalidRequest = unique.count != ids.count || ids.contains { !SnapshotCloudSync.diagnosticRecordNameIsValid($0.recordName) }
+    }
+
+    mutating func observe(callbackID: CKRecord.ID?, returnedRecordID: CKRecord.ID?) -> Bool {
+      guard let callbackID, SnapshotCloudSync.diagnosticRecordNameIsValid(callbackID.recordName),
+            expected.contains(callbackID),
+            returnedRecordID == nil || returnedRecordID == callbackID,
+            received.insert(callbackID).inserted else {
+        invalidCallbacks += 1
+        return false
+      }
+      return true
+    }
+
+    var isComplete: Bool { !invalidRequest && invalidCallbacks == 0 && received == expected }
+  }
+
+  /// Known missing items are expected while probing date-based IDs. Any other
+  /// per-record error or malformed callback makes a diagnostic scan partial,
+  /// even when CloudKit reports no top-level operation error.
+  static func diagnosticRecordFetchError(
+    _ error: Error?, hasRecord: Bool, hasRecordID: Bool
+  ) -> Error? {
+    if let error {
+      // A normal unknown item is identified and carries no record. If the
+      // identifier is absent or CloudKit also supplies a record, the result is
+      // contradictory and cannot safely be treated as a known missing item.
+      return isMissingItemError(error) && hasRecordID && !hasRecord ? nil : error
+    }
+    guard hasRecord, hasRecordID else {
+      return NSError(domain: "SongBriefCloudInventory", code: 2,
+                     userInfo: [NSLocalizedDescriptionKey: "CloudKit returned a record callback without a record or identifier."])
+    }
+    return nil
+  }
+
   private static func fetchRecords(
     ids: [CKRecord.ID],
     desiredKeys: [String]?,
+    diagnosticDeadline: Date? = nil,
     completion: @escaping ([CKRecord.ID: CKRecord], Error?) -> Void
   ) {
+    if let diagnosticDeadline, diagnosticDeadline.timeIntervalSinceNow <= 0 {
+      completion([:], NSError(domain: "SongBriefCloudInventory", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Interactive diagnostic deadline exceeded"]))
+      return
+    }
     guard !ids.isEmpty else {
       completion([:], nil)
       return
@@ -1601,9 +1918,22 @@ enum SnapshotCloudSync {
       group.enter()
       let operation = CKFetchRecordsOperation(recordIDs: chunk)
       operation.desiredKeys = desiredKeys
-      operation.perRecordCompletionBlock = { record, recordID, _ in
-        if let record, let recordID {
-          cloudWorkQueue.async {
+      if let diagnosticDeadline { configureDiagnosticTimeout(operation, deadline: diagnosticDeadline) }
+      var coverage = DiagnosticFetchCoverage(ids: chunk)
+      operation.perRecordCompletionBlock = { record, recordID, recordError in
+        cloudWorkQueue.async {
+          if diagnosticDeadline != nil {
+            let matchesRequest = coverage.observe(callbackID: recordID, returnedRecordID: record?.recordID)
+            let issue = diagnosticRecordFetchError(recordError, hasRecord: record != nil, hasRecordID: recordID != nil)
+            if !matchesRequest {
+              lastError = NSError(domain: "SongBriefCloudInventory", code: 3,
+                                  userInfo: [NSLocalizedDescriptionKey: "CloudKit returned a duplicate, unexpected or mismatched record callback."])
+            } else if let issue {
+              lastError = issue
+            } else if let record, let recordID {
+              results[recordID] = record
+            }
+          } else if let record, let recordID {
             results[recordID] = record
           }
         }
@@ -1613,6 +1943,10 @@ enum SnapshotCloudSync {
           if let error, !isMissingItemError(error) {
             diagnostic("snapshot_fetch_error", errorDetails(error))
             lastError = error
+          }
+          if diagnosticDeadline != nil, !coverage.isComplete, lastError == nil {
+            lastError = NSError(domain: "SongBriefCloudInventory", code: 4,
+                                userInfo: [NSLocalizedDescriptionKey: "CloudKit did not return one valid callback for every requested record."])
           }
           group.leave()
         }
@@ -1873,7 +2207,7 @@ enum SnapshotCloudSync {
     return apply(snapshot: merged, to: server)
   }
 
-  private static func isMissingItemError(_ error: Error) -> Bool {
+  static func isMissingItemError(_ error: Error) -> Bool {
     guard let ckError = error as? CKError else {
       return false
     }
@@ -1881,7 +2215,7 @@ enum SnapshotCloudSync {
       return true
     }
     if ckError.code == .partialFailure,
-       let partialErrors = ckError.partialErrorsByItemID {
+       let partialErrors = ckError.partialErrorsByItemID, !partialErrors.isEmpty {
       return partialErrors.values.allSatisfy { partialError in
         (partialError as? CKError)?.code == .unknownItem
       }

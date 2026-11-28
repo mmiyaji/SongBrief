@@ -5,6 +5,99 @@ import XCTest
 @testable import Runner
 
 final class SnapshotCloudSyncTests: XCTestCase {
+  func testInventoryCompletenessRequiresEveryZoneAndPageToSucceed() {
+    let drained: [String: Any] = ["status": "drained", "hasMore": false, "recordErrors": 0, "truncated": false, "unknownPayloadTypes": 0]
+    XCTAssertTrue(SnapshotCloudSync.inventoryPagesDrained(zoneEnumerationSucceeded: true, zones: [drained, drained]))
+    XCTAssertFalse(SnapshotCloudSync.inventoryPagesDrained(zoneEnumerationSucceeded: false, zones: [drained]))
+    XCTAssertFalse(SnapshotCloudSync.inventoryPagesDrained(zoneEnumerationSucceeded: true, zones: []))
+    let failures: [[String: Any]] = [
+      ["status": "error", "hasMore": NSNull(), "recordErrors": 0, "truncated": false], // cursor unknown: index, permission, network
+      ["status": "limited", "hasMore": true, "recordErrors": 0, "truncated": true], // cursor remains
+      ["status": "timed_out", "hasMore": NSNull(), "recordErrors": 0, "truncated": false],
+      ["status": "partial", "hasMore": false, "recordErrors": 1, "truncated": false], // per-record failure
+      ["status": "drained", "hasMore": true, "recordErrors": 0, "truncated": false],
+      ["status": "drained", "hasMore": false, "recordErrors": 0, "truncated": true],
+      ["status": "drained", "hasMore": false, "truncated": false], // missing error count is not success
+    ]
+    for failed in failures {
+      XCTAssertFalse(SnapshotCloudSync.inventoryPagesDrained(zoneEnumerationSucceeded: true, zones: [drained, failed]))
+      var incomplete = failed
+      incomplete["unknownPayloadTypes"] = 0
+      XCTAssertFalse(SnapshotCloudSync.inventoryPayloadSizesComplete(zones: [drained, incomplete]))
+    }
+    XCTAssertTrue(SnapshotCloudSync.inventoryPayloadSizesComplete(zones: [drained]))
+    XCTAssertFalse(SnapshotCloudSync.inventoryPayloadSizesComplete(zones: []))
+    XCTAssertFalse(SnapshotCloudSync.inventoryPayloadSizesComplete(zones: [drained, ["unknownPayloadTypes": 1]]))
+    XCTAssertFalse(SnapshotCloudSync.inventoryPayloadSizesComplete(zones: [[:]]))
+  }
+
+  func testInventoryRetriesOnlyTransientErrorsAndRespectsRetryAfter() {
+    let throttled = CKError(.requestRateLimited, userInfo: [CKErrorRetryAfterKey: 5])
+    XCTAssertEqual(SnapshotCloudSync.inventoryRetryDelay(throttled, attempt: 0), 5)
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(throttled, attempt: 2))
+    let deferred = CKError(.serviceUnavailable, userInfo: [CKErrorRetryAfterKey: 31])
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(deferred, attempt: 0))
+    XCTAssertNil(SnapshotCloudSync.inventoryRetryDelay(CKError(.permissionFailure), attempt: 0))
+  }
+
+  func testMissingItemClassificationRejectsEmptyAndMixedPartialErrors() {
+    let id = CKRecord.ID(recordName: "2026-11-28")
+    let empty: [CKRecord.ID: Error] = [:]
+    let noDetails = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: empty])
+    XCTAssertFalse(SnapshotCloudSync.isMissingItemError(noDetails))
+    let missing = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: CKError(.unknownItem)]])
+    XCTAssertTrue(SnapshotCloudSync.isMissingItemError(missing))
+    let other = CKRecord.ID(recordName: "2026-11-27")
+    let mixed = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: CKError(.unknownItem), other: CKError(.permissionFailure)]])
+    XCTAssertFalse(SnapshotCloudSync.isMissingItemError(mixed))
+  }
+
+  func testDiagnosticRecordCallbacksDetectIndividualFailures() {
+    XCTAssertNil(SnapshotCloudSync.diagnosticRecordFetchError(nil, hasRecord: true, hasRecordID: true))
+    XCTAssertNil(SnapshotCloudSync.diagnosticRecordFetchError(CKError(.unknownItem), hasRecord: false, hasRecordID: true))
+    XCTAssertNotNil(SnapshotCloudSync.diagnosticRecordFetchError(CKError(.unknownItem), hasRecord: false, hasRecordID: false))
+    XCTAssertNotNil(SnapshotCloudSync.diagnosticRecordFetchError(CKError(.unknownItem), hasRecord: true, hasRecordID: true))
+    XCTAssertNotNil(SnapshotCloudSync.diagnosticRecordFetchError(CKError(.permissionFailure), hasRecord: false, hasRecordID: true))
+    XCTAssertNotNil(SnapshotCloudSync.diagnosticRecordFetchError(nil, hasRecord: false, hasRecordID: true))
+    XCTAssertNotNil(SnapshotCloudSync.diagnosticRecordFetchError(nil, hasRecord: true, hasRecordID: false))
+  }
+
+  func testDiagnosticFetchCoverageRejectsMissingDuplicateUnexpectedAndMismatchedCallbacks() {
+    XCTAssertFalse(SnapshotCloudSync.diagnosticRecordNameIsValid(""))
+    XCTAssertTrue(SnapshotCloudSync.diagnosticRecordNameIsValid("2026-11-28"))
+    let first = CKRecord.ID(recordName: "2026-11-27")
+    let second = CKRecord.ID(recordName: "2026-11-28")
+    let unexpected = CKRecord.ID(recordName: "2026-11-29")
+    var complete = SnapshotCloudSync.DiagnosticFetchCoverage(ids: [first, second])
+    XCTAssertTrue(complete.observe(callbackID: first, returnedRecordID: first))
+    // An identified unknownItem callback has no returned record and is still a response.
+    XCTAssertTrue(complete.observe(callbackID: second, returnedRecordID: nil))
+    XCTAssertTrue(complete.isComplete)
+
+    var missing = SnapshotCloudSync.DiagnosticFetchCoverage(ids: [first, second])
+    XCTAssertTrue(missing.observe(callbackID: first, returnedRecordID: first))
+    XCTAssertFalse(missing.isComplete)
+
+    var duplicate = SnapshotCloudSync.DiagnosticFetchCoverage(ids: [first])
+    XCTAssertTrue(duplicate.observe(callbackID: first, returnedRecordID: first))
+    XCTAssertFalse(duplicate.observe(callbackID: first, returnedRecordID: first))
+    XCTAssertFalse(duplicate.isComplete)
+
+    var extra = SnapshotCloudSync.DiagnosticFetchCoverage(ids: [first])
+    XCTAssertFalse(extra.observe(callbackID: unexpected, returnedRecordID: unexpected))
+    XCTAssertTrue(extra.observe(callbackID: first, returnedRecordID: first))
+    XCTAssertFalse(extra.isComplete)
+
+    var mismatch = SnapshotCloudSync.DiagnosticFetchCoverage(ids: [first])
+    XCTAssertFalse(mismatch.observe(callbackID: first, returnedRecordID: second))
+    XCTAssertFalse(mismatch.observe(callbackID: nil, returnedRecordID: nil))
+    XCTAssertFalse(mismatch.isComplete)
+
+    var repeatedRequest = SnapshotCloudSync.DiagnosticFetchCoverage(ids: [first, first])
+    XCTAssertTrue(repeatedRequest.observe(callbackID: first, returnedRecordID: first))
+    XCTAssertFalse(repeatedRequest.isComplete)
+  }
+
   func testCloudControlRecordNamesAndLegacyPolicyMerge() throws {
     XCTAssertFalse(SnapshotCloudSync.supplementalHistoryRecordName.hasPrefix("_"))
     XCTAssertFalse(SnapshotCloudSync.deletionPolicyRecordName.hasPrefix("_"))

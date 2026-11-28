@@ -1540,6 +1540,83 @@ void main() {
     }
   });
 
+  testWidgets(
+    'removes a private cloud archive returned after the settings page is disposed',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const channel = MethodChannel('app.songbrief/music_library');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final pending = Completer<Map<String, Object?>>();
+      final removed = <String>[];
+      var inspections = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'inspectCloudStorage') {
+          inspections++;
+          return pending.future;
+        }
+        if (call.method == 'removePrivateSnapshotArchive') {
+          removed.add((call.arguments as Map)['path'] as String);
+          return null;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _pumpApp(
+        tester,
+        AppLanguage.english,
+        statsState: _trendStats(lastPlayedAt: DateTime.now()),
+        snapshotRefreshDiagnostics: const SnapshotRefreshDiagnostics(
+          availability: SnapshotBackgroundRefreshAvailability.available,
+          intervalHours: 6,
+          detailedLoggingEnabled: true,
+          retentionDays: 14,
+          logFileCount: 0,
+          logBytes: 0,
+        ),
+        detailedLoggingEnabled: true,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await _openSettingsCategory(tester, 'history');
+      final scrollable = find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('snapshot-background-refresh-setting')),
+        400,
+        scrollable: scrollable,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Background recording'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Support logs'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Support logs'));
+      await tester.pumpAndSettle();
+      final inspect = find.text('Inspect iCloud storage');
+      await tester.ensureVisible(inspect);
+      await tester.pumpAndSettle();
+      await tester.tap(inspect);
+      await tester.pump();
+      expect(inspections, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      const path = '/private/var/tmp/songbrief-private-cloud-test.jsonl';
+      pending.complete({'status': 'success', 'archivePath': path});
+      await tester.pump();
+      await tester.pump();
+      expect(removed, [path]);
+      expect(tester.takeException(), isNull);
+    },
+    skip: !const bool.fromEnvironment('SONGBRIEF_PRIVATE_DIAGNOSTICS'),
+  );
+
   testWidgets('keeps background diagnostics collapsed until requested', (
     tester,
   ) async {

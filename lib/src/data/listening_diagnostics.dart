@@ -77,8 +77,18 @@ String buildListeningDiagnostics({
     intervals.add({
       'previousDate': previous.dateKey,
       'previousCapturedAt': previous.capturedAt.toIso8601String(),
+      if (includePrivateDetails) ...{
+        'previousSource': previous.source,
+        'previousCapturedAtEpochMillis':
+            previous.capturedAt.millisecondsSinceEpoch,
+      },
       'currentDate': current.dateKey,
       'currentCapturedAt': current.capturedAt.toIso8601String(),
+      if (includePrivateDetails) ...{
+        'currentSource': current.source,
+        'currentCapturedAtEpochMillis':
+            current.capturedAt.millisecondsSinceEpoch,
+      },
       'compatibleFilterProfile': previous.hasCompatibleFilterProfileWith(
         current,
       ),
@@ -86,6 +96,8 @@ String buildListeningDiagnostics({
       'previousTrackCount': previous.tracks.length,
       'currentTrackCount': current.tracks.length,
       'trackChanges': changes,
+      if (includePrivateDetails)
+        'shadowComparison': _shadowComparison(previous, current, delta),
     });
   }
   return const JsonEncoder.withIndent('  ').convert({
@@ -134,4 +146,109 @@ String buildListeningDiagnostics({
         )
         .toList(),
   });
+}
+
+/// Experimental per-pair comparison, restricted to an explicit private export.
+/// The mirror model is a hypothesis, not a corrected total or a bound: an
+/// independent pair and a delayed shared counter can have identical snapshots.
+/// It never affects the authoritative snapshots, events, or displayed counts.
+Map<String, Object?> _shadowComparison(
+  DailyLibrarySnapshot previous,
+  DailyLibrarySnapshot current,
+  SnapshotDelta? actualDelta,
+) {
+  final result = <String, Object?>{
+    'modelVersion': 1,
+    'meaning': 'hypothesis only; not a corrected count or guaranteed range',
+    'snapshotSourceIsNotDeviceIdentity': true,
+    'perTrackObservationTimeAvailable': false,
+    'deviceProvenanceAvailable': false,
+    'matchingRule': 'exact metadata pair with both IDs present in both snapshots; no event equivalence assumed',
+    'strictDelayedCandidateCount':
+        actualDelta?.possibleDelayedDuplicatePlayCount,
+    'compatibleFilterProfile': previous.hasCompatibleFilterProfileWith(current),
+    'nativePlayDelta': actualDelta?.totalPlayDelta,
+    'pairs': <Map<String, Object?>>[],
+  };
+  if (actualDelta == null) return result;
+  String? identity(TrackCounterSnapshot t) {
+    if (t.id.isEmpty ||
+        t.title.trim().isEmpty ||
+        t.artist.trim().isEmpty ||
+        t.albumTitle.trim().isEmpty) {
+      return null;
+    }
+    return jsonEncode([
+      t.title,
+      t.artist,
+      t.albumTitle,
+      t.albumArtist,
+      t.genre,
+    ]);
+  }
+
+  // Unlike normal counting, don't resolve duplicated IDs by choosing a winner:
+  // the hypothesis would then hide contradictory observations.
+  final previousById = <String, TrackCounterSnapshot>{};
+  final duplicatePreviousIds = <String>{};
+  for (final t in previous.tracks) {
+    if (t.id.isEmpty) continue;
+    if (previousById.containsKey(t.id)) duplicatePreviousIds.add(t.id);
+    previousById[t.id] = t;
+  }
+  final groups = <String, List<TrackCounterSnapshot>>{};
+  final currentIds = <String>{};
+  final duplicateCurrentIds = <String>{};
+  for (final t in current.tracks) {
+    if (!currentIds.add(t.id)) duplicateCurrentIds.add(t.id);
+    final key = identity(t);
+    if (key != null) groups.putIfAbsent(key, () => []).add(t);
+  }
+  Map<String, Object?> observation(TrackCounterSnapshot t) => {
+    'trackId': t.id,
+    'playCount': t.playCount,
+    'skipCount': t.skipCount,
+    'listeningSeconds': t.listeningSeconds,
+    'lastPlayedAt': t.lastPlayedAt?.toIso8601String(),
+    'lastPlayedAtEpochMillis': t.lastPlayedAt?.millisecondsSinceEpoch,
+  };
+  final pairs = result['pairs'] as List<Map<String, Object?>>;
+  for (final group in groups.values) {
+    if (group.length != 2 || group[0].id == group[1].id) continue;
+    final a = group[0];
+    final b = group[1];
+    final pa = previousById[a.id];
+    final pb = previousById[b.id];
+    if (pa == null ||
+        pb == null ||
+        duplicatePreviousIds.contains(a.id) ||
+        duplicatePreviousIds.contains(b.id) ||
+        duplicateCurrentIds.contains(a.id) ||
+        duplicateCurrentIds.contains(b.id) ||
+        identity(pa) != identity(a) ||
+        identity(pb) != identity(b) ||
+        pa.playCount < 0 ||
+        pb.playCount < 0 ||
+        a.playCount < pa.playCount ||
+        b.playCount < pb.playCount) {
+      continue;
+    }
+    final changeA = a.playCount - pa.playCount;
+    final changeB = b.playCount - pb.playCount;
+    if (changeA == 0 && changeB == 0) continue;
+    final beforeMax = pa.playCount > pb.playCount ? pa.playCount : pb.playCount;
+    final afterMax = a.playCount > b.playCount ? a.playCount : b.playCount;
+    pairs.add({
+      'title': a.title,
+      'artist': a.artist,
+      'album': a.albumTitle,
+      'before': [observation(pa), observation(pb)],
+      'after': [observation(a), observation(b)],
+      'independentCounterModelDelta': changeA + changeB,
+      'sharedCounterModelDelta': afterMax - beforeMax,
+      'status': 'ambiguous',
+    });
+  }
+  pairs.sort((a, b) => (a['title'] as String).compareTo(b['title'] as String));
+  return result;
 }
