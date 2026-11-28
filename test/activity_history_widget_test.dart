@@ -67,7 +67,7 @@ void main() {
     expect(find.text('+1*'), findsOneWidget);
     expect(
       find.text(
-        'Some counts may include delayed counter updates or duplicates and are unadjusted.',
+        'Some plays may be counted twice.',
       ),
       findsWidgets,
     );
@@ -134,7 +134,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          'Some counts may include delayed counter updates or duplicates and are unadjusted.',
+          'Some plays may be counted twice.',
         ),
         findsWidgets,
       );
