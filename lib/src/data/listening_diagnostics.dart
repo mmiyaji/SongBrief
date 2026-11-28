@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../domain/library_snapshot.dart';
+import '../domain/library_track.dart';
 import '../domain/listening_activity.dart';
 import '../domain/supplemental_listening_history.dart';
 
@@ -10,6 +11,9 @@ String buildListeningDiagnostics({
   required List<SupplementalListeningEvent> rawEvents,
   required List<SupplementalListeningEvent> countedEvents,
   DateTime? generatedAt,
+  bool includePrivateDetails = false,
+  List<LibraryTrack> libraryTracks = const [],
+  String? completeLedger,
 }) {
   final snapshots = history.snapshots;
   final first = snapshots.length > 9 ? snapshots.length - 9 : 0;
@@ -29,8 +33,12 @@ String buildListeningDiagnostics({
   };
   Iterable<SupplementalListeningEvent> relevant(
     List<SupplementalListeningEvent> events,
-  ) =>
-      events.where((value) => start == null || !value.playedAt.isBefore(start));
+  ) => events.where(
+    (value) =>
+        includePrivateDetails ||
+        start == null ||
+        !value.playedAt.isBefore(start),
+  );
   final projection = projectListeningEvents(
     history: history,
     events: countedEvents,
@@ -84,14 +92,39 @@ String buildListeningDiagnostics({
     'formatVersion': 1,
     'generatedAt': (generatedAt ?? DateTime.now()).toIso8601String(),
     'privacy': 'Contains song metadata, identifiers and listening timestamps.',
-    'scope': 'last up to eight snapshot intervals; events from two days before baseline',
+    'scope': includePrivateDetails
+        ? 'last up to eight snapshot intervals; all retained supplemental events and library tracks'
+        : 'last up to eight snapshot intervals; events from two days before baseline',
     'totalSnapshotCount': snapshots.length,
+    if (includePrivateDetails)
+      'nativeLibraryTracks': libraryTracks
+          .map(
+            (track) => {
+              'trackId': track.id,
+              'catalogId': track.appleMusicStoreId,
+              'title': track.title,
+              'artist': track.artist,
+              'album': track.albumTitle,
+              'durationMillis': track.duration.inMilliseconds,
+              'playCount': track.playCount,
+              'skipCount': track.skipCount,
+              'lastPlayedAt': track.lastPlayedAt?.toIso8601String(),
+            },
+          )
+          .toList(),
+    if (includePrivateDetails && completeLedger != null)
+      'completeSupplementalLedger': jsonDecode(completeLedger),
     'intervals': intervals,
     'rawEvents': relevant(rawEvents).map(event).toList(),
     'countedEvents': relevant(countedEvents).map(event).toList(),
     'uncoveredEvents': relevant(projection.uncoveredEvents).map(event).toList(),
     'relocations': projection.relocations
-        .where((r) => start == null || !r.event.playedAt.isBefore(start))
+        .where(
+          (r) =>
+              includePrivateDetails ||
+              start == null ||
+              !r.event.playedAt.isBefore(start),
+        )
         .map(
           (r) => {
             'event': event(r.event),

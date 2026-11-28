@@ -29,6 +29,7 @@ import '../../analytics/crash_reporting.dart';
 import '../../data/music_library_channel.dart';
 import '../../data/listening_diagnostics.dart';
 import '../../data/startup_diagnostics.dart';
+import '../../data/private_diagnostics.dart';
 import '../../export/library_exporter.dart';
 import '../../localization/app_text.dart';
 import '../../monetization/ad_consent.dart';

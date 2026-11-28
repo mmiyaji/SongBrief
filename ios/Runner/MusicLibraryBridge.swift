@@ -100,10 +100,33 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
       runSnapshotStoreOperation(result: result) {
         SnapshotFileStore.storageStatistics()
       }
+    case "exportPrivateSnapshotArchive":
+      runSnapshotStoreOperation(result: result) {
+        SnapshotFileStore.exportPrivateSnapshotArchive()
+      }
+    case "removePrivateSnapshotArchive":
+      if let args = call.arguments as? [String: Any], let path = args["path"] as? String {
+        SnapshotFileStore.removePrivateSnapshotArchive(path)
+      }
+      result(nil)
     case "syncSnapshotHistory":
       SnapshotCloudSync.sync { payload in
         result(payload)
       }
+    case "inspectCloudStorage":
+      SnapshotCloudSync.inspectCloudStorage { payload in
+        DispatchQueue.main.async { result(payload) }
+      }
+    case "recordHistoryDiagnostic":
+      let args = call.arguments as? [String: Any] ?? [:]
+      let allowed = ["history_channel_wait", "history_dart_decode"]
+      if let stage = args["stage"] as? String, allowed.contains(stage),
+         let millis = args["durationMillis"] as? NSNumber {
+        SnapshotRefreshLogStore.record(event: "startup_diagnostic",
+          details: ["stage": stage, "durationMillis": max(0, millis.intValue)],
+          updateSummary: false)
+      }
+      result(nil)
     case "recordSupplementalSyncFailure":
       SnapshotRefreshLogStore.record(
         event: "icloud_diagnostic",
@@ -143,8 +166,15 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
       let arguments = call.arguments as? [String: Any]
       let requestedLimit = (arguments?["detailedLimit"] as? NSNumber)?.intValue ?? 400
       let detailedLimit = max(0, min(requestedLimit, 500))
+      let profile = arguments?["privateProfile"] as? Bool ?? false
+      let queuedAt = Date()
       runSnapshotStoreOperation(result: result, replyOnWorker: true) {
-        SnapshotFileStore.readSnapshotsForFlutter(detailedLimit: detailedLimit)
+        if profile {
+          SnapshotRefreshLogStore.record(event: "startup_diagnostic",
+            details: ["stage": "history_native_queue", "durationMillis": Int(Date().timeIntervalSince(queuedAt) * 1000)],
+            updateSummary: false)
+        }
+        return SnapshotFileStore.readSnapshotsForFlutter(detailedLimit: detailedLimit, profile: profile)
       }
     case "writeLocalSnapshot":
       guard let arguments = call.arguments as? [String: Any],

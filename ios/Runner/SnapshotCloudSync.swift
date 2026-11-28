@@ -353,6 +353,126 @@ enum SnapshotCloudSync {
     CKContainer(identifier: containerIdentifier).privateCloudDatabase
   }
 
+  /// Private, read-only inspection. Payloads are fetched in small batches and
+  /// never modified. CloudKit storage accounting may include other overhead.
+  static func inspectCloudStorage(completion: @escaping ([String: Any]) -> Void) {
+    let started = Date()
+    CKContainer(identifier: containerIdentifier).accountStatus { status, error in
+      guard error == nil, status == .available else {
+        completion(["status": "unavailable"])
+        return
+      }
+      let ids = candidateRecordIDs(
+        localDateKeys: Set(SnapshotFileStore.snapshotDateKeys()),
+        trailingDays: maxTrackedDays
+      )
+      fetchRecords(ids: ids, desiredKeys: summaryFields) { summaries, fetchError in
+        if let fetchError {
+          completion(["status": "error", "phase": "summaries", "error": errorDetails(fetchError),
+                      "errorDescription": String(describing: fetchError)])
+          return
+        }
+        let found = summaries.keys.sorted { $0.recordName < $1.recordName }
+        var rows: [[String: Any]] = []
+        var totalBytes = 0
+        let archive = FileManager.default.temporaryDirectory.appendingPathComponent("songbrief-private-cloud-\(UUID().uuidString).jsonl")
+        guard FileManager.default.createFile(atPath: archive.path, contents: nil),
+              let handle = try? FileHandle(forWritingTo: archive) else {
+          completion(["status": "error", "phase": "create_archive"])
+          return
+        }
+        func fail(_ report: [String: Any]) {
+          try? handle.close()
+          try? FileManager.default.removeItem(at: archive)
+          completion(report)
+        }
+        func write(_ row: [String: Any]) throws {
+          let data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])
+          try handle.write(contentsOf: data)
+          try handle.write(contentsOf: Data([10]))
+        }
+        func readBatch(_ offset: Int) {
+          guard offset < found.count else {
+            let controls = [supplementalHistoryRecordName, deletionPolicyRecordName].map { CKRecord.ID(recordName: $0) }
+            fetchRecords(ids: controls, desiredKeys: nil) { controlRecords, controlError in
+              let controlRows: [[String: Any]] = controlRecords.map { id, record in
+                ["recordName": id.recordName, "payloadBytes": (record[payloadField] as? String)?.utf8.count ?? 0]
+              }
+              var report: [String: Any] = [
+                "status": controlError == nil ? "success" : "partial",
+                "candidateCount": ids.count, "recordCount": rows.count,
+                "payloadBytes": totalBytes, "discoveryTrailingDays": maxTrackedDays,
+                "scope": "Local date keys plus the most recent 1095 days; payload bytes exclude CloudKit overhead and may omit undiscovered records.",
+                "durationMillis": Int(Date().timeIntervalSince(started) * 1000),
+                "records": rows, "controlRecords": controlRows,
+              ]
+              if let controlError { report["controlError"] = String(describing: controlError) }
+              do {
+                for (id, record) in controlRecords {
+                  try write(["type": "control", "recordName": id.recordName,
+                             "payload": record[payloadField] as? String as Any? ?? NSNull()])
+                }
+                try write(["type": "summary", "report": report])
+                try handle.close()
+                try FileManager.default.setAttributes(
+                  [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                  ofItemAtPath: archive.path
+                )
+                report["archivePath"] = archive.path
+                completion(report)
+              } catch {
+                fail(["status": "error", "phase": "write_archive", "errorDescription": String(describing: error)])
+              }
+            }
+            return
+          }
+          let end = min(offset + 20, found.count)
+          fetchRecords(ids: Array(found[offset..<end]), desiredKeys: nil) { records, batchError in
+            if let batchError {
+              fail(["status": "error", "phase": "payloads", "completedRecords": rows.count,
+                          "error": errorDetails(batchError), "errorDescription": String(describing: batchError)])
+              return
+            }
+            // A record disappearing during inspection is not silently counted.
+            guard records.count == end - offset else {
+              fail(["status": "error", "phase": "records_changed", "completedRecords": rows.count])
+              return
+            }
+            for id in found[offset..<end] {
+              guard let record = records[id] else { continue }
+              let payload = record[payloadField] as? String
+              let size = payload?.utf8.count ?? 0
+              totalBytes += size
+              let decoded = snapshot(from: record)
+              let tracks = decoded?["tracks"] as? [[String: Any]]
+              do {
+                try write(["type": "snapshot", "recordName": id.recordName,
+                           "payload": payload as Any? ?? NSNull(),
+                           "changeTag": record.recordChangeTag as Any? ?? NSNull(),
+                           "modifiedAt": record.modificationDate.map { ISO8601DateFormatter().string(from: $0) } as Any? ?? NSNull()])
+              } catch {
+                fail(["status": "error", "phase": "write_archive", "errorDescription": String(describing: error)])
+                return
+              }
+              rows.append([
+                "dateKey": id.recordName, "payloadBytes": size,
+                "compressed": payload?.hasPrefix(compressedPayloadPrefix) ?? false,
+                "summaryTrackCount": int64Value(record[trackCountField]),
+                "capturedAtMillis": int64Value(record[capturedAtField]),
+                "totalPlayCount": int64Value(record[totalPlayField]),
+                "totalSkipCount": int64Value(record[totalSkipField]),
+                "storedCounterCount": tracks?.count as Any? ?? NSNull(),
+                "decodable": decoded != nil,
+              ])
+            }
+            readBatch(end)
+          }
+        }
+        readBatch(0)
+      }
+    }
+  }
+
   // MARK: - Full sync (foreground)
 
   /// Merges local and cloud snapshot histories in both directions.

@@ -653,6 +653,56 @@ enum SnapshotFileStore {
     return ["fileCount": snapshots.count, "totalBytes": bytes]
   }
 
+  /// User-initiated private export: preserve every original file byte without
+  /// parsing, rewriting or deleting any snapshot. Each line is zlib + base64.
+  static func exportPrivateSnapshotArchive() -> String? {
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    guard let directory = snapshotsDirectory(create: false),
+          let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter(isSnapshotFile).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) else {
+      return nil
+    }
+    let target = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "songbrief-private-snapshots-\(UUID().uuidString).jsonl"
+    )
+    guard FileManager.default.createFile(atPath: target.path, contents: nil),
+          let handle = try? FileHandle(forWritingTo: target) else { return nil }
+    defer { try? handle.close() }
+    do {
+      for url in urls {
+        let bytes = try Data(contentsOf: url)
+        let compressed = try (bytes as NSData).compressed(using: .zlib) as Data
+        let row: [String: Any] = [
+          "formatVersion": 1, "dateKey": url.deletingPathExtension().lastPathComponent,
+          "encoding": "zlib+base64", "originalBytes": bytes.count,
+          "payload": compressed.base64EncodedString(),
+        ]
+        var line = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])
+        line.append(0x0A)
+        try handle.write(contentsOf: line)
+      }
+      try FileManager.default.setAttributes(
+        [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+        ofItemAtPath: target.path
+      )
+      return target.path
+    } catch {
+      try? FileManager.default.removeItem(at: target)
+      return nil
+    }
+  }
+
+  static func removePrivateSnapshotArchive(_ path: String) {
+    let url = URL(fileURLWithPath: path).standardizedFileURL
+    let temporary = FileManager.default.temporaryDirectory.standardizedFileURL
+    guard url.deletingLastPathComponent() == temporary,
+          (url.lastPathComponent.hasPrefix("songbrief-private-snapshots-") ||
+           url.lastPathComponent.hasPrefix("songbrief-private-cloud-")),
+          url.pathExtension == "jsonl" else { return }
+    try? FileManager.default.removeItem(at: url)
+  }
+
   /// Date keys of stored snapshots, from file names only (no JSON reads).
   static func snapshotDateKeys() -> [String] {
     operationLock.lock()
@@ -677,9 +727,22 @@ enum SnapshotFileStore {
     return readSnapshots(in: directory)
   }
 
-  static func readSnapshotsForFlutter(detailedLimit: Int) -> [[String: Any]] {
+  static func readSnapshotsForFlutter(detailedLimit: Int, profile: Bool = false) -> [[String: Any]] {
+    let started = Date()
     operationLock.lock()
     defer { operationLock.unlock() }
+    if profile {
+      SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: [
+        "stage": "history_native_lock", "durationMillis": Int(Date().timeIntervalSince(started) * 1000),
+      ], updateSummary: false)
+    }
+    defer {
+      if profile {
+        SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: [
+          "stage": "history_native_total", "durationMillis": Int(Date().timeIntervalSince(started) * 1000),
+        ], updateSummary: false)
+      }
+    }
     guard let directory = snapshotsDirectory(create: false) else {
       return []
     }
@@ -692,8 +755,10 @@ enum SnapshotFileStore {
       }
     }
     guard let indexed = readFreshIndexSnapshots(in: directory) else {
+      if profile { SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: ["stage": "history_index_fallback"], updateSummary: false) }
       return readFullHistory()
     }
+    if profile { SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: ["stage": "history_index_ready", "durationMillis": Int(Date().timeIntervalSince(started) * 1000), "itemCount": indexed.count], updateSummary: false) }
 
     let detailedStart = max(0, indexed.count - limit)
     let detailed = indexed[detailedStart...].compactMap { summary -> [String: Any]? in

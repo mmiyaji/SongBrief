@@ -620,6 +620,8 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    if (privateDiagnosticsEnabled)
+                      const _PrivateDiagnosticButtons(),
                     const SizedBox(height: 12),
                     Text(
                       _t(
@@ -663,6 +665,152 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _PrivateDiagnosticButtons extends StatefulWidget {
+  const _PrivateDiagnosticButtons();
+
+  @override
+  State<_PrivateDiagnosticButtons> createState() =>
+      _PrivateDiagnosticButtonsState();
+}
+
+class _PrivateDiagnosticButtonsState extends State<_PrivateDiagnosticButtons> {
+  bool _busy = false;
+  static const _channel = MethodChannel('app.songbrief/music_library');
+
+  Future<void> _run({required bool cloud}) async {
+    setState(() => _busy = true);
+    String? archivePath;
+    try {
+      if (cloud) {
+        final data = await _channel.invokeMapMethod<String, Object?>(
+          'inspectCloudStorage',
+        );
+        if (!mounted) return;
+        if (data == null) throw StateError('No CloudKit inspection result');
+        archivePath = data['archivePath'] as String?;
+        if (archivePath == null) {
+          await _shareFileForSaving(
+            context,
+            bytes: Uint8List.fromList(
+              utf8.encode(const JsonEncoder.withIndent('  ').convert(data)),
+            ),
+            fileName: 'songbrief-private-cloud-storage.json',
+            mimeType: 'application/json',
+          );
+        } else {
+          final box = context.findRenderObject();
+          final origin = box is RenderBox && box.hasSize
+              ? box.localToGlobal(Offset.zero) & box.size
+              : null;
+          await SharePlus.instance.share(
+            ShareParams(
+              files: [XFile(archivePath, mimeType: 'application/x-ndjson')],
+              fileNameOverrides: ['songbrief-private-cloud-storage.jsonl'],
+              sharePositionOrigin: origin,
+            ),
+          );
+        }
+      } else {
+        final originBox = context.findRenderObject();
+        final origin = originBox is RenderBox && originBox.hasSize
+            ? originBox.localToGlobal(Offset.zero) & originBox.size
+            : null;
+        archivePath = await _channel.invokeMethod<String>(
+          'exportPrivateSnapshotArchive',
+        );
+        if (!mounted) return;
+        if (archivePath == null) {
+          throw StateError('Snapshot archive could not be created');
+        }
+        final result = await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(archivePath, mimeType: 'application/x-ndjson')],
+            fileNameOverrides: ['songbrief-private-snapshots.jsonl'],
+            sharePositionOrigin: origin,
+          ),
+        );
+        if (result.status == ShareResultStatus.unavailable) {
+          throw StateError('Sharing unavailable');
+        }
+      }
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              _t(
+                context,
+                'Could not save private diagnostics.',
+                '調査用診断を保存できませんでした。',
+                zh: '无法保存私人诊断。',
+                ko: '비공개 진단을 저장하지 못했습니다.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (archivePath != null) {
+        try {
+          await _channel.invokeMethod<void>('removePrivateSnapshotArchive', {
+            'path': archivePath,
+          });
+        } on Object {
+          /* Temporary files are also purged by iOS. */
+        }
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 12),
+      Text(
+        _t(
+          context,
+          'Private investigation only. Full records contain song names, identifiers and listening history. iCloud inspection reads stored records and may take several minutes.',
+          '個人調査専用。全記録には曲名・識別子・聴取履歴が含まれます。iCloud容量調査は保存済み記録を読み取るため数分かかる場合があります。',
+          zh: '仅供个人调查。完整记录包含歌曲、标识符和收听历史。iCloud 检查可能需要数分钟。',
+          ko: '개인 조사 전용입니다. 전체 기록에는 곡명, 식별자와 청취 기록이 포함됩니다. iCloud 조사는 몇 분 걸릴 수 있습니다.',
+        ),
+      ),
+      if (_busy) const LinearProgressIndicator(),
+      Wrap(
+        spacing: 8,
+        children: [
+          OutlinedButton(
+            onPressed: _busy ? null : () => _run(cloud: false),
+            child: Text(
+              _t(
+                context,
+                'Save all records',
+                '全記録を保存',
+                zh: '保存全部记录',
+                ko: '전체 기록 저장',
+              ),
+            ),
+          ),
+          OutlinedButton(
+            onPressed: _busy ? null : () => _run(cloud: true),
+            child: Text(
+              _t(
+                context,
+                'Inspect iCloud storage',
+                'iCloud容量を調査',
+                zh: '检查 iCloud 存储',
+                ko: 'iCloud 저장 공간 조사',
+              ),
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
 }
 
 Future<void> _saveStartupDiagnostics(BuildContext context) async {
@@ -721,6 +869,13 @@ Future<void> _saveListeningDiagnostics(
       history: stats.snapshotHistory,
       rawEvents: ref.read(supplementalHistoryProvider).calendarEvents,
       countedEvents: ref.read(countedSupplementalEventsProvider),
+      includePrivateDetails: privateDiagnosticsEnabled,
+      libraryTracks: privateDiagnosticsEnabled
+          ? stats.overview.tracks
+          : const [],
+      completeLedger: privateDiagnosticsEnabled
+          ? ref.read(supplementalHistoryProvider).encode()
+          : null,
     );
     if (!context.mounted) return;
     await _shareFileForSaving(

@@ -50,11 +50,18 @@ def main():
     builds = get("builds", **{"filter[app]": app_id, "sort": "-uploadedDate", "limit": 5})
     groups = get("betaGroups", **{"filter[app]": app_id, "limit": 200})
     result = {"builds": [], "groups": []}
+    private_guard = os.environ.get("SONGBRIEF_REQUIRE_SINGLE_TESTER") == "1"
+    automatic_tester_ids = set()
     groups_by_build = {}
     for group in groups.get("data", []):
         attributes = group["attributes"]
         group_builds = get(f"betaGroups/{group['id']}/builds", limit=200)
         testers = get(f"betaGroups/{group['id']}/betaTesters", limit=2)
+        if attributes.get("hasAccessToAllBuilds"):
+            if not attributes.get("isInternalGroup") or testers.get("links", {}).get("next"):
+                if private_guard:
+                    raise RuntimeError("Private build: automatic tester scope is not a single internal tester.")
+            automatic_tester_ids.update(item["id"] for item in testers.get("data", []))
         for group_build in group_builds.get("data", []):
             groups_by_build.setdefault(group_build["id"], []).append(group["id"])
         result["groups"].append(
@@ -68,6 +75,8 @@ def main():
                 "buildListHasMore": bool(group_builds.get("links", {}).get("next")),
             }
         )
+    if private_guard and (groups.get("links", {}).get("next") or len(automatic_tester_ids) != 1):
+        raise RuntimeError("Private build: expected exactly one automatically entitled internal tester.")
     for build in builds.get("data", []):
         build_id = build["id"]
         version = get(f"builds/{build_id}/preReleaseVersion")["data"]["attributes"]

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../domain/library_snapshot.dart';
 import 'background_platform_call.dart';
 import 'library_snapshot_store_base.dart';
+import 'private_diagnostics.dart';
 
 class MethodChannelSnapshotStore implements SnapshotStore {
   const MethodChannelSnapshotStore({
@@ -20,8 +21,16 @@ class MethodChannelSnapshotStore implements SnapshotStore {
     // decoding it on the UI isolate stalls startup animations.
     final channel = _channel;
     return runPlatformCallOffUiIsolate(
-      offUiIsolate: () async =>
-          _decodeSnapshotHistory(await _loadRawHistory(channel)),
+      offUiIsolate: () async {
+        final clock = Stopwatch()..start();
+        final raw = await _loadRawHistory(channel);
+        final channelMillis = clock.elapsedMilliseconds;
+        final history = _decodeSnapshotHistory(raw);
+        final decodeMillis = clock.elapsedMilliseconds - channelMillis;
+        await _recordTiming(channel, 'history_channel_wait', channelMillis);
+        await _recordTiming(channel, 'history_dart_decode', decodeMillis);
+        return history;
+      },
       onUiIsolate: () => _loadHistoryOnUiIsolate(channel),
       debugName: 'load snapshot history',
     );
@@ -30,7 +39,10 @@ class MethodChannelSnapshotStore implements SnapshotStore {
   static Future<List<Object?>> _loadRawHistory(MethodChannel channel) async {
     final rawSnapshots = await channel.invokeListMethod<Object?>(
       'loadLocalSnapshotHistory',
-      {'detailedLimit': detailedSnapshotHistoryEntries},
+      {
+        'detailedLimit': detailedSnapshotHistoryEntries,
+        if (privateDiagnosticsEnabled) 'privateProfile': true,
+      },
     );
     return rawSnapshots ?? const <Object?>[];
   }
@@ -38,15 +50,39 @@ class MethodChannelSnapshotStore implements SnapshotStore {
   static Future<SnapshotHistory> _loadHistoryOnUiIsolate(
     MethodChannel channel,
   ) async {
+    final clock = Stopwatch()..start();
     final values = await _loadRawHistory(channel);
+    final channelMillis = clock.elapsedMilliseconds;
+    late final SnapshotHistory history;
     if (_shouldDecodeSnapshotHistoryInIsolate(values)) {
-      return compute(
+      history = await compute(
         _decodeSnapshotHistory,
         values,
         debugLabel: 'decode snapshot history',
       );
+    } else {
+      history = _decodeSnapshotHistory(values);
     }
-    return _decodeSnapshotHistory(values);
+    final decodeMillis = clock.elapsedMilliseconds - channelMillis;
+    await _recordTiming(channel, 'history_channel_wait', channelMillis);
+    await _recordTiming(channel, 'history_dart_decode', decodeMillis);
+    return history;
+  }
+
+  static Future<void> _recordTiming(
+    MethodChannel channel,
+    String stage,
+    int millis,
+  ) async {
+    if (!privateDiagnosticsEnabled) return;
+    try {
+      await channel.invokeMethod<void>('recordHistoryDiagnostic', {
+        'stage': stage,
+        'durationMillis': millis,
+      });
+    } on Object {
+      // Profiling cannot interfere with loading history.
+    }
   }
 
   @override
