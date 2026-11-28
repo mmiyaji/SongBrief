@@ -372,6 +372,54 @@ final class SnapshotCloudSyncTests: XCTestCase {
     XCTAssertTrue(NSDictionary(dictionary: SnapshotMerge.normalized(original)).isEqual(to: decoded))
   }
 
+  func testCloudCompressionRoundTripsTwoIndependentIDFamiliesWithoutLoss() throws {
+    // Reproduces the two ID families observed in the user's history without
+    // assuming that similarly named tracks represent the same recording.
+    let tracks: [[String: Any]] = (0..<5425).flatMap { index in
+      ["a", "b"].map { family in
+        ["id": "\(family)-\(index)", "playCount": index % 100,
+         "title": "Track \(index)", "artist": "Artist"] as [String: Any]
+      }
+    }
+    let original = librarySnapshot(capturedAtMillis: 100, tracks: tracks)
+    let payload = try SnapshotCloudSync.cloudPayload(for: original)
+    XCTAssertTrue(payload.hasPrefix("songbrief:zlib:v1:"))
+    let record = cloudRecord(snapshot: original)
+    record["payload"] = payload as CKRecordValue
+    let decoded = try XCTUnwrap(SnapshotCloudSync.snapshot(from: record))
+    let decodedTracks = try XCTUnwrap(decoded["tracks"] as? [[String: Any]])
+    XCTAssertEqual(decodedTracks.count, 10850)
+    XCTAssertEqual(Set(decodedTracks.compactMap { $0["id"] as? String }).count, 10850)
+    XCTAssertTrue(NSDictionary(dictionary: SnapshotMerge.normalized(original)).isEqual(to: decoded))
+  }
+
+  func testSortedCloudPayloadIsDeterministicAndPreservesAllSnapshotFields() throws {
+    let tracks: [[String: Any]] = (0..<1500).map { index in
+      ["id": "id-\(index)", "playCount": index % 25, "skipCount": index % 3,
+       "title": "Song \(index)", "artist": "Artist", "albumTitle": "Album",
+       "albumArtist": "Artist", "genre": "Pop", "listeningSeconds": index * 120,
+       "lastPlayedAtMillis": 1_000_000 + index] as [String: Any]
+    }
+    var original = librarySnapshot(capturedAtMillis: 100, tracks: tracks)
+    original["futureField"] = ["unknown": "preserve"]
+    let normalized = SnapshotMerge.normalized(original)
+    let first = try SnapshotCloudSync.cloudPayload(for: original)
+    let second = try SnapshotCloudSync.cloudPayload(for: original)
+    XCTAssertEqual(first, second)
+    XCTAssertTrue(first.hasPrefix("songbrief:zlib:v1:"))
+    let prefix = "songbrief:zlib:v1:"
+    let compressed = try XCTUnwrap(Data(base64Encoded: String(first.dropFirst(prefix.count))))
+    let bytes = try (compressed as NSData).decompressed(using: .zlib) as Data
+    let canonical = try JSONSerialization.data(withJSONObject: normalized, options: [.sortedKeys])
+    XCTAssertEqual(bytes, canonical)
+    XCTAssertLessThan(first.utf8.count, canonical.count / 2)
+    let record = cloudRecord(snapshot: original)
+    record["payload"] = first as CKRecordValue
+    let decoded = try XCTUnwrap(SnapshotCloudSync.snapshot(from: record))
+    XCTAssertTrue(NSDictionary(dictionary: normalized).isEqual(to: decoded))
+    XCTAssertEqual((decoded["tracks"] as? [[String: Any]])?.count, 1500)
+  }
+
   func testCloudPayloadPreservesSmallSnapshotsWithoutIncreasingSize() throws {
     let original = cloudSnapshot(capturedAtMillis: 100, plays: 20)
     let payload = try SnapshotCloudSync.cloudPayload(for: original)
@@ -397,6 +445,28 @@ final class SnapshotCloudSyncTests: XCTestCase {
     record["payload"] = payload as CKRecordValue
     let decoded = try XCTUnwrap(SnapshotCloudSync.snapshot(from: record))
     XCTAssertTrue(NSDictionary(dictionary: SnapshotMerge.normalized(original)).isEqual(to: decoded))
+  }
+
+  func testLegacyPlainAndCompressedCloudPayloadsRemainReadable() throws {
+    let original = librarySnapshot(capturedAtMillis: 100, tracks: [
+      ["id": "first", "playCount": 2, "title": "Same"],
+      ["id": "second", "playCount": 3, "title": "Same"],
+    ])
+    let normalized = SnapshotMerge.normalized(original)
+    let legacyBytes = try JSONSerialization.data(withJSONObject: normalized)
+    let compressed = try (legacyBytes as NSData).compressed(using: .zlib) as Data
+    let variants = [
+      try XCTUnwrap(String(data: legacyBytes, encoding: .utf8)),
+      "songbrief:zlib:v1:" + compressed.base64EncodedString(),
+    ]
+    for payload in variants {
+      let record = cloudRecord(snapshot: original)
+      record["payload"] = payload as CKRecordValue
+      let decoded = try XCTUnwrap(SnapshotCloudSync.snapshot(from: record))
+      XCTAssertTrue(NSDictionary(dictionary: normalized).isEqual(to: decoded))
+      let tracks = try XCTUnwrap(decoded["tracks"] as? [[String: Any]])
+      XCTAssertEqual(Set(tracks.compactMap { $0["id"] as? String }), ["first", "second"])
+    }
   }
 
   func testMalformedCompressedCloudPayloadIsRejected() {

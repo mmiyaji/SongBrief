@@ -334,8 +334,11 @@ class SnapshotDelta {
     required this.totalSkipDelta,
     required this.totalListeningSecondsDelta,
     required this.trackDeltas,
+    this.possibleDelayedDuplicatePlayCount = 0,
   });
 
+  /// Counts uncertain late counter updates; underlying observations are kept.
+  final int possibleDelayedDuplicatePlayCount;
   final DailyLibrarySnapshot previous;
   final DailyLibrarySnapshot current;
   final int observedDays;
@@ -428,8 +431,108 @@ class SnapshotDelta {
       totalSkipDelta: totalSkipDelta,
       totalListeningSecondsDelta: totalListeningSecondsDelta,
       trackDeltas: List.unmodifiable(trackDeltas),
+      possibleDelayedDuplicatePlayCount: _possibleDelayedDuplicatePlayCount(
+        previousTracks,
+        current.tracks,
+        previous.capturedAt,
+      ),
     );
   }
+}
+
+// A late update can mirror a play already present under a different library ID.
+// This is evidence of ambiguity, not proof: independent plays can also produce
+// the same counters and timestamp. Never mutate or silently remove either one.
+int _possibleDelayedDuplicatePlayCount(
+  Map<String, TrackCounterSnapshot> previous,
+  List<TrackCounterSnapshot> current,
+  DateTime previousCapturedAt,
+) {
+  String? identityOf(TrackCounterSnapshot track) {
+    if (track.id.isEmpty ||
+        track.title.trim().isEmpty ||
+        track.artist.trim().isEmpty ||
+        track.albumTitle.trim().isEmpty) {
+      return null;
+    }
+    return [
+      track.title,
+      track.artist,
+      track.albumTitle,
+      track.albumArtist ?? '',
+      track.genre ?? '',
+    ].join('\u0000');
+  }
+
+  final candidates = <String>{};
+  for (final track in current) {
+    final baseline = previous[track.id];
+    final time = track.lastPlayedAt;
+    if (baseline == null ||
+        track.playCount != baseline.playCount + 1 ||
+        time == null ||
+        time.isAfter(previousCapturedAt)) {
+      continue;
+    }
+    final identity = identityOf(track);
+    if (identity != null) candidates.add(identity);
+  }
+  if (candidates.isEmpty) return 0;
+  final groups = <String, List<TrackCounterSnapshot>>{};
+  for (final track in current) {
+    final identity = identityOf(track);
+    if (identity != null && candidates.contains(identity)) {
+      groups.putIfAbsent(identity, () => []).add(track);
+    }
+  }
+  var count = 0;
+  for (final group in groups.values) {
+    if (group.length != 2 || group[0].id == group[1].id) continue;
+    for (var i = 0; i < 2; i++) {
+      final late = group[i];
+      final lead = group[1 - i];
+      final beforeLate = previous[late.id];
+      final beforeLead = previous[lead.id];
+      if (beforeLate == null || beforeLead == null) continue;
+      // Metadata must also match across the interval, excluding replacements.
+      bool sameMetadata(TrackCounterSnapshot a, TrackCounterSnapshot b) =>
+          a.title == b.title &&
+          a.artist == b.artist &&
+          a.albumTitle == b.albumTitle &&
+          a.albumArtist == b.albumArtist &&
+          a.genre == b.genre;
+      if (!sameMetadata(late, beforeLate) || !sameMetadata(lead, beforeLead)) {
+        continue;
+      }
+      if (late.playCount != beforeLate.playCount + 1 ||
+          lead.playCount != beforeLead.playCount ||
+          lead.playCount != late.playCount ||
+          beforeLead.playCount != beforeLate.playCount + 1) {
+        continue;
+      }
+      final lateTime = late.lastPlayedAt;
+      final leadTime = lead.lastPlayedAt;
+      final oldLeadTime = beforeLead.lastPlayedAt;
+      if (lateTime == null ||
+          leadTime == null ||
+          oldLeadTime == null ||
+          lateTime.isAfter(previousCapturedAt) ||
+          lateTime.millisecondsSinceEpoch ~/ 1000 !=
+              leadTime.millisecondsSinceEpoch ~/ 1000 ||
+          leadTime.millisecondsSinceEpoch ~/ 1000 !=
+              oldLeadTime.millisecondsSinceEpoch ~/ 1000) {
+        continue;
+      }
+      if (late.playCount <= 0 ||
+          lead.playCount <= 0 ||
+          late.listeningSeconds ~/ late.playCount !=
+              lead.listeningSeconds ~/ lead.playCount) {
+        continue;
+      }
+      count++;
+    }
+  }
+  return count;
 }
 
 String? _normalizedFilterSignature(String? value) {

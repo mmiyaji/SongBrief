@@ -128,36 +128,42 @@ void main() {
     },
   );
 
-  test('ignores malformed stored snapshot files', () async {
-    await File(
+  test('preserves and reports malformed stored snapshot files', () async {
+    final file = File(
       '${snapshotDirectory.path}${Platform.pathSeparator}2026-01-01.json',
-    ).writeAsString('{not-json');
+    );
+    await file.writeAsString('{not-json');
+    await expectLater(
+      repository.loadHistory(),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await file.readAsString(), '{not-json');
+    final store = FileSnapshotStore(
+      directoryProvider: () async => snapshotDirectory,
+    );
+    await expectLater(
+      store.writeSnapshot(_snapshotOn(DateTime(2026, 1, 1))),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await file.readAsString(), '{not-json');
+  });
+
+  test('keeps more than one thousand daily snapshot files', () async {
+    const historyLength = 1100;
+    final start = DateTime(2026, 1, 1);
+    for (var index = 0; index < historyLength; index += 1) {
+      await _writeSnapshotFile(
+        snapshotDirectory,
+        _snapshotOn(start.add(Duration(days: index))),
+      );
+    }
 
     final history = await repository.loadHistory();
 
-    expect(history.snapshotCount, 0);
-  });
-
-  test(
-    'keeps more than one thousand daily snapshot files',
-    () async {
-      const historyLength = 1100;
-      final start = DateTime(2026, 1, 1);
-      for (var index = 0; index < historyLength; index += 1) {
-        await _writeSnapshotFile(
-          snapshotDirectory,
-          _snapshotOn(start.add(Duration(days: index))),
-        );
-      }
-
-      final history = await repository.loadHistory();
-
-      expect(history.snapshotCount, historyLength);
-      expect(history.snapshots.first.dateKey, '2026-01-01');
-      expect(await _snapshotFileCount(snapshotDirectory), historyLength);
-    },
-    timeout: const Timeout(Duration(minutes: 2)),
-  );
+    expect(history.snapshotCount, historyLength);
+    expect(history.snapshots.first.dateKey, '2026-01-01');
+    expect(await _snapshotFileCount(snapshotDirectory), historyLength);
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('loads older snapshots from summaries without track details', () async {
     final start = DateTime(2026, 1, 1);
@@ -332,41 +338,44 @@ void main() {
     expect(loaded.latest?.filterSignature, 'filtered');
   });
 
-  test('same-day merge retains newly selected recent low-play tracks', () async {
-    final store = FileSnapshotStore(
-      directoryProvider: () async => snapshotDirectory,
-    );
-    final older = _largeSnapshot(0);
-    final recent = TrackCounterSnapshot(
-      id: 'recent-low-play',
-      title: 'Recent song',
-      artist: 'Recent artist',
-      albumTitle: 'Recent album',
-      playCount: 1,
-      skipCount: 0,
-      listeningSeconds: 180,
-      lastPlayedAt: older.capturedAt.add(const Duration(hours: 1)),
-    );
-    final newer = DailyLibrarySnapshot(
-      dateKey: older.dateKey,
-      capturedAt: recent.lastPlayedAt!,
-      source: 'background',
-      trackCount: older.trackCount,
-      totalPlayCount: older.totalPlayCount + 1,
-      totalSkipCount: older.totalSkipCount,
-      totalListeningSeconds: older.totalListeningSeconds + 180,
-      tracks: [...older.tracks.take(1199), recent],
-    );
-    await store.writeSnapshot(older);
-    await store.writeSnapshot(newer);
-    // A delayed earlier write must not evict the latest scan's recent song either.
-    await store.writeSnapshot(older);
-    final persisted = (await store.loadHistory()).latest!;
-    expect(persisted.tracks, hasLength(1201));
-    expect(persisted.tracks.map((track) => track.id), contains('track-1199'));
-    expect(persisted.tracks.map((track) => track.id), contains(recent.id));
-    expect(persisted.totalPlayCount, newer.totalPlayCount);
-  });
+  test(
+    'same-day merge retains newly selected recent low-play tracks',
+    () async {
+      final store = FileSnapshotStore(
+        directoryProvider: () async => snapshotDirectory,
+      );
+      final older = _largeSnapshot(0);
+      final recent = TrackCounterSnapshot(
+        id: 'recent-low-play',
+        title: 'Recent song',
+        artist: 'Recent artist',
+        albumTitle: 'Recent album',
+        playCount: 1,
+        skipCount: 0,
+        listeningSeconds: 180,
+        lastPlayedAt: older.capturedAt.add(const Duration(hours: 1)),
+      );
+      final newer = DailyLibrarySnapshot(
+        dateKey: older.dateKey,
+        capturedAt: recent.lastPlayedAt!,
+        source: 'background',
+        trackCount: older.trackCount,
+        totalPlayCount: older.totalPlayCount + 1,
+        totalSkipCount: older.totalSkipCount,
+        totalListeningSeconds: older.totalListeningSeconds + 180,
+        tracks: [...older.tracks.take(1199), recent],
+      );
+      await store.writeSnapshot(older);
+      await store.writeSnapshot(newer);
+      // A delayed earlier write must not evict the latest scan's recent song either.
+      await store.writeSnapshot(older);
+      final persisted = (await store.loadHistory()).latest!;
+      expect(persisted.tracks, hasLength(1201));
+      expect(persisted.tracks.map((track) => track.id), contains('track-1199'));
+      expect(persisted.tracks.map((track) => track.id), contains(recent.id));
+      expect(persisted.totalPlayCount, newer.totalPlayCount);
+    },
+  );
 
   test('does not record empty overviews', () async {
     await _writeSnapshotFile(

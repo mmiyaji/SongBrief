@@ -46,6 +46,9 @@ void main() {
     // This explicitly documents the existing bug. There was one synthetic play,
     // but the mirrored counter appears as another play on the following day.
     expect(delta2.totalPlayDelta, 1);
+    expect(delta2.possibleDelayedDuplicatePlayCount, 1);
+    // The exact same counters could also describe independent plays. Keep the
+    // upper count and mark the ambiguity; never discard source observations.
     expect(delta1.totalPlayDelta + delta2.totalPlayDelta, 2);
   });
 }

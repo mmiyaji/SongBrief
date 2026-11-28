@@ -1122,6 +1122,19 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final chips = <Widget>[
+            if (days.any((day) => day.possibleDelayedDuplicates > 0)) ...[
+              Text(
+                _t(
+                  context,
+                  'Some counts may include delayed counter updates or duplicates and are unadjusted.',
+                  '遅れて反映されたカウントや重複の可能性を含みます。回数は未補正です。',
+                  zh: '部分次数可能包含延迟更新或重复计数，未经调整。',
+                  ko: '일부 횟수에 지연된 카운트 반영 또는 중복 집계 가능성이 있으며 보정하지 않았습니다.',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+            ],
             if (widget.expanded) ...[
               Wrap(
                 spacing: 6,

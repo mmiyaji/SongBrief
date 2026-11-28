@@ -1721,6 +1721,10 @@ List<_SnapshotTrendValue> _snapshotTrendValues(
       label: source.label,
       playDelta: source.playDelta - 1,
       skipDelta: source.skipDelta,
+      possibleDelayedDuplicates: source.possibleDelayedDuplicates,
+      uncertaintyAttributionChanged:
+          source.possibleDelayedDuplicates > 0 ||
+          source.uncertaintyAttributionChanged,
     );
     final eventDate = relocation.event.playedAt.toLocal();
     final eventKey = snapshotDateKey(eventDate);
@@ -1729,6 +1733,9 @@ List<_SnapshotTrendValue> _snapshotTrendValues(
       label: dateFormat.format(eventDate),
       playDelta: (target?.playDelta ?? 0) + 1,
       skipDelta: target?.skipDelta ?? 0,
+      possibleDelayedDuplicates: target?.possibleDelayedDuplicates ?? 0,
+      uncertaintyAttributionChanged:
+          target?.uncertaintyAttributionChanged ?? false,
     );
   }
   for (final event in supplementalEvents) {
@@ -1739,6 +1746,9 @@ List<_SnapshotTrendValue> _snapshotTrendValues(
       label: dateFormat.format(date),
       playDelta: (current?.playDelta ?? 0) + 1,
       skipDelta: current?.skipDelta ?? 0,
+      possibleDelayedDuplicates: current?.possibleDelayedDuplicates ?? 0,
+      uncertaintyAttributionChanged:
+          current?.uncertaintyAttributionChanged ?? false,
     );
   }
   final values = valuesByDay.entries.toList()
@@ -1752,11 +1762,15 @@ class _SnapshotTrendValue {
     required this.label,
     required this.playDelta,
     required this.skipDelta,
+    this.possibleDelayedDuplicates = 0,
+    this.uncertaintyAttributionChanged = false,
   });
 
+  final bool uncertaintyAttributionChanged;
   final String label;
   final int playDelta;
   final int skipDelta;
+  final int possibleDelayedDuplicates;
 
   factory _SnapshotTrendValue.fromDelta({
     required String label,
@@ -1766,6 +1780,7 @@ class _SnapshotTrendValue {
       label: label,
       playDelta: delta.totalPlayDelta,
       skipDelta: delta.totalSkipDelta,
+      possibleDelayedDuplicates: delta.possibleDelayedDuplicatePlayCount,
     );
   }
 }
@@ -2089,8 +2104,10 @@ class _ActivityHeatmapDay {
     this.hasRecord = false,
     this.estimated = false,
     this.observationPlayCount = 0,
+    this.possibleDelayedDuplicates = 0,
   });
 
+  final int possibleDelayedDuplicates;
   final DateTime date;
   final int playCount;
   final List<TrackCounterDelta> trackDeltas;
@@ -2493,6 +2510,7 @@ List<_ActivityHeatmapDay> _activityHeatmapDays({
   final start = _mondayOfWeek(rawStart);
   final valuesByDay = <String, int>{};
   final observationValuesByDay = <String, int>{};
+  final possibleDuplicatesByDay = <String, int>{};
   final trackDeltasByDay = <String, List<TrackCounterDelta>>{};
 
   if (history.snapshots.length >= 2) {
@@ -2506,6 +2524,9 @@ List<_ActivityHeatmapDay> _activityHeatmapDays({
       }
       final key = snapshotDateKey(delta.current.capturedAt);
       valuesByDay[key] = (valuesByDay[key] ?? 0) + delta.totalPlayDelta;
+      possibleDuplicatesByDay[key] =
+          (possibleDuplicatesByDay[key] ?? 0) +
+          delta.possibleDelayedDuplicatePlayCount;
       if (delta.trackDeltas.isNotEmpty) {
         trackDeltasByDay
             .putIfAbsent(key, () => <TrackCounterDelta>[])
@@ -2620,6 +2641,7 @@ List<_ActivityHeatmapDay> _activityHeatmapDays({
         hasRecord: valuesByDay.containsKey(key),
         estimated: overview.isDemo && history.snapshots.length < 2,
         observationPlayCount: observationValuesByDay[key] ?? 0,
+        possibleDelayedDuplicates: possibleDuplicatesByDay[key] ?? 0,
       ),
     );
   }

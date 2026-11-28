@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -22,18 +24,101 @@ class MethodChannelSnapshotStore implements SnapshotStore {
     final channel = _channel;
     return runPlatformCallOffUiIsolate(
       offUiIsolate: () async {
-        final clock = Stopwatch()..start();
-        final raw = await _loadRawHistory(channel);
-        final channelMillis = clock.elapsedMilliseconds;
-        final history = _decodeSnapshotHistory(raw);
-        final decodeMillis = clock.elapsedMilliseconds - channelMillis;
-        await _recordTiming(channel, 'history_channel_wait', channelMillis);
-        await _recordTiming(channel, 'history_dart_decode', decodeMillis);
+        final timings = _HistoryTimings();
+        late SnapshotHistory history;
+        try {
+          history = await _loadBatchedHistory(
+            channel,
+            useCompute: false,
+            timings: timings,
+          );
+        } on FormatException {
+          await _releaseHistoryCache(channel);
+          history = await _decodeLegacyHistory(
+            channel,
+            timings: timings,
+            useCompute: false,
+          );
+        } on TypeError {
+          await _releaseHistoryCache(channel);
+          history = await _decodeLegacyHistory(
+            channel,
+            timings: timings,
+            useCompute: false,
+          );
+        }
+        await _recordTiming(
+          channel,
+          'history_channel_wait',
+          timings.channelMillis,
+        );
+        await _recordTiming(
+          channel,
+          'history_dart_decode',
+          timings.decodeMillis,
+        );
         return history;
       },
       onUiIsolate: () => _loadHistoryOnUiIsolate(channel),
       debugName: 'load snapshot history',
     );
+  }
+
+  static Future<SnapshotHistory> _loadBatchedHistory(
+    MethodChannel channel, {
+    required bool useCompute,
+    required _HistoryTimings timings,
+  }) async {
+    var offset = 0;
+    String? revision;
+    final snapshots = <DailyLibrarySnapshot>[];
+    while (true) {
+      Uint8List? bytes;
+      final channelClock = Stopwatch()..start();
+      try {
+        bytes = await channel.invokeMethod<Uint8List>(
+          'loadLocalSnapshotHistoryBytes',
+          {
+            'detailedLimit': detailedSnapshotHistoryEntries,
+            'offset': offset,
+            'batchSize': 4,
+            'revision': revision,
+            if (privateDiagnosticsEnabled && offset == 0)
+              'privateProfile': true,
+          },
+        );
+      } on MissingPluginException {
+        throw const FormatException('Native byte history unavailable');
+      } on PlatformException {
+        throw const FormatException('Native byte history unavailable');
+      }
+      timings.channelMillis += channelClock.elapsedMilliseconds;
+      if (bytes == null) {
+        throw const FormatException('Index changed or unavailable');
+      }
+      final decodeClock = Stopwatch()..start();
+      final batch = useCompute && bytes.length >= 32768
+          ? await compute(
+              _decodeHistoryBytes,
+              bytes,
+              debugLabel: 'decode snapshot history bytes',
+            )
+          : _decodeHistoryBytes(bytes);
+      timings.decodeMillis += decodeClock.elapsedMilliseconds;
+      if (revision != null && batch.revision != revision) {
+        throw const FormatException('Snapshot index changed');
+      }
+      revision = batch.revision;
+      snapshots.addAll(batch.history.snapshots);
+      if (batch.next == null) break;
+      if (batch.history.snapshotCount == 0 ||
+          batch.next != offset + batch.history.snapshotCount) {
+        throw const FormatException('Invalid snapshot batch offset');
+      }
+      offset = batch.next!;
+    }
+    snapshots.sort((a, b) => a.dateKey.compareTo(b.dateKey));
+    return SnapshotHistory(snapshots: List.unmodifiable(snapshots));
   }
 
   static Future<List<Object?>> _loadRawHistory(MethodChannel channel) async {
@@ -50,23 +135,60 @@ class MethodChannelSnapshotStore implements SnapshotStore {
   static Future<SnapshotHistory> _loadHistoryOnUiIsolate(
     MethodChannel channel,
   ) async {
-    final clock = Stopwatch()..start();
-    final values = await _loadRawHistory(channel);
-    final channelMillis = clock.elapsedMilliseconds;
+    final timings = _HistoryTimings();
     late final SnapshotHistory history;
-    if (_shouldDecodeSnapshotHistoryInIsolate(values)) {
-      history = await compute(
-        _decodeSnapshotHistory,
-        values,
-        debugLabel: 'decode snapshot history',
+    try {
+      history = await _loadBatchedHistory(
+        channel,
+        useCompute: true,
+        timings: timings,
       );
-    } else {
-      history = _decodeSnapshotHistory(values);
+    } on FormatException {
+      await _releaseHistoryCache(channel);
+      history = await _decodeLegacyHistory(
+        channel,
+        timings: timings,
+        useCompute: true,
+      );
+    } on TypeError {
+      await _releaseHistoryCache(channel);
+      history = await _decodeLegacyHistory(
+        channel,
+        timings: timings,
+        useCompute: true,
+      );
     }
-    final decodeMillis = clock.elapsedMilliseconds - channelMillis;
-    await _recordTiming(channel, 'history_channel_wait', channelMillis);
-    await _recordTiming(channel, 'history_dart_decode', decodeMillis);
+    await _recordTiming(channel, 'history_channel_wait', timings.channelMillis);
+    await _recordTiming(channel, 'history_dart_decode', timings.decodeMillis);
     return history;
+  }
+
+  static Future<void> _releaseHistoryCache(MethodChannel channel) async {
+    try {
+      await channel.invokeMethod<void>('releaseLocalSnapshotHistoryBytes');
+    } on Object {
+      // The legacy native implementation has no byte-history cache.
+    }
+  }
+
+  static Future<SnapshotHistory> _decodeLegacyHistory(
+    MethodChannel channel, {
+    required _HistoryTimings timings,
+    required bool useCompute,
+  }) async {
+    final channelClock = Stopwatch()..start();
+    final values = await _loadRawHistory(channel);
+    timings.channelMillis += channelClock.elapsedMilliseconds;
+    final decodeClock = Stopwatch()..start();
+    final result = useCompute && _shouldDecodeSnapshotHistoryInIsolate(values)
+        ? await compute(
+            _decodeSnapshotHistory,
+            values,
+            debugLabel: 'decode snapshot history',
+          )
+        : _decodeSnapshotHistory(values);
+    timings.decodeMillis += decodeClock.elapsedMilliseconds;
+    return result;
   }
 
   static Future<void> _recordTiming(
@@ -149,4 +271,45 @@ SnapshotHistory _decodeSnapshotHistory(List<Object?> rawSnapshots) {
           .toList(growable: false)
         ..sort((a, b) => a.dateKey.compareTo(b.dateKey));
   return SnapshotHistory(snapshots: List.unmodifiable(snapshots));
+}
+
+class _HistoryTimings {
+  int channelMillis = 0;
+  int decodeMillis = 0;
+}
+
+class _HistoryBatch {
+  const _HistoryBatch(this.revision, this.next, this.history);
+  final String revision;
+  final int? next;
+  final SnapshotHistory history;
+}
+
+_HistoryBatch _decodeHistoryBytes(Uint8List bytes) {
+  final Object? decoded = jsonDecode(utf8.decode(bytes));
+  if (decoded is! Map<String, dynamic> ||
+      decoded['dates'] is! List ||
+      decoded['snapshots'] is! List ||
+      decoded['revision'] is! String ||
+      (decoded['next'] != null && decoded['next'] is! int)) {
+    throw const FormatException('Invalid snapshot history envelope');
+  }
+  final dates = decoded['dates'] as List;
+  final snapshots = decoded['snapshots'] as List;
+  if (dates.length != snapshots.length) {
+    throw const FormatException('Snapshot count mismatch');
+  }
+  for (var i = 0; i < dates.length; i++) {
+    final snapshot = snapshots[i];
+    if (dates[i] is! String ||
+        snapshot is! Map<String, dynamic> ||
+        snapshot['dateKey'] != dates[i]) {
+      throw const FormatException('Snapshot date mismatch');
+    }
+  }
+  return _HistoryBatch(
+    decoded['revision'] as String,
+    decoded['next'] as int?,
+    _decodeSnapshotHistory(snapshots),
+  );
 }

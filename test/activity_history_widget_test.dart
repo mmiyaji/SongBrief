@@ -16,6 +16,133 @@ import 'package:songbrief/src/settings/music_data_preferences_storage.dart';
 import 'package:songbrief/src/settings/supplemental_history_preferences.dart';
 
 void main() {
+  testWidgets('trend marks ambiguous late updates while retaining counts', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final playTime = yesterday.add(const Duration(hours: 10));
+    final older = yesterday.subtract(const Duration(days: 2));
+    final lead = _track('device-a', 42, plays: 11, playedAt: playTime);
+    final lagBefore = _track('device-b', 42, plays: 10, playedAt: older);
+    final lagAfter = _track('device-b', 42, plays: 11, playedAt: playTime);
+    final overview = LibraryOverview.fromTracks([
+      lead,
+      lagAfter,
+    ], isDemo: false);
+    final history = SnapshotHistory(
+      snapshots: [
+        DailyLibrarySnapshot.fromOverview(
+          LibraryOverview.fromTracks([lead, lagBefore], isDemo: false),
+          capturedAt: yesterday.add(const Duration(hours: 12)),
+        ),
+        DailyLibrarySnapshot.fromOverview(overview, capturedAt: now),
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+        trackArtworkProvider.overrideWith((ref, id) async => null),
+        homeSectionProvider.overrideWith(() => _OverviewHomeSection()),
+        appLanguageProvider.overrideWith(() => _EnglishLanguage()),
+        musicStatsControllerProvider.overrideWith(
+          () => _FixedStats(_stats(overview, history)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const SongBriefApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('+1*'), findsOneWidget);
+    expect(
+      find.text(
+        'Some counts may include delayed counter updates or duplicates and are unadjusted.',
+      ),
+      findsWidgets,
+    );
+  });
+  testWidgets(
+    'relocation keeps ambiguity global when source identity is uncertain',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 1500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final now = DateTime.now();
+      final yesterday = DateTime(now.year, now.month, now.day - 1);
+      final playTime = yesterday.add(const Duration(hours: 10));
+      final lead = _track('device-a', 42, plays: 11, playedAt: playTime);
+      final lagBefore = _track(
+        'device-b',
+        42,
+        plays: 10,
+        playedAt: yesterday.subtract(const Duration(days: 2)),
+      );
+      final lagAfter = _track('device-b', 42, plays: 11, playedAt: playTime);
+      final overview = LibraryOverview.fromTracks([
+        lead,
+        lagAfter,
+      ], isDemo: false);
+      final history = SnapshotHistory(
+        snapshots: [
+          DailyLibrarySnapshot.fromOverview(
+            LibraryOverview.fromTracks([lead, lagBefore], isDemo: false),
+            capturedAt: yesterday.add(const Duration(hours: 12)),
+          ),
+          DailyLibrarySnapshot.fromOverview(overview, capturedAt: now),
+        ],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+          trackArtworkProvider.overrideWith((ref, id) async => null),
+          homeSectionProvider.overrideWith(() => _OverviewHomeSection()),
+          appLanguageProvider.overrideWith(() => _EnglishLanguage()),
+          musicStatsControllerProvider.overrideWith(
+            () => _FixedStats(_stats(overview, history)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(supplementalHistoryProvider.notifier).ingest([
+        _track(
+          'device-b',
+          42,
+          plays: 1,
+          playedAt: yesterday.add(const Duration(hours: 23, minutes: 55)),
+        ),
+      ]);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const SongBriefApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Some counts may include delayed counter updates or duplicates and are unadjusted.',
+        ),
+        findsWidgets,
+      );
+      expect(find.text('+1*'), findsNothing);
+      expect(find.text('+0*'), findsNothing);
+    },
+  );
+
   testWidgets(
     'trend assigns a confirmed cross-midnight play to its actual day',
     (tester) async {

@@ -1446,7 +1446,12 @@ enum SnapshotCloudSync {
   }
 
   static func cloudPayload(for snapshot: [String: Any]) throws -> String {
-    let data = try JSONSerialization.data(withJSONObject: SnapshotMerge.normalized(snapshot))
+    // Group the same keys together across tracks before DEFLATE. The JSON
+    // values and existing versioned wire format are unchanged, but a stable
+    // order significantly improves compression for large track collections.
+    let data = try JSONSerialization.data(
+      withJSONObject: SnapshotMerge.normalized(snapshot), options: [.sortedKeys]
+    )
     // Keep the legacy representation when compression cannot save space.
     // Existing cloud records are only rewritten by the ordinary merge flow.
     let compressed = try? ((data as NSData).compressed(using: .zlib) as Data)

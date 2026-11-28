@@ -1,4 +1,6 @@
 import BackgroundTasks
+import CryptoKit
+import CoreFoundation
 import Foundation
 import Flutter
 import MediaPlayer
@@ -601,6 +603,18 @@ enum SnapshotFileStore {
   private static let snapshotIndexFileName = "_snapshot_index_v1.json"
   private static let snapshotIndexVersion = 1
   private static let operationLock = NSRecursiveLock()
+  private struct HistoryReadCache {
+    let revision: String
+    let indexData: Data
+    let directory: URL
+    let indexModified: Date
+    let indexSize: Int
+    let summaries: [[String: Any]]
+    let dateKeys: [String]
+  }
+  // Protected by operationLock; a changed on-disk index invalidates the cache.
+  private static var historyReadCache: HistoryReadCache?
+  private static let historyBatchByteLimit = 8 * 1024 * 1024
 
   static func readSnapshot(dateKey: String) -> [String: Any]? {
     operationLock.lock()
@@ -779,13 +793,123 @@ enum SnapshotFileStore {
     return Array(indexed[..<detailedStart]) + detailed
   }
 
-  static func write(snapshot: [String: Any]) -> Bool {
+  /// Streams the indexed JSON payloads without decoding hundreds of thousands
+  /// of counters into Swift objects for the platform codec. A stale index or
+  /// unreadable file requests the existing fully validated fallback path.
+  static func readSnapshotHistoryJSON(detailedLimit: Int, offset: Int, batchSize: Int,
+                                      expectedRevision: String?, directoryOverride: URL? = nil) -> Data? {
+    operationLock.lock()
+    var succeeded = false
+    defer {
+      if !succeeded { historyReadCache = nil }
+      operationLock.unlock()
+    }
+    guard let directory = directoryOverride ?? snapshotsDirectory(create: false) else {
+      guard offset == 0, expectedRevision == nil else { return nil }
+      succeeded = true
+      return Data("{\"revision\":\"empty\",\"next\":null,\"dates\":[],\"snapshots\":[]}".utf8)
+    }
+    let indexURL = directory.appendingPathComponent(snapshotIndexFileName)
+    guard let indexValues = try? indexURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+          let indexModified = indexValues.contentModificationDate,
+          let indexSize = indexValues.fileSize else { return nil }
+    let cache: HistoryReadCache
+    if let expectedRevision {
+      guard let previous = historyReadCache, previous.revision == expectedRevision,
+            previous.directory == directory.standardizedFileURL,
+            previous.indexModified == indexModified, previous.indexSize == indexSize else { return nil }
+      cache = previous
+    } else {
+      guard offset == 0, let indexed = readFreshIndexSnapshots(in: directory),
+            let indexData = try? Data(contentsOf: indexURL),
+            let index = try? JSONSerialization.jsonObject(with: indexData) as? [String: Any],
+            let states = index["files"] as? [[String: Any]], states.count == indexed.count else { return nil }
+      let dateKeys = indexed.compactMap { $0["dateKey"] as? String }
+      guard dateKeys.count == indexed.count else { return nil }
+      // An oversized detail would force the old path. Detect it up front so
+      // earlier batches are not decoded needlessly before falling back.
+      let detailedStart = max(0, indexed.count - max(0, detailedLimit))
+      for state in states[detailedStart...] {
+        guard let size = (state["sizeBytes"] as? NSNumber)?.intValue,
+              size <= historyBatchByteLimit else { return nil }
+      }
+      let revision = SHA256.hash(data: indexData).map { String(format: "%02x", $0) }.joined()
+      cache = HistoryReadCache(revision: revision, indexData: indexData,
+                               directory: directory.standardizedFileURL,
+                               indexModified: indexModified, indexSize: indexSize,
+                               summaries: indexed, dateKeys: dateKeys)
+      historyReadCache = cache
+      // If a caller disappears without completing or explicitly releasing,
+      // expire the bounded index cache instead of retaining it indefinitely.
+      DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120) {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+        if historyReadCache?.revision == revision,
+           historyReadCache?.directory == directory.standardizedFileURL {
+          historyReadCache = nil
+        }
+      }
+    }
+    guard offset >= 0, offset <= cache.summaries.count else { return nil }
+    let detailedStart = max(0, cache.summaries.count - max(0, detailedLimit))
+    let maximumEnd = min(cache.summaries.count, offset + max(1, min(batchSize, 4)))
+    var payloads: [Data] = []
+    var totalBytes = 0
+    for index in offset..<maximumEnd {
+      let data: Data
+      if index < detailedStart {
+        let summary = cache.summaries[index]
+        guard JSONSerialization.isValidJSONObject(summary),
+              let encoded = try? JSONSerialization.data(withJSONObject: summary) else { return nil }
+        data = encoded
+      } else {
+        let url = directory.appendingPathComponent("\(cache.dateKeys[index]).json")
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size <= historyBatchByteLimit else { return nil }
+        if !payloads.isEmpty && totalBytes + size > historyBatchByteLimit { break }
+        guard let contents = try? Data(contentsOf: url) else { return nil }
+        data = contents
+      }
+      if !payloads.isEmpty && totalBytes + data.count > historyBatchByteLimit { break }
+      guard data.count <= historyBatchByteLimit else { return nil }
+      payloads.append(data)
+      totalBytes += data.count
+    }
+    let end = offset + payloads.count
+    if end == cache.summaries.count {
+      // A single final full check catches an external file change without an
+      // index update while keeping metadata work linear in the number of files.
+      guard readFreshIndexSnapshots(in: directory) != nil,
+            (try? Data(contentsOf: indexURL)) == cache.indexData else { return nil }
+      historyReadCache = nil
+    }
+    guard let dates = try? JSONSerialization.data(withJSONObject: Array(cache.dateKeys[offset..<end])) else { return nil }
+    let next = end < cache.summaries.count ? String(end) : "null"
+    var result = Data("{\"revision\":\"\(cache.revision)\",\"next\":\(next),\"dates\":".utf8)
+    result.append(dates)
+    result.append(Data(",\"snapshots\":[".utf8))
+    for (index, data) in payloads.enumerated() {
+      if index != 0 { result.append(44) }
+      result.append(data)
+    }
+    result.append(Data("]}".utf8))
+    succeeded = true
+    return result
+  }
+
+  static func releaseSnapshotHistoryReadCache() {
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    historyReadCache = nil
+  }
+
+  static func write(snapshot: [String: Any], directoryOverride: URL? = nil) -> Bool {
     operationLock.lock()
     defer { operationLock.unlock() }
     guard
       let dateKey = snapshot["dateKey"] as? String,
       isValidDateKey(dateKey),
-      let directory = snapshotsDirectory(create: true)
+      let directory = directoryOverride ?? snapshotsDirectory(create: true)
     else {
       return false
     }
@@ -803,6 +927,9 @@ enum SnapshotFileStore {
         preferredFilterSignature: SongBriefSnapshotRefresh.activeFilterSignature
       )
     } else {
+      // A malformed or unreadable existing file may contain the only copy of
+      // history. Leave its bytes untouched instead of replacing it.
+      guard !FileManager.default.fileExists(atPath: url.path) else { return false }
       normalized = incoming
     }
     guard
@@ -820,6 +947,15 @@ enum SnapshotFileStore {
     } catch {
       return false
     }
+  }
+
+  private static func strictInteger(_ value: Any?) -> Int64? {
+    guard let number = value as? NSNumber,
+          CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+    let double = number.doubleValue
+    guard double.isFinite, double.rounded(.towardZero) == double,
+          double >= Double(Int64.min), double < Double(Int64.max) else { return nil }
+    return number.int64Value
   }
 
   static func deleteSnapshots(olderThan cutoffDateKey: String?) -> Bool {
@@ -847,6 +983,17 @@ enum SnapshotFileStore {
   }
 
   /// Apply cloud deletion markers without removing a later capture on the same day.
+  /// Nil means that the timestamp is unavailable and the policy cannot be
+  /// applied without risking deletion of a newer record.
+  static func policyDeletionDecision(dateKey: String, capturedAt: Int64?,
+                                     cutoffDateKey: String?, cutoffMillis: Int64?) -> Bool? {
+    let removedByDate = cutoffDateKey.map { dateKey < $0 } ?? false
+    if removedByDate { return true }
+    guard let cutoffMillis else { return false }
+    guard let capturedAt else { return nil }
+    return capturedAt <= cutoffMillis
+  }
+
   /// Unlike the explicit clear-history API above, two nil cutoffs delete nothing.
   static func deleteSnapshots(
     olderThan cutoffDateKey: String?,
@@ -868,17 +1015,19 @@ enum SnapshotFileStore {
       let files = try FileManager.default.contentsOfDirectory(
         at: directory, includingPropertiesForKeys: nil
       )
+      var toDelete: [URL] = []
       for url in files where isSnapshotFile(url) {
         let dateKey = url.deletingPathExtension().lastPathComponent
-        let capturedAt = (readSnapshot(from: url)?["capturedAtMillis"] as? NSNumber)?.int64Value
-        let removedByDate = cutoffDateKey.map { dateKey < $0 } ?? false
-        let removedByTime = cutoffMillis.map { cutoff in
-          capturedAt.map { $0 <= cutoff } ?? true
-        } ?? false
-        if removedByDate || removedByTime {
-          try FileManager.default.removeItem(at: url)
-        }
+        let rawCapturedAt = strictInteger(readSnapshot(from: url)?["capturedAtMillis"])
+        let capturedAt = rawCapturedAt.flatMap { $0 > 0 ? $0 : nil }
+        // An unreadable timestamp is not evidence that a deletion cutoff
+        // includes this record. Fail before removing any files.
+        guard let remove = policyDeletionDecision(dateKey: dateKey, capturedAt: capturedAt,
+                                                   cutoffDateKey: cutoffDateKey,
+                                                   cutoffMillis: cutoffMillis) else { return false }
+        if remove { toDelete.append(url) }
       }
+      for url in toDelete { try FileManager.default.removeItem(at: url) }
       return rebuildIndex(in: directory)
     } catch {
       _ = rebuildIndex(in: directory)

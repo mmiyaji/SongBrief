@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbrief/src/data/library_snapshot_store_channel.dart';
@@ -14,11 +16,70 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  test('byte history preserves details and avoids legacy channel', () async {
+    final snapshots = [_detailedSnapshot(0), _detailedSnapshot(1)];
+    final calls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call.method);
+          return Uint8List.fromList(
+            utf8.encode(
+              jsonEncode({
+                'revision': 'v1',
+                'next': null,
+                'dates': snapshots.map((e) => e['dateKey']).toList(),
+                'snapshots': snapshots,
+              }),
+            ),
+          );
+        });
+    final history = await store.loadHistory();
+    expect(history.snapshotCount, 2);
+    expect(history.latest!.tracks.single.title, '夜の音楽 🎵 1');
+    expect(history.latest!.filterSignature, 'profile-日本語');
+    expect(calls, ['loadLocalSnapshotHistoryBytes']);
+  });
+
+  test(
+    'invalid or stale byte history falls back to native validated history',
+    () async {
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            if (call.method == 'loadLocalSnapshotHistoryBytes') {
+              return Uint8List.fromList(
+                utf8.encode(
+                  jsonEncode({
+                    'revision': 'v1',
+                    'next': null,
+                    'dates': ['2026-01-03'],
+                    'snapshots': [_detailedSnapshot(0)],
+                  }),
+                ),
+              );
+            }
+            return [_detailedSnapshot(1)];
+          });
+      final history = await store.loadHistory();
+      expect(history.latest!.tracks.single.title, '夜の音楽 🎵 1');
+      expect(calls, [
+        'loadLocalSnapshotHistoryBytes',
+        'releaseLocalSnapshotHistoryBytes',
+        'loadLocalSnapshotHistory',
+      ]);
+    },
+  );
+
   test(
     'loads summaries and recent detailed snapshots from native storage',
     () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'loadLocalSnapshotHistoryBytes' ||
+                call.method == 'releaseLocalSnapshotHistoryBytes') {
+              return null;
+            }
             expect(call.method, 'loadLocalSnapshotHistory');
             expect(call.arguments, {
               'detailedLimit': detailedSnapshotHistoryEntries,
@@ -130,6 +191,84 @@ void main() {
       );
       expect(calls[1].arguments, {'olderThanDateKey': '2026-07-02'});
       expect(calls[2].arguments, isNull);
+    },
+  );
+
+  test(
+    'loads multiple bounded batches and falls back if their revision changes',
+    () async {
+      final calls = <String>[];
+      var stale = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            if (call.method == 'releaseLocalSnapshotHistoryBytes') return null;
+            if (call.method == 'loadLocalSnapshotHistory') {
+              return [_detailedSnapshot(5)];
+            }
+            final offset = (call.arguments as Map)['offset'] as int;
+            final snap = _detailedSnapshot(offset);
+            return Uint8List.fromList(
+              utf8.encode(
+                jsonEncode({
+                  'revision': stale && offset > 0 ? 'v2' : 'v1',
+                  'next': offset == 0 ? 1 : null,
+                  'dates': [snap['dateKey']],
+                  'snapshots': [snap],
+                }),
+              ),
+            );
+          });
+      final history = await store.loadHistory();
+      expect(history.snapshotCount, 2);
+      expect(calls, [
+        'loadLocalSnapshotHistoryBytes',
+        'loadLocalSnapshotHistoryBytes',
+      ]);
+      calls.clear();
+      stale = true;
+      final fallback = await store.loadHistory();
+      expect(fallback.snapshotCount, 1);
+      expect(fallback.latest!.tracks.single.title, '夜の音楽 🎵 5');
+      expect(calls, [
+        'loadLocalSnapshotHistoryBytes',
+        'loadLocalSnapshotHistoryBytes',
+        'releaseLocalSnapshotHistoryBytes',
+        'loadLocalSnapshotHistory',
+      ]);
+    },
+  );
+
+  test(
+    'corrupt final batch discards partial history and uses legacy data',
+    () async {
+      var callCount = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'loadLocalSnapshotHistory') {
+              return [_detailedSnapshot(5)];
+            }
+            if (call.method == 'releaseLocalSnapshotHistoryBytes') return null;
+            callCount++;
+            if (callCount == 2) {
+              return Uint8List.fromList(utf8.encode('{broken'));
+            }
+            final snap = _detailedSnapshot(0);
+            return Uint8List.fromList(
+              utf8.encode(
+                jsonEncode({
+                  'revision': 'v1',
+                  'next': 1,
+                  'dates': [snap['dateKey']],
+                  'snapshots': [snap],
+                }),
+              ),
+            );
+          });
+      final history = await store.loadHistory();
+      expect(callCount, 2);
+      expect(history.snapshotCount, 1);
+      expect(history.latest!.tracks.single.title, '夜の音楽 🎵 5');
     },
   );
 

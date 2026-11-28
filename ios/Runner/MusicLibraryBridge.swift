@@ -162,6 +162,37 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
       SnapshotCloudSync.deleteCloudSnapshots(olderThan: cutoffDateKey) { payload in
         result(payload)
       }
+    case "releaseLocalSnapshotHistoryBytes":
+      runSnapshotStoreOperation(result: result) {
+        SnapshotFileStore.releaseSnapshotHistoryReadCache()
+        return nil
+      }
+    case "loadLocalSnapshotHistoryBytes":
+      let arguments = call.arguments as? [String: Any]
+      let requestedLimit = (arguments?["detailedLimit"] as? NSNumber)?.intValue ?? 400
+      let detailedLimit = max(0, min(requestedLimit, 500))
+      let profile = arguments?["privateProfile"] as? Bool ?? false
+      let offset = (arguments?["offset"] as? NSNumber)?.intValue ?? 0
+      let batchSize = (arguments?["batchSize"] as? NSNumber)?.intValue ?? 4
+      let revision = arguments?["revision"] as? String
+      let queuedAt = Date()
+      runSnapshotStoreOperation(result: result, replyOnWorker: true) {
+        let started = Date()
+        let data = SnapshotFileStore.readSnapshotHistoryJSON(
+          detailedLimit: detailedLimit, offset: offset, batchSize: batchSize,
+          expectedRevision: revision
+        )
+        if profile {
+          SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: [
+            "stage": "history_native_queue", "durationMillis": Int(started.timeIntervalSince(queuedAt) * 1000),
+          ], updateSummary: false)
+          SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: [
+            "stage": "history_native_first_batch", "durationMillis": Int(Date().timeIntervalSince(started) * 1000),
+          ], updateSummary: false)
+        }
+        guard let data else { return nil }
+        return FlutterStandardTypedData(bytes: data)
+      }
     case "loadLocalSnapshotHistory":
       let arguments = call.arguments as? [String: Any]
       let requestedLimit = (arguments?["detailedLimit"] as? NSNumber)?.intValue ?? 400

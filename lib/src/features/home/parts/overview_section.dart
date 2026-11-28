@@ -1137,6 +1137,23 @@ class _SnapshotTrendChart extends ConsumerWidget {
                   ),
                 ),
               ),
+            if (values.any((value) => value.possibleDelayedDuplicates > 0))
+              Padding(
+                padding: const EdgeInsets.only(left: 26, top: 2),
+                child: Text(
+                  _t(
+                    context,
+                    'Some counts may include delayed counter updates or duplicates and are unadjusted.',
+                    '遅れて反映されたカウントや重複の可能性を含みます。回数は未補正です。',
+                    zh: '部分次数可能包含延迟更新或重复计数，未经调整。',
+                    ko: '일부 횟수에 지연된 카운트 반영 또는 중복 집계 가능성이 있으며 보정하지 않았습니다.',
+                  ),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             const SizedBox(height: 12),
             if (values.isEmpty)
               Text(
@@ -1158,7 +1175,8 @@ class _SnapshotTrendChart extends ConsumerWidget {
                     key: ValueKey('snapshot-trend-${value.label}'),
                     value: value,
                     maxPlayDelta: maxPlayDelta,
-                    trailing: '+${number.format(value.playDelta)}',
+                    trailing:
+                        '+${number.format(value.playDelta)}${value.possibleDelayedDuplicates > 0 && !value.uncertaintyAttributionChanged ? '*' : ''}',
                   ),
                 ),
               ),
