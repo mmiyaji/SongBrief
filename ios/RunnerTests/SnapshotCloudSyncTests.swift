@@ -77,6 +77,56 @@ final class SnapshotCloudSyncTests: XCTestCase {
     XCTAssertNotNil(SnapshotCloudSync.diagnosticRecordFetchError(nil, hasRecord: true, hasRecordID: false))
   }
 
+  func testSyncFetchRequiresAValidOutcomeForEveryRequestedRecord() {
+    let first = CKRecord.ID(recordName: "2026-11-27")
+    let second = CKRecord.ID(recordName: "2026-11-28")
+    let firstRecord = CKRecord(recordType: "DailySnapshot", recordID: first)
+    let missingError = CKError(.unknownItem)
+
+    var complete = SnapshotCloudSync.RecordFetchValidation(ids: [first, second])
+    XCTAssertTrue(complete.observe(record: firstRecord, recordID: first, error: nil))
+    XCTAssertTrue(complete.observe(record: nil, recordID: second, error: missingError))
+    XCTAssertNil(complete.resultError(operationError: nil))
+    let partial = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [second: missingError]])
+    XCTAssertNil(complete.resultError(operationError: partial))
+
+    var failed = SnapshotCloudSync.RecordFetchValidation(ids: [first, second])
+    XCTAssertTrue(failed.observe(record: firstRecord, recordID: first, error: nil))
+    XCTAssertFalse(failed.observe(record: nil, recordID: second, error: CKError(.permissionFailure)))
+    XCTAssertNotNil(failed.resultError(operationError: nil))
+
+    var omitted = SnapshotCloudSync.RecordFetchValidation(ids: [first, second])
+    XCTAssertTrue(omitted.observe(record: firstRecord, recordID: first, error: nil))
+    XCTAssertNotNil(omitted.resultError(operationError: nil))
+    XCTAssertNotNil(omitted.resultError(operationError: partial))
+
+    var duplicate = SnapshotCloudSync.RecordFetchValidation(ids: [first])
+    XCTAssertTrue(duplicate.observe(record: firstRecord, recordID: first, error: nil))
+    XCTAssertFalse(duplicate.observe(record: firstRecord, recordID: first, error: nil))
+    XCTAssertNotNil(duplicate.resultError(operationError: nil))
+
+    var mismatched = SnapshotCloudSync.RecordFetchValidation(ids: [second])
+    XCTAssertFalse(mismatched.observe(record: firstRecord, recordID: second, error: nil))
+    XCTAssertNotNil(mismatched.resultError(operationError: nil))
+
+    let operationFailure = CKError(.invalidArguments)
+    var rejectedLegacy = SnapshotCloudSync.RecordFetchValidation(ids: [first])
+    XCTAssertFalse(rejectedLegacy.observe(record: nil, recordID: nil, error: operationFailure))
+    XCTAssertEqual((rejectedLegacy.resultError(operationError: operationFailure) as? CKError)?.code, .invalidArguments)
+  }
+
+  func testSupplementalSaveFetchRejectsAmbiguousOrFailedResults() {
+    let id = CKRecord.ID(recordName: "supplemental-history")
+    let record = CKRecord(recordType: "DailySnapshot", recordID: id)
+    let other = CKRecord(recordType: "DailySnapshot", recordID: CKRecord.ID(recordName: "other"))
+    XCTAssertNil(SnapshotCloudSync.singleRecordFetchError(record: record, expectedID: id, error: nil))
+    XCTAssertNil(SnapshotCloudSync.singleRecordFetchError(record: nil, expectedID: id, error: CKError(.unknownItem)))
+    XCTAssertNotNil(SnapshotCloudSync.singleRecordFetchError(record: nil, expectedID: id, error: nil))
+    XCTAssertNotNil(SnapshotCloudSync.singleRecordFetchError(record: record, expectedID: id, error: CKError(.unknownItem)))
+    XCTAssertNotNil(SnapshotCloudSync.singleRecordFetchError(record: nil, expectedID: id, error: CKError(.permissionFailure)))
+    XCTAssertNotNil(SnapshotCloudSync.singleRecordFetchError(record: other, expectedID: id, error: nil))
+  }
+
   func testDiagnosticFetchCoverageRejectsMissingDuplicateUnexpectedAndMismatchedCallbacks() {
     XCTAssertFalse(SnapshotCloudSync.diagnosticRecordNameIsValid(""))
     XCTAssertTrue(SnapshotCloudSync.diagnosticRecordNameIsValid("2026-11-28"))

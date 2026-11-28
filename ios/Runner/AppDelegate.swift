@@ -995,20 +995,24 @@ enum SnapshotFileStore {
   }
 
   /// Unlike the explicit clear-history API above, two nil cutoffs delete nothing.
+  /// A directory override isolates the operation from the live store's deletion policy.
   static func deleteSnapshots(
     olderThan cutoffDateKey: String?,
-    capturedAtOrBefore cutoffMillis: Int64?
+    capturedAtOrBefore cutoffMillis: Int64?,
+    directoryOverride: URL? = nil
   ) -> Bool {
     operationLock.lock()
     defer { operationLock.unlock() }
-    appliedDeletionPolicy = appliedDeletionPolicy.merged(
-      with: SnapshotDeletionPolicy(
-        deletedBeforeDateKey: cutoffDateKey,
-        deleteAllThroughMillis: cutoffMillis
+    if directoryOverride == nil {
+      appliedDeletionPolicy = appliedDeletionPolicy.merged(
+        with: SnapshotDeletionPolicy(
+          deletedBeforeDateKey: cutoffDateKey,
+          deleteAllThroughMillis: cutoffMillis
+        )
       )
-    )
+    }
     guard cutoffDateKey != nil || cutoffMillis != nil,
-          let directory = snapshotsDirectory(create: false) else {
+          let directory = directoryOverride ?? snapshotsDirectory(create: false) else {
       return true
     }
     do {
@@ -1018,7 +1022,9 @@ enum SnapshotFileStore {
       var toDelete: [URL] = []
       for url in files where isSnapshotFile(url) {
         let dateKey = url.deletingPathExtension().lastPathComponent
-        let rawCapturedAt = strictInteger(readSnapshot(from: url)?["capturedAtMillis"])
+        let rawCapturedAt = cutoffMillis.flatMap { _ in
+          strictInteger(readSnapshot(from: url, normalizeTracks: false)?["capturedAtMillis"])
+        }
         let capturedAt = rawCapturedAt.flatMap { $0 > 0 ? $0 : nil }
         // An unreadable timestamp is not evidence that a deletion cutoff
         // includes this record. Fail before removing any files.
@@ -1027,6 +1033,9 @@ enum SnapshotFileStore {
                                                    cutoffMillis: cutoffMillis) else { return false }
         if remove { toDelete.append(url) }
       }
+      // Reapplying a marker can leave the files unchanged. Keep a fresh
+      // index so an in-flight paged history read can keep using its revision.
+      if toDelete.isEmpty, readFreshIndexSnapshots(in: directory) != nil { return true }
       for url in toDelete { try FileManager.default.removeItem(at: url) }
       return rebuildIndex(in: directory)
     } catch {

@@ -184,7 +184,7 @@ enum SnapshotCloudSync {
       let id = CKRecord.ID(recordName: supplementalHistoryRecordName)
       let legacyID = CKRecord.ID(recordName: legacySupplementalHistoryRecordName)
       fetchControlRecords(ids: [id], legacyID: legacyID) { records, fetchError in
-          if let fetchError, !isMissingItemError(fetchError) {
+          if let fetchError {
             diagnostic("supplemental_fetch_error", errorDetails(fetchError))
             completion([
               "status": "error",
@@ -283,12 +283,12 @@ enum SnapshotCloudSync {
       let id = CKRecord.ID(recordName: supplementalHistoryRecordName)
       database.fetch(withRecordID: id) { record, fetchError in
         cloudWorkQueue.async {
-          if let fetchError, !isMissingItemError(fetchError) {
-            diagnostic("supplemental_save_fetch_error", errorDetails(fetchError))
+          if let issue = singleRecordFetchError(record: record, expectedID: id, error: fetchError) {
+            diagnostic("supplemental_save_fetch_error", errorDetails(issue))
             completion([
               "status": "error",
               "revision": NSNull(),
-              "message": fetchError.localizedDescription,
+              "message": issue.localizedDescription,
             ])
             return
           }
@@ -1904,13 +1904,54 @@ enum SnapshotCloudSync {
       // A normal unknown item is identified and carries no record. If the
       // identifier is absent or CloudKit also supplies a record, the result is
       // contradictory and cannot safely be treated as a known missing item.
-      return isMissingItemError(error) && hasRecordID && !hasRecord ? nil : error
+      return (error as? CKError)?.code == .unknownItem && hasRecordID && !hasRecord ? nil : error
     }
     guard hasRecord, hasRecordID else {
       return NSError(domain: "SongBriefCloudInventory", code: 2,
                      userInfo: [NSLocalizedDescriptionKey: "CloudKit returned a record callback without a record or identifier."])
     }
     return nil
+  }
+
+  /// A fetch may omit items only when CloudKit individually reports unknownItem.
+  /// Fail closed for missing or malformed callbacks before sync can treat them
+  /// as absent records and create or replace cloud history.
+  struct RecordFetchValidation {
+    private var coverage: DiagnosticFetchCoverage
+    private var callbackError: Error?
+
+    init(ids: [CKRecord.ID]) { coverage = DiagnosticFetchCoverage(ids: ids) }
+
+    mutating func observe(record: CKRecord?, recordID: CKRecord.ID?, error: Error?) -> Bool {
+      guard coverage.observe(callbackID: recordID, returnedRecordID: record?.recordID) else {
+        if callbackError == nil {
+          callbackError = NSError(domain: "SongBriefCloudInventory", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "CloudKit returned a duplicate, unexpected or mismatched record callback."])
+        }
+        return false
+      }
+      if let issue = SnapshotCloudSync.diagnosticRecordFetchError(error, hasRecord: record != nil, hasRecordID: recordID != nil) {
+        if callbackError == nil { callbackError = issue }
+        return false
+      }
+      return true
+    }
+
+    func resultError(operationError: Error?) -> Error? {
+      if let operationError, !SnapshotCloudSync.isMissingItemError(operationError) { return operationError }
+      if let callbackError { return callbackError }
+      guard coverage.isComplete else {
+        return NSError(domain: "SongBriefCloudInventory", code: 4,
+          userInfo: [NSLocalizedDescriptionKey: "CloudKit did not return one valid callback for every requested record."])
+      }
+      return nil
+    }
+  }
+
+  static func singleRecordFetchError(record: CKRecord?, expectedID: CKRecord.ID, error: Error?) -> Error? {
+    var validation = RecordFetchValidation(ids: [expectedID])
+    _ = validation.observe(record: record, recordID: expectedID, error: error)
+    return validation.resultError(operationError: nil)
   }
 
   private static func fetchRecords(
@@ -1939,34 +1980,20 @@ enum SnapshotCloudSync {
       let operation = CKFetchRecordsOperation(recordIDs: chunk)
       operation.desiredKeys = desiredKeys
       if let diagnosticDeadline { configureDiagnosticTimeout(operation, deadline: diagnosticDeadline) }
-      var coverage = DiagnosticFetchCoverage(ids: chunk)
+      var validation = RecordFetchValidation(ids: chunk)
       operation.perRecordCompletionBlock = { record, recordID, recordError in
         cloudWorkQueue.async {
-          if diagnosticDeadline != nil {
-            let matchesRequest = coverage.observe(callbackID: recordID, returnedRecordID: record?.recordID)
-            let issue = diagnosticRecordFetchError(recordError, hasRecord: record != nil, hasRecordID: recordID != nil)
-            if !matchesRequest {
-              lastError = NSError(domain: "SongBriefCloudInventory", code: 3,
-                                  userInfo: [NSLocalizedDescriptionKey: "CloudKit returned a duplicate, unexpected or mismatched record callback."])
-            } else if let issue {
-              lastError = issue
-            } else if let record, let recordID {
-              results[recordID] = record
-            }
-          } else if let record, let recordID {
+          if validation.observe(record: record, recordID: recordID, error: recordError),
+             let record, let recordID {
             results[recordID] = record
           }
         }
       }
       operation.fetchRecordsCompletionBlock = { _, error in
         cloudWorkQueue.async {
-          if let error, !isMissingItemError(error) {
-            diagnostic("snapshot_fetch_error", errorDetails(error))
-            lastError = error
-          }
-          if diagnosticDeadline != nil, !coverage.isComplete, lastError == nil {
-            lastError = NSError(domain: "SongBriefCloudInventory", code: 4,
-                                userInfo: [NSLocalizedDescriptionKey: "CloudKit did not return one valid callback for every requested record."])
+          if let issue = validation.resultError(operationError: error) {
+            diagnostic("snapshot_fetch_error", errorDetails(issue))
+            if lastError == nil { lastError = issue }
           }
           group.leave()
         }

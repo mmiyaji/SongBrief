@@ -9,20 +9,7 @@ final class RunnerTests: XCTestCase {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
-    let dates = ["2026-01-01", "2026-01-02"]
-    var states: [[String: Any]] = []
-    var summaries: [[String: Any]] = []
-    for date in dates {
-      let url = dir.appendingPathComponent("\(date).json")
-      let summary: [String: Any] = ["dateKey": date, "capturedAtMillis": 1]
-      let snapshot: [String: Any] = ["dateKey": date, "capturedAtMillis": 1, "tracks": []]
-      try JSONSerialization.data(withJSONObject: snapshot).write(to: url)
-      let values = try url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-      states.append(["dateKey": date, "modifiedMillis": Int(try XCTUnwrap(values.contentModificationDate).timeIntervalSince1970 * 1000), "sizeBytes": try XCTUnwrap(values.fileSize)])
-      summaries.append(summary)
-    }
-    let index: [String: Any] = ["version": 1, "files": states, "snapshots": summaries]
-    try JSONSerialization.data(withJSONObject: index).write(to: dir.appendingPathComponent("_snapshot_index_v1.json"))
+    try writeIndexedSnapshotHistory(in: dir)
     let first = try XCTUnwrap(SnapshotFileStore.readSnapshotHistoryJSON(
       detailedLimit: 400, offset: 0, batchSize: 1, expectedRevision: nil, directoryOverride: dir
     ))
@@ -33,6 +20,108 @@ final class RunnerTests: XCTestCase {
     XCTAssertNil(SnapshotFileStore.readSnapshotHistoryJSON(
       detailedLimit: 400, offset: 1, batchSize: 1, expectedRevision: revision, directoryOverride: dir
     ))
+  }
+
+  func testCloudDeletionWithoutMatchingSnapshotsPreservesPagedHistory() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer {
+      SnapshotFileStore.releaseSnapshotHistoryReadCache()
+      try? FileManager.default.removeItem(at: dir)
+    }
+    try writeIndexedSnapshotHistory(in: dir)
+    let first = try XCTUnwrap(SnapshotFileStore.readSnapshotHistoryJSON(
+      detailedLimit: 400, offset: 0, batchSize: 1, expectedRevision: nil, directoryOverride: dir
+    ))
+    let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: first) as? [String: Any])
+    let revision = try XCTUnwrap(envelope["revision"] as? String)
+
+    XCTAssertTrue(SnapshotFileStore.deleteSnapshots(
+      olderThan: "2026-01-01", capturedAtOrBefore: nil, directoryOverride: dir
+    ))
+
+    let last = try XCTUnwrap(SnapshotFileStore.readSnapshotHistoryJSON(
+      detailedLimit: 400, offset: 1, batchSize: 1, expectedRevision: revision, directoryOverride: dir
+    ))
+    let lastEnvelope = try XCTUnwrap(JSONSerialization.jsonObject(with: last) as? [String: Any])
+    XCTAssertEqual(lastEnvelope["dates"] as? [String], ["2026-01-02"])
+  }
+
+  func testCloudTimestampCutoffDeletesThroughBoundaryAndUpdatesIndex() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try writeIndexedSnapshotHistory(in: dir, captureTimes: [99, 100, 101])
+
+    XCTAssertTrue(SnapshotFileStore.deleteSnapshots(
+      olderThan: nil, capturedAtOrBefore: 100, directoryOverride: dir
+    ))
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("2026-01-01.json").path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("2026-01-02.json").path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("2026-01-03.json").path))
+    let data = try XCTUnwrap(SnapshotFileStore.readSnapshotHistoryJSON(
+      detailedLimit: 0, offset: 0, batchSize: 4, expectedRevision: nil, directoryOverride: dir
+    ))
+    let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    XCTAssertEqual(envelope["dates"] as? [String], ["2026-01-03"])
+  }
+
+  func testCloudTimestampCutoffWithMissingTimestampLeavesFilesIntact() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try writeIndexedSnapshotHistory(in: dir, captureTimes: [99, nil])
+    let urls = ["2026-01-01.json", "2026-01-02.json", "_snapshot_index_v1.json"].map {
+      dir.appendingPathComponent($0)
+    }
+    let original = try urls.map { try Data(contentsOf: $0) }
+
+    XCTAssertFalse(SnapshotFileStore.deleteSnapshots(
+      olderThan: nil, capturedAtOrBefore: 100, directoryOverride: dir
+    ))
+
+    XCTAssertEqual(try urls.map { try Data(contentsOf: $0) }, original)
+  }
+
+  func testCloudDeletionWithoutMatchingSnapshotsRepairsStaleIndex() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try writeIndexedSnapshotHistory(in: dir)
+    try FileManager.default.removeItem(at: dir.appendingPathComponent("2026-01-01.json"))
+    XCTAssertNil(SnapshotFileStore.readSnapshotHistoryJSON(
+      detailedLimit: 0, offset: 0, batchSize: 4, expectedRevision: nil, directoryOverride: dir
+    ))
+
+    XCTAssertTrue(SnapshotFileStore.deleteSnapshots(
+      olderThan: "2026-01-01", capturedAtOrBefore: nil, directoryOverride: dir
+    ))
+
+    let data = try XCTUnwrap(SnapshotFileStore.readSnapshotHistoryJSON(
+      detailedLimit: 0, offset: 0, batchSize: 4, expectedRevision: nil, directoryOverride: dir
+    ))
+    let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    XCTAssertEqual(envelope["dates"] as? [String], ["2026-01-02"])
+  }
+
+  private func writeIndexedSnapshotHistory(in dir: URL, captureTimes: [Int?] = [1, 1]) throws {
+    var states: [[String: Any]] = []
+    var summaries: [[String: Any]] = []
+    for (index, capturedAt) in captureTimes.enumerated() {
+      let date = String(format: "2026-01-%02d", index + 1)
+      let url = dir.appendingPathComponent("\(date).json")
+      var summary: [String: Any] = ["dateKey": date]
+      if let capturedAt { summary["capturedAtMillis"] = capturedAt }
+      var snapshot = summary
+      snapshot["tracks"] = []
+      try JSONSerialization.data(withJSONObject: snapshot).write(to: url)
+      let values = try url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+      states.append(["dateKey": date, "modifiedMillis": Int(try XCTUnwrap(values.contentModificationDate).timeIntervalSince1970 * 1000), "sizeBytes": try XCTUnwrap(values.fileSize)])
+      summaries.append(summary)
+    }
+    let index: [String: Any] = ["version": 1, "files": states, "snapshots": summaries]
+    try JSONSerialization.data(withJSONObject: index).write(to: dir.appendingPathComponent("_snapshot_index_v1.json"))
   }
 
   func testSnapshotBatchRejectsOversizedDetailBeforeReading() throws {
