@@ -89,6 +89,11 @@ ListeningEventProjection projectListeningEvents({
   for (var i = 1; i < history.snapshots.length; i++) {
     final previous = history.snapshots[i - 1];
     final current = history.snapshots[i];
+    // Most intervals hold no supplemental event. Skip their counter
+    // comparison; unconsumed events stay uncovered exactly as before.
+    if (!_hasIntervalEvent(sorted, previous.capturedAt, current.capturedAt)) {
+      continue;
+    }
     final delta = listeningActivityDelta(previous: previous, current: current);
     if (delta == null || (dailyOnly && delta.observedDays != 1)) continue;
     if (!current.capturedAt.isAfter(previous.capturedAt)) continue;
@@ -188,6 +193,26 @@ String _titleArtistKey(String title, String artist) =>
 bool _unknownAlbum(String album) {
   final value = _normalize(album);
   return value.isEmpty || value == 'unknown album';
+}
+
+/// Whether the interval would collect any event: one played after [previous]
+/// up to [current], or a same-day observation confirmed after [current].
+bool _hasIntervalEvent(
+  List<SupplementalListeningEvent> sorted,
+  DateTime previous,
+  DateTime current,
+) {
+  var j = _lowerBound(sorted, previous);
+  while (j < sorted.length && !sorted[j].playedAt.isAfter(previous)) {
+    j++;
+  }
+  if (j < sorted.length && !sorted[j].playedAt.isAfter(current)) return true;
+  for (var k = _lowerBound(sorted, current); k < sorted.length; k++) {
+    final event = sorted[k];
+    if (!_sameLocalDay(event.playedAt, current)) break;
+    if (event.isObservation && event.playedAt.isAfter(current)) return true;
+  }
+  return false;
 }
 
 int _lowerBound(List<SupplementalListeningEvent> events, DateTime time) {

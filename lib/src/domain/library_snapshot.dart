@@ -469,21 +469,50 @@ Iterable<_CounterChange> _counterChanges(
   Map<String, TrackCounterSnapshot> currentTracks,
   DateTime previousCapturedAt,
 ) sync* {
-  final previousBySong = <String, List<TrackCounterSnapshot>>{};
-  for (final track in previousTracks.values) {
-    final song = _songIdentity(track);
-    if (song != null) previousBySong.putIfAbsent(song, () => []).add(track);
-  }
-  final currentBySong = <String, List<TrackCounterSnapshot>>{};
+  // Only songs with a changed or newly visible counter can contribute. Find
+  // them with cheap ID lookups first; normalizing every title in a large
+  // library for every snapshot pair made opening the overview stall.
   final perId = <TrackCounterSnapshot>[];
+  final touchedSongs = <String>{};
+  final touchedTitles = <String>{};
   for (final track in currentTracks.values) {
+    final baseline = previousTracks[track.id];
+    final changed = baseline == null
+        ? (track.lastPlayedAt?.isAfter(previousCapturedAt) ?? false)
+        : track.playCount != baseline.playCount ||
+              track.skipCount != baseline.skipCount;
+    if (!changed) continue;
     final song = _songIdentity(track);
     if (song == null) {
-      perId.add(track);
+      if (baseline != null) perId.add(track);
     } else {
-      currentBySong.putIfAbsent(song, () => []).add(track);
+      touchedSongs.add(song);
+      touchedTitles.add(track.title);
     }
   }
+  if (touchedSongs.isEmpty) {
+    yield* _perIdChanges(perId, previousTracks);
+    return;
+  }
+  // Group the other replicas of touched songs. iCloud copies a song's
+  // metadata verbatim to every device, so an exact title match is a cheap
+  // filter before the normalized identity is built.
+  Map<String, List<TrackCounterSnapshot>> group(
+    Iterable<TrackCounterSnapshot> tracks,
+  ) {
+    final bySong = <String, List<TrackCounterSnapshot>>{};
+    for (final track in tracks) {
+      if (!touchedTitles.contains(track.title)) continue;
+      final song = _songIdentity(track);
+      if (song != null && touchedSongs.contains(song)) {
+        bySong.putIfAbsent(song, () => []).add(track);
+      }
+    }
+    return bySong;
+  }
+
+  final previousBySong = group(previousTracks.values);
+  final currentBySong = group(currentTracks.values);
 
   for (final MapEntry(key: song, value: group) in currentBySong.entries) {
     final baselines = <String, TrackCounterSnapshot>{
@@ -533,7 +562,14 @@ Iterable<_CounterChange> _counterChanges(
     );
   }
 
-  for (final track in perId) {
+  yield* _perIdChanges(perId, previousTracks);
+}
+
+Iterable<_CounterChange> _perIdChanges(
+  List<TrackCounterSnapshot> tracks,
+  Map<String, TrackCounterSnapshot> previousTracks,
+) sync* {
+  for (final track in tracks) {
     final baseline = previousTracks[track.id];
     if (baseline == null) continue;
     yield _CounterChange(
@@ -624,7 +660,15 @@ String _trackCounterIdentity(TrackCounterSnapshot track) {
 final _trackCounterWhitespace = RegExp(r'\s+');
 
 String _normalizeTrackCounterIdentityPart(String value) {
-  return value.trim().toLowerCase().replaceAll(_trackCounterWhitespace, ' ');
+  final lower = value.trim().toLowerCase();
+  // Most titles have single spaces only; skip the regex scan for them.
+  return lower.contains('  ') ||
+          lower.contains('\t') ||
+          lower.contains('\n') ||
+          lower.contains('\r') ||
+          lower.contains('\u3000')
+      ? lower.replaceAll(_trackCounterWhitespace, ' ')
+      : lower;
 }
 
 String snapshotDateKey(DateTime date) {

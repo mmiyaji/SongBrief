@@ -16,6 +16,95 @@ import 'package:songbrief/src/settings/music_data_preferences_storage.dart';
 import 'package:songbrief/src/settings/supplemental_history_preferences.dart';
 
 void main() {
+  testWidgets('top gains open songs counted under another device ID', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final playTime = now.subtract(const Duration(minutes: 5));
+    LibraryTrack song(String id, String title, int plays) => _track(
+      id,
+      title == 'Gain one' ? 1 : 2,
+      plays: plays,
+      title: title,
+      playedAt: plays > 10 ? playTime : yesterday,
+    );
+    // This device owns the 'own-' IDs. The second song was played on the
+    // other device and so far only rose under that device's ID.
+    final overview = LibraryOverview.fromTracks([
+      song('own-1', 'Gain one', 11),
+      song('own-2', 'Gain two', 10),
+    ], isDemo: false);
+    final history = SnapshotHistory(
+      snapshots: [
+        DailyLibrarySnapshot.fromOverview(
+          LibraryOverview.fromTracks([
+            song('own-1', 'Gain one', 10),
+            song('other-1', 'Gain one', 10),
+            song('own-2', 'Gain two', 10),
+            song('other-2', 'Gain two', 10),
+          ], isDemo: false),
+          capturedAt: yesterday.add(const Duration(hours: 12)),
+        ),
+        DailyLibrarySnapshot.fromOverview(
+          LibraryOverview.fromTracks([
+            song('own-1', 'Gain one', 11),
+            song('other-1', 'Gain one', 10),
+            song('own-2', 'Gain two', 10),
+            song('other-2', 'Gain two', 11),
+          ], isDemo: false),
+          capturedAt: now,
+        ),
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+        trackArtworkProvider.overrideWith((ref, id) async => null),
+        homeSectionProvider.overrideWith(() => _OverviewHomeSection()),
+        appLanguageProvider.overrideWith(() => _EnglishLanguage()),
+        musicStatsControllerProvider.overrideWith(
+          () => _FixedStats(_stats(overview, history)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const SongBriefApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final heading = find.text('Top gains since previous record');
+    await tester.ensureVisible(heading);
+    await tester.pumpAndSettle();
+    Finder row(String title) => find.descendant(
+      of: find.ancestor(of: heading, matching: find.byType(Column)).first,
+      matching: find.text(title),
+    );
+    expect(row('Gain one'), findsOneWidget);
+    expect(row('Gain two'), findsOneWidget);
+    for (final title in ['Gain one', 'Gain two']) {
+      expect(
+        find.ancestor(of: row(title), matching: find.byType(InkWell)),
+        findsWidgets,
+        reason: '$title should open its library track',
+      );
+    }
+    expect(
+      tester.getTopLeft(row('Gain one')).dx,
+      tester.getTopLeft(row('Gain two')).dx,
+    );
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('trend does not count or flag a late mirrored update', (
     tester,
   ) async {
@@ -357,9 +446,10 @@ LibraryTrack _track(
   int catalogId, {
   required int plays,
   DateTime? playedAt,
+  String title = 'Native song',
 }) => LibraryTrack(
   id: id,
-  title: 'Native song',
+  title: title,
   artist: 'Activity artist',
   albumTitle: 'Activity album',
   appleMusicStoreId: catalogId.toString(),

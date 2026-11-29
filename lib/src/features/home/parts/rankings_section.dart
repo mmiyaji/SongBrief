@@ -985,12 +985,16 @@ List<_RankingInsightItem> _rankingItemsFromDeltas(
 ) {
   final items = <_RankingInsightItem>[];
   for (final delta in deltas) {
-    if (delta.playDelta <= 0 || overview.trackById(delta.id) == null) {
+    // The delta can carry another device's ID for the same song.
+    final track = delta.playDelta <= 0
+        ? null
+        : _libraryTrackForDelta(overview, delta);
+    if (track == null) {
       continue;
     }
     items.add(
       _RankingInsightItem(
-        trackId: delta.id,
+        trackId: track.id,
         title: delta.title,
         subtitle: '${delta.artist} - ${delta.albumTitle}',
         value: delta.playDelta,

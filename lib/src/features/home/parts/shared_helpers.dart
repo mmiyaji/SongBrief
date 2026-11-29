@@ -2515,6 +2515,10 @@ List<_ActivityHeatmapDay> _activityHeatmapDays({
 
   if (history.snapshots.length >= 2) {
     for (var index = 1; index < history.snapshots.length; index++) {
+      // Days before the heatmap are never shown; skip comparing them.
+      if (_localDateOnly(history.snapshots[index].capturedAt).isBefore(start)) {
+        continue;
+      }
       final delta = listeningActivityDelta(
         previous: history.snapshots[index - 1],
         current: history.snapshots[index],

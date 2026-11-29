@@ -2020,6 +2020,16 @@ List<LibraryTrack> _libraryTracksForDelta(
   ];
 }
 
+/// The library track for a delta. Its ID can belong to another device's copy
+/// of the song, so fall back to matching metadata.
+LibraryTrack? _libraryTrackForDelta(
+  LibraryOverview overview,
+  TrackCounterDelta delta,
+) {
+  final candidates = _libraryTracksForDelta(overview, delta);
+  return candidates.isEmpty ? null : candidates.first;
+}
+
 class _ActivityCalendarArtwork extends ConsumerWidget {
   const _ActivityCalendarArtwork({required this.overview, required this.track});
   final LibraryOverview overview;

@@ -795,7 +795,7 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: _SnapshotDeltaRow(
                   delta: track,
-                  track: overview.trackById(track.id),
+                  track: _libraryTrackForDelta(overview, track),
                 ),
               ),
             ),
@@ -1120,23 +1120,6 @@ class _SnapshotTrendChart extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (supplementalEvents.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 26, top: 2),
-                child: Text(
-                  _t(
-                    context,
-                    'Includes confirmed history',
-                    '確認済み履歴を含む',
-                    zh: '包含已确认的播放记录',
-                    ko: '확인된 재생 기록 포함',
-                  ),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
             if (values.any((value) => value.possibleDelayedDuplicates > 0))
               Padding(
                 padding: const EdgeInsets.only(left: 26, top: 2),
@@ -1302,16 +1285,24 @@ class _SnapshotDeltaRow extends StatelessWidget {
             fontWeight: FontWeight.w900,
           ),
         ),
+        // Reserve the chevron's width so counts line up on every row.
         if (track != null)
           Icon(
             Icons.chevron_right_rounded,
             color: theme.colorScheme.onSurfaceVariant,
-          ),
+          )
+        else
+          const SizedBox(width: 24),
       ],
+    );
+    // Same inset whether or not the row opens a detail sheet.
+    final padded = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      child: content,
     );
 
     if (track == null) {
-      return content;
+      return padded;
     }
 
     return Material(
@@ -1319,10 +1310,7 @@ class _SnapshotDeltaRow extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () => _showTrackDetailSheet(context, track!),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-          child: content,
-        ),
+        child: padded,
       ),
     );
   }
