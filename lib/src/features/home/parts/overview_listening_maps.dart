@@ -877,16 +877,18 @@ Set<int> _visibleReleaseYears({
 
 enum _ActivityHeatmapView { calendar, weekdays, highlights }
 
-// Web shares its event loop with rendering. Populate the weak delta cache in
-// small batches so opening the calendar does not compare an entire history
-// in one synchronous build. Native builds also benefit from yielding here.
+// Populate the weak delta cache in small batches so neither the calendar nor
+// the first switch to the overview compares an entire history in one
+// synchronous build on the UI thread. The home screen keeps this running as
+// soon as a loaded history exists; the calendar also waits on it. Newest
+// intervals go first because the overview's trend and heatmap use them.
 final _calendarHistoryReadyProvider = FutureProvider.autoDispose
     .family<void, SnapshotHistory>((ref, history) async {
       var cancelled = false;
       ref.onDispose(() => cancelled = true);
       await Future<void>.delayed(Duration.zero);
       final budget = Stopwatch()..start();
-      for (var i = 1; i < history.snapshots.length; i++) {
+      for (var i = history.snapshots.length - 1; i >= 1; i--) {
         if (cancelled) return;
         listeningActivityDelta(
           previous: history.snapshots[i - 1],

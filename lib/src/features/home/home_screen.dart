@@ -537,6 +537,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ? ref.watch(startupOverviewProvider)
         : null;
     final stats = state.value ?? startupOverview;
+    // Compare snapshot pairs in idle-time batches as soon as the full history
+    // is loaded, so the first overview switch reads cached deltas. Listening
+    // keeps the warm-up alive without rebuilding the home screen.
+    final loadedHistory = state.value?.snapshotHistory;
+    if (loadedHistory != null && loadedHistory.snapshots.length >= 2) {
+      ref.listen(_calendarHistoryReadyProvider(loadedHistory), (_, _) {});
+    }
     ref.listen(manualStatsRefreshFailureProvider, (_, failure) {
       if (failure == null) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
