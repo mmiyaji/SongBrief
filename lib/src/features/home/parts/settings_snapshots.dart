@@ -696,7 +696,7 @@ class _PrivateDiagnosticButtonsState extends State<_PrivateDiagnosticButtons> {
             bytes: Uint8List.fromList(
               utf8.encode(const JsonEncoder.withIndent('  ').convert(data)),
             ),
-            fileName: 'songbrief-private-cloud-storage.json',
+            fileName: _supportLogFileName('private-cloud-storage', 'json'),
             mimeType: 'application/json',
           );
         } else {
@@ -707,7 +707,9 @@ class _PrivateDiagnosticButtonsState extends State<_PrivateDiagnosticButtons> {
           await SharePlus.instance.share(
             ShareParams(
               files: [XFile(archivePath, mimeType: 'application/x-ndjson')],
-              fileNameOverrides: ['songbrief-private-cloud-storage.jsonl'],
+              fileNameOverrides: [
+                _supportLogFileName('private-cloud-storage', 'jsonl'),
+              ],
               sharePositionOrigin: origin,
             ),
           );
@@ -727,7 +729,9 @@ class _PrivateDiagnosticButtonsState extends State<_PrivateDiagnosticButtons> {
         final result = await SharePlus.instance.share(
           ShareParams(
             files: [XFile(archivePath, mimeType: 'application/x-ndjson')],
-            fileNameOverrides: ['songbrief-private-snapshots.jsonl'],
+            fileNameOverrides: [
+              _supportLogFileName('private-snapshots', 'jsonl'),
+            ],
             sharePositionOrigin: origin,
           ),
         );
@@ -838,7 +842,7 @@ Future<void> _saveStartupDiagnostics(BuildContext context) async {
     await _shareFileForSaving(
       context,
       bytes: Uint8List.fromList(utf8.encode(content)),
-      fileName: 'songbrief-startup-diagnostics.jsonl',
+      fileName: _supportLogFileName('startup-diagnostics', 'jsonl'),
       mimeType: 'application/x-ndjson',
     );
   } on Object {
@@ -883,7 +887,7 @@ Future<void> _saveListeningDiagnostics(
     await _shareFileForSaving(
       context,
       bytes: Uint8List.fromList(utf8.encode(content)),
-      fileName: 'songbrief-listening-diagnostics.json',
+      fileName: _supportLogFileName('listening-diagnostics', 'json'),
       mimeType: 'application/json',
     );
   } on Object {
@@ -1327,12 +1331,11 @@ Future<void> _saveSnapshotRefreshLogs(
       ref.invalidate(snapshotRefreshDiagnosticsProvider);
       return;
     }
-    final timestamp = DateFormat('yyyyMMdd-HHmm').format(DateTime.now());
-    final fileName = 'songbrief-background-log-$timestamp';
+    final fileName = _supportLogFileName('background-log', 'jsonl');
     final saved = await _shareFileForSaving(
       context,
       bytes: Uint8List.fromList(utf8.encode(content)),
-      fileName: '$fileName.jsonl',
+      fileName: fileName,
       mimeType: 'text/plain',
     );
     if (!context.mounted) {
@@ -1344,10 +1347,10 @@ Future<void> _saveSnapshotRefreshLogs(
           saved
               ? _t(
                   context,
-                  'Saved $fileName.jsonl.',
-                  '$fileName.jsonl を保存しました。',
-                  zh: '已保存 $fileName.jsonl。',
-                  ko: '$fileName.jsonl 저장됨.',
+                  'Saved $fileName.',
+                  '$fileName を保存しました。',
+                  zh: '已保存 $fileName。',
+                  ko: '$fileName 저장됨.',
                 )
               : _t(
                   context,
@@ -1377,4 +1380,11 @@ Future<void> _saveSnapshotRefreshLogs(
       ),
     );
   }
+}
+
+/// Support exports are saved repeatedly and compared across devices, so each
+/// file gets its local save time (to the second) instead of a fixed name.
+String _supportLogFileName(String kind, String extension) {
+  final timestamp = DateFormat('yyyyMMdd-HHmmss').format(DateTime.now());
+  return 'songbrief-$kind-$timestamp.$extension';
 }
