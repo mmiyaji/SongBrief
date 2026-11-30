@@ -400,54 +400,30 @@ class _TopTrackLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.14),
+    return Row(
+      children: [
+        Icon(Icons.equalizer, color: theme.colorScheme.primary, size: 20),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _t(context, 'Top song', 'トップ曲'),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              _EllipsisTextWithTooltip(
+                entry.title,
+                style: theme.textTheme.titleMedium,
+              ),
+            ],
+          ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.equalizer,
-                color: theme.colorScheme.primary,
-                size: 19,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _t(context, 'Top song', 'トップ曲'),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  _EllipsisTextWithTooltip(
-                    entry.title,
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }
@@ -641,7 +617,7 @@ class _SnapshotStatusPanel extends ConsumerWidget {
             if (historyPending) ...[
               const SizedBox(height: 12),
               Text(
-                _t(context, 'Listening record trend', '聴取記録の推移'),
+                _t(context, 'Listening record trend', '再生回数の推移'),
                 style: theme.textTheme.labelLarge,
               ),
               const SizedBox(height: 10),
@@ -700,10 +676,10 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                     Text(
                       _t(
                         context,
-                        'Last recorded $latestDate - ${_snapshotSourceLabel(context, latest.source)}',
-                        '最終記録 $latestDate ・ ${_snapshotSourceLabel(context, latest.source)}',
-                        zh: '最后记录 $latestDate · ${_snapshotSourceLabel(context, latest.source)}',
-                        ko: '마지막 기록 $latestDate · ${_snapshotSourceLabel(context, latest.source)}',
+                        'Last recorded $latestDate',
+                        '最終記録 $latestDate',
+                        zh: '最后记录 $latestDate',
+                        ko: '마지막 기록 $latestDate',
                       ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
@@ -738,16 +714,16 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                       : _dayCountLabel(context, observedDays),
                 ),
                 _SnapshotMetric(
-                  label: _t(context, 'New plays', '増加再生'),
+                  label: _t(context, 'New plays', '再生回数'),
                   value: delta == null && history.previous != null
                       ? '—'
-                      : number.format(delta?.totalPlayDelta ?? 0),
+                      : '+${number.format(delta?.totalPlayDelta ?? 0)}',
                 ),
                 _SnapshotMetric(
-                  label: _t(context, 'New skips', '増加スキップ'),
+                  label: _t(context, 'New skips', 'スキップ回数'),
                   value: delta == null && history.previous != null
                       ? '—'
-                      : number.format(delta?.totalSkipDelta ?? 0),
+                      : '+${number.format(delta?.totalSkipDelta ?? 0)}',
                 ),
               ];
 
@@ -783,7 +759,7 @@ class _SnapshotStatusPanel extends ConsumerWidget {
           if (topDeltas.isNotEmpty) ...[
             const SizedBox(height: 14),
             Text(
-              _t(context, 'Top gains since previous record', '前回の記録からの増加上位'),
+              _t(context, 'Top gains since previous record', '再生回数が増えた曲'),
               style: theme.textTheme.labelLarge?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w800,
@@ -852,65 +828,51 @@ class _SnapshotSyncStatusLine extends StatelessWidget {
           );
     final warning = daysSinceLatest >= 3;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: warning
-              ? theme.colorScheme.error.withValues(alpha: 0.35)
-              : theme.colorScheme.outlineVariant.withValues(alpha: 0.55),
+    return Row(
+      children: [
+        Icon(
+          warning
+              ? Icons.history_toggle_off_rounded
+              : cloudSyncEnabled
+              ? Icons.cloud_outlined
+              : Icons.cloud_off_outlined,
+          size: 20,
+          color: warning ? theme.colorScheme.error : theme.colorScheme.primary,
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            Icon(
-              warning
-                  ? Icons.history_toggle_off_rounded
-                  : Icons.cloud_done_outlined,
-              size: 20,
-              color: warning
-                  ? theme.colorScheme.error
-                  : theme.colorScheme.primary,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    recordLabel,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _syncStatusDetail(context, syncLabel, state.lastAttemptAt),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                recordLabel,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
-            if (cloudSyncEnabled)
-              IconButton(
-                tooltip: _t(context, 'Sync now', '今すぐ同期'),
-                onPressed: onSync,
-                icon: state.isSyncing
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.sync_rounded),
+              const SizedBox(height: 2),
+              Text(
+                syncLabel,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-          ],
+            ],
+          ),
         ),
-      ),
+        if (cloudSyncEnabled)
+          IconButton(
+            tooltip: _t(context, 'Sync now', '今すぐ同期'),
+            onPressed: onSync,
+            icon: state.isSyncing
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.sync_rounded),
+          ),
+      ],
     );
   }
 }
@@ -955,17 +917,6 @@ String _snapshotSyncResultLabel(
   };
 }
 
-String _syncStatusDetail(
-  BuildContext context,
-  String label,
-  DateTime? attemptedAt,
-) {
-  if (attemptedAt == null) {
-    return label;
-  }
-  return '$label · ${_dateTimeFormat(context).format(attemptedAt)}';
-}
-
 class _SnapshotMetric extends StatelessWidget {
   const _SnapshotMetric({required this.label, required this.value});
 
@@ -984,6 +935,7 @@ class _SnapshotMetric extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
               child: Text(
@@ -1019,29 +971,6 @@ class _SnapshotTrendChart extends ConsumerWidget {
     final isUpdating =
         ref.watch(statsRefreshInFlightProvider) ||
         ref.watch(snapshotSyncStateProvider.select((s) => s.isSyncing));
-    final capturedAt = history.latest?.capturedAt;
-    final capturedAtLabel = capturedAt == null
-        ? null
-        : _dateTimeFormat(context).format(capturedAt);
-    final statusLabel = isUpdating
-        ? capturedAtLabel == null
-              ? _t(context, 'Updating…', '更新中…', zh: '正在更新…', ko: '업데이트 중…')
-              : _t(
-                  context,
-                  'Updating… Showing records as of $capturedAtLabel',
-                  '更新中… 前回 $capturedAtLabel 時点の記録を表示',
-                  zh: '正在更新… 显示截至 $capturedAtLabel 的记录',
-                  ko: '업데이트 중… $capturedAtLabel 기준 기록 표시',
-                )
-        : capturedAtLabel == null
-        ? null
-        : _t(
-            context,
-            'Library records as of $capturedAtLabel',
-            '登録曲の記録: $capturedAtLabel 時点',
-            zh: '资料库记录截至 $capturedAtLabel',
-            ko: '보관함 기록 기준 $capturedAtLabel',
-          );
     final number = _numberFormat(context);
     final projection = projectListeningEvents(
       history: history,
@@ -1060,112 +989,89 @@ class _SnapshotTrendChart extends ConsumerWidget {
       (current, value) => value.playDelta > current ? value.playDelta : current,
     );
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.38,
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.34),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.stacked_bar_chart_rounded,
-                  size: 18,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _t(context, 'Listening record trend', '聴取記録の推移'),
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-                if (isUpdating)
-                  SizedBox.square(
-                    key: const ValueKey('snapshot-trend-updating'),
-                    dimension: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: theme.colorScheme.primary,
-                      semanticsLabel: _t(
-                        context,
-                        'Updating',
-                        '更新中',
-                        zh: '正在更新',
-                        ko: '업데이트 중',
-                      ),
-                    ),
-                  ),
-              ],
+            Icon(
+              Icons.stacked_bar_chart_rounded,
+              size: 18,
+              color: theme.colorScheme.primary,
             ),
-            if (statusLabel != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 26, top: 2),
-                child: Text(
-                  statusLabel,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _t(context, 'Listening record trend', '聴取記録の推移'),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w900,
                 ),
               ),
-            if (values.any((value) => value.possibleDelayedDuplicates > 0))
-              Padding(
-                padding: const EdgeInsets.only(left: 26, top: 2),
-                child: Text(
-                  _t(
+            ),
+            if (isUpdating)
+              SizedBox.square(
+                key: const ValueKey('snapshot-trend-updating'),
+                dimension: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: theme.colorScheme.primary,
+                  semanticsLabel: _t(
                     context,
-                    'Some plays may be counted twice.',
-                    '再生数に重複の可能性があります。',
-                    zh: '播放次数可能存在重复计数。',
-                    ko: '재생 횟수가 중복 집계되었을 수 있습니다.',
-                  ),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            const SizedBox(height: 12),
-            if (values.isEmpty)
-              Text(
-                _t(
-                  context,
-                  'Trend bars appear after records from two or more days are available.',
-                  '2日分以上の記録がたまると推移を表示します。',
-                ),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              )
-            else
-              ...values.map(
-                (value) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _SnapshotTrendBar(
-                    key: ValueKey('snapshot-trend-${value.label}'),
-                    value: value,
-                    maxPlayDelta: maxPlayDelta,
-                    trailing:
-                        '+${number.format(value.playDelta)}${value.possibleDelayedDuplicates > 0 && !value.uncertaintyAttributionChanged ? '*' : ''}',
+                    'Updating',
+                    '更新中',
+                    zh: '正在更新',
+                    ko: '업데이트 중',
                   ),
                 ),
               ),
           ],
         ),
-      ),
+        if (values.any((value) => value.possibleDelayedDuplicates > 0))
+          Padding(
+            padding: const EdgeInsets.only(left: 26, top: 2),
+            child: Text(
+              _t(
+                context,
+                'Some plays may be counted twice.',
+                '再生数に重複の可能性があります。',
+                zh: '播放次数可能存在重复计数。',
+                ko: '재생 횟수가 중복 집계되었을 수 있습니다.',
+              ),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        const SizedBox(height: 12),
+        if (values.isEmpty)
+          Text(
+            _t(
+              context,
+              'Two days of records are needed.',
+              '表示には2日分の記録が必要です。',
+              zh: '需要两天的收听记录。',
+              ko: '이틀간의 청취 기록이 필요합니다.',
+            ),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          )
+        else
+          ...values.map(
+            (value) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _SnapshotTrendBar(
+                key: ValueKey('snapshot-trend-${value.label}'),
+                value: value,
+                maxPlayDelta: maxPlayDelta,
+                trailing:
+                    '+${number.format(value.playDelta)}${value.possibleDelayedDuplicates > 0 && !value.uncertaintyAttributionChanged ? '*' : ''}',
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

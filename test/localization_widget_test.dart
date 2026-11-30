@@ -218,7 +218,6 @@ const _expectedEnglish = <HomeSection, List<String>>{
     'Library browser',
     'Songs',
     'Playlists',
-    'Searchable track details with play controls',
     'Sort',
   ],
   HomeSection.settings: [
@@ -238,7 +237,7 @@ const _expectedJapanese = <HomeSection, List<String>>{
   HomeSection.playing: ['再生中', '再生傾向', '最近再生した曲', '再生回数'],
   HomeSection.overview: ['概要', '総再生回数', '日々の聴取記録', 'ライブラリ分布', 'リスニング洞察'],
   HomeSection.rankings: ['ランキング', 'トップ曲', '曲', 'アーティスト', 'アルバム', '最近'],
-  HomeSection.library: ['ライブラリ', '曲', 'プレイリスト', '検索可能な曲詳細と再生コントロール', '並び替え'],
+  HomeSection.library: ['ライブラリ', '曲', 'プレイリスト', '並び替え'],
   HomeSection.settings: [
     '設定',
     '外観と言語',

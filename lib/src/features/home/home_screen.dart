@@ -1383,13 +1383,17 @@ class _Header extends StatelessWidget {
                   ),
                 ],
               ),
-              if (!isSettings && selectedSection != HomeSection.rankings) ...[
+              if (!isSettings &&
+                  _labelsDemo(overview) &&
+                  !screenshotModeEnabled) ...[
                 const SizedBox(height: 6),
                 Text(
-                  _sectionSubtitle(
+                  _t(
                     context,
-                    selectedSection,
-                    _labelsDemo(overview),
+                    'Demo library',
+                    'デモライブラリ',
+                    zh: '演示资料库',
+                    ko: '데모 라이브러리',
                   ),
                   style: theme.textTheme.titleSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,

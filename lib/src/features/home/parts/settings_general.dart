@@ -131,10 +131,10 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
         final size = _byteSizeLabel(_currentCacheUsage().bytes);
         return _t(
           context,
-          'CSV · JSON · Cache $size',
-          'CSV・JSON・キャッシュ $size',
-          zh: 'CSV · JSON · 缓存 $size',
-          ko: 'CSV · JSON · 캐시 $size',
+          'Cache $size',
+          'キャッシュ $size',
+          zh: '缓存 $size',
+          ko: '캐시 $size',
         );
       case _SettingsCategory.privacy:
         final enabled = ref.watch(
@@ -152,13 +152,7 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
           ko: '앱 잠금 $lock',
         );
       case _SettingsCategory.about:
-        return _t(
-          context,
-          'Version · Rate the app · Support logs',
-          'バージョン・アプリを評価・サポート用ログ',
-          zh: '版本 · 为应用评分 · 支持日志',
-          ko: '버전 · 앱 평가 · 지원용 로그',
-        );
+        return _t(context, 'Support logs', 'サポート用ログ', zh: '支持日志', ko: '지원용 로그');
     }
   }
 

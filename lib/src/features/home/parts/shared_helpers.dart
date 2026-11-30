@@ -2277,13 +2277,6 @@ String _hoursLabel(int listeningSeconds) {
   return hours.toStringAsFixed(1);
 }
 
-String _snapshotSourceLabel(BuildContext context, String source) {
-  return switch (source) {
-    'background' => _t(context, 'background record', 'バックグラウンド記録'),
-    _ => _t(context, 'app record', 'アプリ記録'),
-  };
-}
-
 String _durationLabel(Duration duration) {
   final minutes = duration.inMinutes.remainder(60).toString();
   final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
@@ -3374,57 +3367,6 @@ MusicLibraryAuthorizationStatus _displayedAuthorizationStatus(
     return MusicLibraryAuthorizationStatus.authorized;
   }
   return stats.authorizationStatus;
-}
-
-String _sectionSubtitle(
-  BuildContext context,
-  HomeSection section,
-  bool isDemo,
-) {
-  final source = isDemo
-      ? _t(context, 'demo library', 'デモライブラリ', zh: '演示资料库', ko: '데모 라이브러리')
-      : _t(
-          context,
-          'Music library',
-          'ミュージックライブラリ',
-          zh: '音乐资料库',
-          ko: '음악 라이브러리',
-        );
-  return switch (section) {
-    HomeSection.playing => _t(
-      context,
-      'Recent playback from the $source',
-      '$source の直近再生トラック',
-      zh: '$source 的最近播放曲目',
-      ko: '$source의 최근 재생 트랙',
-    ),
-    HomeSection.overview => _t(
-      context,
-      'Overview of the $source',
-      '$source の概要',
-      zh: '$source 概览',
-      ko: '$source 개요',
-    ),
-    HomeSection.rankings => _t(
-      context,
-      'Rankings from the $source',
-      '$source のランキング',
-      zh: '$source 排行榜',
-      ko: '$source 순위',
-    ),
-    HomeSection.library => _t(
-      context,
-      'Browse the $source',
-      '$source のブラウズ',
-      zh: '浏览$source',
-      ko: '$source 탐색',
-    ),
-    HomeSection.settings => _t(
-      context,
-      'Access and recording settings',
-      'アクセスと記録設定',
-    ),
-  };
 }
 
 /// Offers [bytes] through the system share sheet, whose "Save to Files" action

@@ -315,14 +315,14 @@ class _PanelHeading extends StatelessWidget {
   const _PanelHeading({
     required this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     this.subtitlePlaceholder,
     this.trailing,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final Widget? subtitlePlaceholder;
   final Widget? trailing;
 
@@ -338,15 +338,17 @@ class _PanelHeading extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(title, style: theme.textTheme.titleLarge),
-              const SizedBox(height: 2),
-              subtitlePlaceholder ??
-                  Text(
-                    subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
+              if (subtitle != null || subtitlePlaceholder != null) ...[
+                const SizedBox(height: 2),
+                subtitlePlaceholder ??
+                    Text(
+                      subtitle!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
+              ],
             ],
           ),
         ),

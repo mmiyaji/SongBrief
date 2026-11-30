@@ -244,8 +244,10 @@ class _LibrarySearchPanel extends StatelessWidget {
             decoration: InputDecoration(
               hintText: _t(
                 context,
-                'Search songs, artists, albums, genres, or playlists',
-                '曲、アーティスト、アルバム、ジャンル、プレイリストを検索',
+                'Search library',
+                'ライブラリを検索',
+                zh: '搜索资料库',
+                ko: '보관함 검색',
               ),
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: query.isEmpty
@@ -280,30 +282,55 @@ class _LibrarySearchPanel extends StatelessWidget {
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
-              Widget modeControl({required double minWidth}) {
+              final compact = constraints.maxWidth < 500;
+              final textScale = MediaQuery.textScalerOf(context).scale(14);
+              Widget modeControl({required double width}) {
+                final fits = width >= 330 && textScale <= 14;
+                final control = SegmentedButton<_LibraryBrowseMode>(
+                  expandedInsets: fits ? EdgeInsets.zero : null,
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                  ),
+                  segments: [
+                    for (final value in _LibraryBrowseMode.values)
+                      ButtonSegment(
+                        value: value,
+                        label: Text(
+                          compact
+                              ? switch (value) {
+                                  _LibraryBrowseMode.artists => _t(
+                                    context,
+                                    'Artists',
+                                    '歌手',
+                                    zh: '艺人',
+                                    ko: '아티스트',
+                                  ),
+                                  _LibraryBrowseMode.playlists => _t(
+                                    context,
+                                    'Lists',
+                                    'リスト',
+                                    zh: '列表',
+                                    ko: '목록',
+                                  ),
+                                  _ => _libraryBrowseModeLabel(context, value),
+                                }
+                              : _libraryBrowseModeLabel(context, value),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                  ],
+                  selected: {mode},
+                  onSelectionChanged: loading
+                      ? null
+                      : (selection) => onModeChanged(selection.first),
+                );
+                if (fits) return control;
                 return SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.hardEdge,
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(minWidth: minWidth),
-                    child: SegmentedButton<_LibraryBrowseMode>(
-                      showSelectedIcon: false,
-                      segments: _LibraryBrowseMode.values
-                          .map(
-                            (value) => ButtonSegment<_LibraryBrowseMode>(
-                              value: value,
-                              icon: Icon(value.icon, size: 18),
-                              label: Text(
-                                _libraryBrowseModeLabel(context, value),
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      selected: {mode},
-                      onSelectionChanged: loading
-                          ? null
-                          : (selection) => onModeChanged(selection.first),
-                    ),
+                    constraints: BoxConstraints(minWidth: width),
+                    child: control,
                   ),
                 );
               }
@@ -350,7 +377,7 @@ class _LibrarySearchPanel extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    modeControl(minWidth: constraints.maxWidth),
+                    modeControl(width: constraints.maxWidth),
                     const SizedBox(height: 12),
                     Align(
                       alignment: Alignment.centerRight,
@@ -364,7 +391,7 @@ class _LibrarySearchPanel extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: modeControl(minWidth: constraints.maxWidth - 234),
+                    child: modeControl(width: constraints.maxWidth - 234),
                   ),
                   const SizedBox(width: 14),
                   SizedBox(width: 220, child: sortControl),
@@ -412,11 +439,6 @@ class _LibraryTrackPanel extends StatelessWidget {
           _PanelHeading(
             icon: Icons.queue_music_rounded,
             title: _t(context, 'Songs', '曲'),
-            subtitle: _t(
-              context,
-              'Searchable track details with play controls',
-              '検索可能な曲詳細と再生コントロール',
-            ),
           ),
           const SizedBox(height: 12),
           if (totalCount == null)
