@@ -640,49 +640,6 @@ String _playRankBadgeLabel(BuildContext context, int rank) {
   );
 }
 
-class _PlaybackStatusChip extends StatelessWidget {
-  const _PlaybackStatusChip({required this.isPlaying});
-
-  final bool isPlaying;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final foreground = theme.colorScheme.onSurfaceVariant;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              isPlaying
-                  ? Icons.graphic_eq_rounded
-                  : Icons.pause_circle_outline_rounded,
-              size: 16,
-              color: foreground,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              isPlaying
-                  ? _t(context, 'Playing now', '再生中')
-                  : _t(context, 'Paused', '一時停止中'),
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: foreground,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _HeroStatStrip extends ConsumerWidget {
   const _HeroStatStrip({required this.track});
 
@@ -1931,18 +1888,6 @@ class _TrackGroupSheet extends ConsumerWidget {
               ),
             ],
             const SizedBox(height: 14),
-            if (supplemental.isNotEmpty) ...[
-              _SupplementalCountCaption(
-                playCount: supplemental.fold<int>(
-                  0,
-                  (sum, track) => sum + track.playCount,
-                ),
-                undatedTrackCount: supplemental
-                    .where((track) => track.lastPlayedAt == null)
-                    .length,
-              ),
-              const SizedBox(height: 8),
-            ],
             _TrackGroupSummary(
               trackCount: tracks.length,
               totalPlayCount: totalPlayCount,
@@ -2532,7 +2477,6 @@ class _PlaybackControls extends ConsumerWidget {
     final theme = Theme.of(context);
     final state = ref.watch(playbackControllerProvider);
     final busy = state.isBusy;
-    final isActive = state.isTrackActive(track.id, track: track);
     final isPlaying = state.isTrackPlaying(track.id, track: track);
 
     return Wrap(
@@ -2540,7 +2484,6 @@ class _PlaybackControls extends ConsumerWidget {
       runSpacing: 10,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (isActive) _PlaybackStatusChip(isPlaying: isPlaying),
         IconButton.filledTonal(
           onPressed: busy
               ? null

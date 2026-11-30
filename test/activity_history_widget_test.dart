@@ -301,8 +301,9 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       SharedPreferences.setMockInitialValues({});
       final preferences = await SharedPreferences.getInstance();
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
+      final date = DateTime.now();
+      final today = DateTime(date.year, date.month, date.day);
+      final now = DateTime(date.year, date.month, date.day, 12);
       final native = _track('native-42', 42, plays: 8);
       final overview = LibraryOverview.fromTracks([native], isDemo: false);
       final history = _history(native, 8, today, now);

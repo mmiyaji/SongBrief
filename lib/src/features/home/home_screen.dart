@@ -791,7 +791,6 @@ class _MiniPlayerBar extends ConsumerWidget {
     final artwork = ref.watch(trackArtworkProvider(track.id));
     final playback = ref.watch(playbackControllerProvider);
     final busy = playback.isBusy;
-    final isActive = playback.isTrackActive(track.id, track: track);
     final isPlaying = playback.isTrackPlaying(track.id, track: track);
     final colors = theme.colorScheme;
     final isLight = colors.brightness == Brightness.light;
@@ -837,36 +836,14 @@ class _MiniPlayerBar extends ConsumerWidget {
                           _MiniArtwork(track: track, artwork: artwork),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  track.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    color: theme.colorScheme.onSurface,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                if (isActive) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    isPlaying
-                                        ? _t(context, 'Playing now', '再生中')
-                                        : _t(context, 'Paused', '一時停止中'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: isPlaying
-                                          ? theme.colorScheme.primary
-                                          : theme.colorScheme.onSurfaceVariant,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                            child: Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: theme.colorScheme.onSurface,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ],
@@ -1306,28 +1283,13 @@ class _SectionBody extends ConsumerWidget {
         : ref.watch(countedOutsideTracksProvider);
     if (!countedOverview.hasTracks) return const _EmptyLibraryPanel();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (supplementalTracks.isNotEmpty) ...[
-          _SupplementalCountCaption(
-            playCount: supplementalTracks.fold<int>(
-              0,
-              (sum, track) => sum + track.playCount,
-            ),
-            undatedTrackCount: ref.watch(supplementalUndatedTrackCountProvider),
-          ),
-          const SizedBox(height: 10),
-        ],
-        _RankingPanel(
-          overview: countedOverview,
-          snapshotOverview: stats.overview,
-          history: stats.snapshotHistory,
-          snapshotRecordingEnabled: stats.snapshotRecordingEnabled,
-          historyPending: historyPending,
-          includesSupplemental: supplementalTracks.isNotEmpty,
-        ),
-      ],
+    return _RankingPanel(
+      overview: countedOverview,
+      snapshotOverview: stats.overview,
+      history: stats.snapshotHistory,
+      snapshotRecordingEnabled: stats.snapshotRecordingEnabled,
+      historyPending: historyPending,
+      includesSupplemental: supplementalTracks.isNotEmpty,
     );
   }
 }

@@ -128,22 +128,6 @@ class _LibrarySectionState extends State<_LibrarySection> {
       children: [
         _LibraryStatsPanel(overview: overview),
         const SizedBox(height: 14),
-        if (widget.supplementalTrackIds.isNotEmpty) ...[
-          Text(
-            _t(
-              context,
-              '${overview.totalTracks} library tracks · ${widget.supplementalTrackIds.length} outside-library history tracks. Songs include this history; categories use library tracks.',
-              '登録曲${overview.totalTracks}曲・ライブラリ外の履歴${widget.supplementalTrackIds.length}曲。曲一覧には履歴も表示します。分類は登録曲が対象です。',
-              zh: '${overview.totalTracks} 首资料库歌曲 · ${widget.supplementalTrackIds.length} 首资料库外历史歌曲。歌曲列表包含这些记录；分类仅使用资料库歌曲。',
-              ko: '보관함 곡 ${overview.totalTracks}개 · 보관함 외 기록 곡 ${widget.supplementalTrackIds.length}개. 곡 목록에는 이 기록이 포함되며 분류는 보관함 곡을 기준으로 합니다.',
-            ),
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
         _LibrarySearchPanel(
           controller: _searchController,
           query: _query,

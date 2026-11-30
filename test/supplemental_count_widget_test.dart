@@ -84,8 +84,8 @@ void main() {
     (tester) async {
       final container = await pumpCounts(tester, HomeSection.rankings);
       expect(
-        find.textContaining('Includes at least 3 plays confirmed from history'),
-        findsOneWidget,
+        find.byKey(const ValueKey('supplemental-count-caption')),
+        findsNothing,
       );
       expect(find.text('Outside Song'), findsOneWidget);
       expect(find.text('Period movers'), findsNothing);

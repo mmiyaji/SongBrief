@@ -78,7 +78,7 @@ void main() {
         find.textContaining(
           'Includes at least 100 plays confirmed from history',
         ),
-        findsOneWidget,
+        findsNothing,
       );
 
       final explanation = find.textContaining(
