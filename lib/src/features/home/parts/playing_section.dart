@@ -369,7 +369,6 @@ class _HeroTrackPanel extends ConsumerWidget {
     final theme = Theme.of(context);
     final playback = ref.watch(playbackControllerProvider);
     final busy = playback.isBusy;
-    final isActive = playback.isTrackActive(track.id, track: track);
     final isPlaying = playback.isTrackPlaying(track.id, track: track);
     final controller = ref.read(playbackControllerProvider.notifier);
     final color = theme.colorScheme;
@@ -387,15 +386,6 @@ class _HeroTrackPanel extends ConsumerWidget {
           ? theme.textTheme.headlineMedium
           : theme.textTheme.titleLarge;
       return [
-        Text(
-          isActive
-              ? (isPlaying
-                    ? _t(context, 'Playing now', '再生中')
-                    : _t(context, 'Paused', '一時停止中'))
-              : _t(context, 'Recent play', '直近再生'),
-          style: theme.textTheme.labelMedium?.copyWith(color: secondary),
-        ),
-        const SizedBox(height: 4),
         Text(
           track.title,
           maxLines: 2,

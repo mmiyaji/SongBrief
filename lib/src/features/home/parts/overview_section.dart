@@ -86,19 +86,7 @@ List<Widget> _overviewPanelItems(
   if (_labelsDemo(overview)) {
     add(const _DemoBanner(), spaceAfter: 16);
   }
-  add(
-    _OverviewPanel(
-      overview: countedOverview,
-      nativeOverview: overview,
-      supplementalPlayCount: supplementalTracks.fold<int>(
-        0,
-        (sum, track) => sum + track.playCount,
-      ),
-      undatedTrackCount: supplementalTracks
-          .where((track) => track.lastPlayedAt == null)
-          .length,
-    ),
-  );
+  add(_OverviewPanel(overview: countedOverview, nativeOverview: overview));
   if (stats.snapshotRecordingEnabled) {
     add(
       _SnapshotStatusPanel(
@@ -252,17 +240,10 @@ class _OverviewDisclosure extends StatelessWidget {
 }
 
 class _OverviewPanel extends StatelessWidget {
-  const _OverviewPanel({
-    required this.overview,
-    required this.nativeOverview,
-    this.supplementalPlayCount = 0,
-    this.undatedTrackCount = 0,
-  });
+  const _OverviewPanel({required this.overview, required this.nativeOverview});
 
   final LibraryOverview overview;
   final LibraryOverview nativeOverview;
-  final int supplementalPlayCount;
-  final int undatedTrackCount;
 
   @override
   Widget build(BuildContext context) {
@@ -292,12 +273,7 @@ class _OverviewPanel extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: _OverviewMain(
-                    overview: overview,
-                    topTrack: topTrack,
-                    supplementalPlayCount: supplementalPlayCount,
-                    undatedTrackCount: undatedTrackCount,
-                  ),
+                  child: _OverviewMain(overview: overview, topTrack: topTrack),
                 ),
                 const SizedBox(width: 20),
                 SizedBox(width: signalWidth, child: signalTiles),
@@ -308,12 +284,7 @@ class _OverviewPanel extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _OverviewMain(
-                overview: overview,
-                topTrack: topTrack,
-                supplementalPlayCount: supplementalPlayCount,
-                undatedTrackCount: undatedTrackCount,
-              ),
+              _OverviewMain(overview: overview, topTrack: topTrack),
               const SizedBox(height: 18),
               signalTiles,
             ],
@@ -325,16 +296,9 @@ class _OverviewPanel extends StatelessWidget {
 }
 
 class _OverviewMain extends StatelessWidget {
-  const _OverviewMain({
-    required this.overview,
-    required this.topTrack,
-    this.supplementalPlayCount = 0,
-    this.undatedTrackCount = 0,
-  });
+  const _OverviewMain({required this.overview, required this.topTrack});
 
   final LibraryOverview overview;
-  final int supplementalPlayCount;
-  final int undatedTrackCount;
   final RankingEntry? topTrack;
 
   @override
@@ -376,13 +340,6 @@ class _OverviewMain extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
-        if (supplementalPlayCount > 0) ...[
-          const SizedBox(height: 8),
-          _LifetimeScopeCaption(
-            playCount: supplementalPlayCount,
-            undatedTrackCount: undatedTrackCount,
-          ),
-        ],
         if (topTrack != null) ...[
           const SizedBox(height: 18),
           _TopTrackLine(entry: topTrack!),
@@ -1444,42 +1401,6 @@ class _SummaryCard extends StatelessWidget {
       color: Colors.transparent,
       borderRadius: radius,
       child: InkWell(borderRadius: radius, onTap: value.onTap, child: content),
-    );
-  }
-}
-
-class _LifetimeScopeCaption extends StatelessWidget {
-  const _LifetimeScopeCaption({
-    required this.playCount,
-    required this.undatedTrackCount,
-  });
-  final int playCount;
-  final int undatedTrackCount;
-  @override
-  Widget build(BuildContext context) {
-    final count = _numberFormat(context).format(playCount);
-    final undated = _numberFormat(context).format(undatedTrackCount);
-    return Text(
-      [
-        _t(
-          context,
-          'Includes at least $count plays confirmed from history; listening time is estimated from song duration. Skip metrics use registered library only.',
-          '履歴から確認できた再生$count回以上を含みます。再生時間は曲の長さから推定し、スキップ指標は登録済みライブラリのみです。',
-          zh: '包含从历史记录确认的至少$count次播放；聆听时长按歌曲时长估算。跳过指标仅统计已登记曲库。',
-          ko: '기록에서 확인된 재생을 최소 $count회 포함합니다. 감상 시간은 곡 길이로 추정하며 건너뛰기 지표는 등록된 보관함만 집계합니다.',
-        ),
-        if (undatedTrackCount > 0)
-          _t(
-            context,
-            '$undated outside-library ${undatedTrackCount == 1 ? 'track has' : 'tracks have'} unknown play times',
-            'ライブラリ外の$undated曲は再生日不明',
-            zh: '$undated首资料库外歌曲的播放时间未知',
-            ko: '보관함 외 곡 $undated곡의 재생 시각을 알 수 없습니다',
-          ),
-      ].join(' · '),
-      key: const ValueKey('supplemental-count-caption'),
-      style: Theme.of(context).textTheme.bodySmall
-          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     );
   }
 }

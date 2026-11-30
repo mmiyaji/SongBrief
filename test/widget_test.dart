@@ -172,13 +172,14 @@ void main() {
     await tester.tap(find.byTooltip('Play this track').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('Playing now'), findsWidgets);
+    expect(find.text('Playing now'), findsNothing);
     expect(find.byTooltip('Pause'), findsWidgets);
 
     await tester.tap(find.byTooltip('Pause').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('Paused'), findsWidgets);
+    expect(find.text('Paused'), findsNothing);
+    expect(find.byTooltip('Pause'), findsNothing);
   });
 
   testWidgets('offers subtle previous and next controls on the hero', (
