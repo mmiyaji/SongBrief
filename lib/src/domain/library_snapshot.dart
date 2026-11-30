@@ -461,9 +461,9 @@ class _CounterChange {
 // maximum. A lagging replica catching up cannot raise the maximum, so the sum
 // of interval deltas never exceeds the song's real increase.
 //
-// Songs whose metadata is incomplete, or that have more than two IDs (distinct
-// library items sharing title, artist and album), keep per-ID counting because
-// replicas cannot be told apart from independent items without provenance.
+// Incomplete metadata keeps per-ID counting. For larger groups, require
+// evidence of a shared playback because metadata alone can also match distinct
+// items in the same library.
 Iterable<_CounterChange> _counterChanges(
   Map<String, TrackCounterSnapshot> previousTracks,
   Map<String, TrackCounterSnapshot> currentTracks,
@@ -514,7 +514,9 @@ Iterable<_CounterChange> _counterChanges(
   final previousBySong = group(previousTracks.values);
   final currentBySong = group(currentTracks.values);
 
-  for (final MapEntry(key: song, value: group) in currentBySong.entries) {
+  for (final MapEntry(key: song, value: currentGroup)
+      in currentBySong.entries) {
+    var group = currentGroup;
     final baselines = <String, TrackCounterSnapshot>{
       for (final track in group) track.id: ?previousTracks[track.id],
       // An ID now filed under other metadata belongs to that other song.
@@ -523,9 +525,12 @@ Iterable<_CounterChange> _counterChanges(
             when now == null || _songIdentity(now) == song)
           track.id: track,
     };
-    if (group.length > 2 || baselines.length > 2) {
-      perId.addAll(group);
-      continue;
+    final ids = {...baselines.keys, for (final track in group) track.id};
+    if (ids.length > 2) {
+      final replicas = _mirroredPlaybackIds([...baselines.values, ...group]);
+      perId.addAll(group.where((track) => !replicas.contains(track.id)));
+      group = group.where((track) => replicas.contains(track.id)).toList();
+      baselines.removeWhere((id, _) => !replicas.contains(id));
     }
     if (baselines.isEmpty) continue;
     // A replica missing from the previous snapshot only shows plays made in
@@ -563,6 +568,36 @@ Iterable<_CounterChange> _counterChanges(
   }
 
   yield* _perIdChanges(perId, previousTracks);
+}
+
+Set<String> _mirroredPlaybackIds(List<TrackCounterSnapshot> tracks) {
+  final byPlayback = <(int, int), List<TrackCounterSnapshot>>{};
+  for (final track in tracks) {
+    final time = track.lastPlayedAt;
+    if (time == null || track.playCount <= 0) continue;
+    final second =
+        time.millisecondsSinceEpoch -
+        time.millisecondsSinceEpoch % Duration.millisecondsPerSecond;
+    byPlayback.putIfAbsent((track.playCount, second), () => []).add(track);
+  }
+
+  var replicas = <String>{};
+  for (final copies in byPlayback.values) {
+    // The playing item retains milliseconds. Its synced replicas have the
+    // same counter and timestamp rounded down to the second.
+    final origins = {
+      for (final track in copies)
+        if (track.lastPlayedAt!.millisecond != 0) track.id,
+    };
+    if (origins.length != 1) continue;
+    final copiesById = copies.map((track) => track.id).toSet();
+    if (copiesById.length < 2) continue;
+    // Conflicting matches do not establish a single set of replicas.
+    if (replicas.containsAll(copiesById)) continue;
+    if (!copiesById.containsAll(replicas)) return const {};
+    replicas = copiesById;
+  }
+  return replicas;
 }
 
 Iterable<_CounterChange> _perIdChanges(

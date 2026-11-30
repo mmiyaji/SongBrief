@@ -137,6 +137,35 @@ void main() {
     expect(plays(previous, current), 1);
   });
 
+  test('three device IDs count a mirrored play once across days', () {
+    final played = DateTime(2026, 11, 26, 9, 27, 50);
+    final local = played.add(const Duration(milliseconds: 218));
+    final previous = day(25, [
+      counter('a', 10, last: old),
+      counter('b', 10, last: old),
+      counter('c', 10, last: old),
+    ]);
+    final first = day(26, [
+      counter('a', 11, last: local),
+      counter('b', 10, last: old),
+      counter('c', 10, last: old),
+    ]);
+    final partiallySynced = day(27, [
+      counter('a', 11, last: local),
+      counter('b', 11, last: played),
+      counter('c', 10, last: old),
+    ]);
+    final synced = day(28, [
+      counter('a', 11, last: local),
+      counter('b', 11, last: played),
+      counter('c', 11, last: played),
+    ]);
+    expect(plays(previous, synced), 1);
+    expect(plays(previous, first), 1);
+    expect(plays(first, partiallySynced), 0);
+    expect(plays(partiallySynced, synced), 0);
+  });
+
   test('three IDs with the same metadata keep per-ID counting', () {
     final previous = day(25, [
       counter('a', 10),
