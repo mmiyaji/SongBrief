@@ -12,8 +12,8 @@ from urllib.request import Request, urlopen
 import jwt
 
 WHATS_NEW = {
-    "ja": "動作の安定性を向上しました。",
-    "en-US": "Improved stability.",
+    "ja": "一部の同期環境で、同じ再生が重複してカウントされる問題を修正しました。\nアプリの動作の安定性を向上しました。",
+    "en-US": "Fixed an issue that could count the same play more than once in some sync setups.\nImproved app stability.",
 }
 
 
