@@ -959,7 +959,7 @@ class _SnapshotTrendChart extends ConsumerWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                _t(context, 'Listening record trend', '聴取記録の推移'),
+                _t(context, 'Listening record trend', '再生回数の推移'),
                 style: theme.textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.w900,
                 ),
