@@ -14,6 +14,7 @@ import 'package:songbrief/src/domain/music_stats_state.dart';
 import 'package:songbrief/src/features/home/home_controller.dart';
 import 'package:songbrief/src/features/home/recent_listening_provider.dart';
 import 'package:songbrief/src/settings/app_preferences.dart';
+import 'package:songbrief/src/theme/app_theme.dart';
 
 void main() {
   setUp(() {
@@ -53,38 +54,103 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('startup shows status and a compact loader until home opens', (
+    tester,
+  ) async {
+    final ready = Completer<MusicStatsState>();
+    await _pumpLoading(tester, ready);
+    final message = find.text('Reading your library');
+    expect(message, findsOneWidget);
+    final loader = find.byType(LinearProgressIndicator);
+    expect(tester.getSize(loader).width, 64);
+    expect(
+      tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+      Theme.of(tester.element(message)).colorScheme.surface,
+    );
+    final copy = tester.widget<Text>(message);
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(identical(tester.widget<Text>(message), copy), isTrue);
+    expect(tester.binding.transientCallbackCount, greaterThan(0));
+
+    ready.complete(_loadedState());
+    await tester.pumpAndSettle();
+    expect(message, findsNothing);
+    expect(loader, findsNothing);
+    expect(find.text('SongBrief'), findsOneWidget);
+    expect(tester.binding.transientCallbackCount, 0);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant({TargetPlatform.android}));
+
   testWidgets(
-    'loading keeps static copy stable and hands off without a ticker',
+    'iOS animates the original loading icon and respects reduced motion',
     (tester) async {
       final ready = Completer<MusicStatsState>();
       await _pumpLoading(tester, ready);
+      final icon = find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_LoadingPulseLoader',
+      );
+      expect(icon, findsOneWidget);
       final message = find.text('Reading your library');
       expect(message, findsOneWidget);
-      final copy = tester.widget<Text>(message);
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(identical(tester.widget<Text>(message), copy), isTrue);
-      expect(tester.binding.transientCallbackCount, greaterThan(0));
+      ProviderScope.containerOf(tester.element(message))
+          .read(themeStyleProvider.notifier)
+          .setStyle(SongBriefThemeStyle.flux);
+      await tester.pump();
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+        const Color(0xFF040708),
+      );
+      final loadingColors = Theme.of(tester.element(icon)).colorScheme;
+      expect(loadingColors.brightness, Brightness.dark);
+      expect(loadingColors.primary, const Color(0xFF61DFD0));
+      expect(loadingColors.secondary, const Color(0xFFD9F53A));
+      expect(loadingColors.tertiary, const Color(0xFF667CFF));
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      final animation =
+          tester
+                  .widget<AnimatedBuilder>(
+                    find
+                        .ancestor(
+                          of: icon,
+                          matching: find.byType(AnimatedBuilder),
+                        )
+                        .first,
+                  )
+                  .listenable
+              as AnimationController;
+      expect(animation.isAnimating, isTrue);
+
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pump();
+      expect(icon, findsOneWidget);
+      expect(animation.isAnimating, isFalse);
 
       ready.complete(_loadedState());
       await tester.pumpAndSettle();
-      expect(message, findsNothing);
+      expect(icon, findsNothing);
       expect(find.text('SongBrief'), findsOneWidget);
-      expect(tester.binding.transientCallbackCount, 0);
-      expect(tester.takeException(), isNull);
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+        Theme.of(tester.element(find.text('SongBrief'))).colorScheme.surface,
+      );
     },
+    variant: TargetPlatformVariant({TargetPlatform.iOS}),
   );
 
-  testWidgets('reduced motion stops the loading ticker while data is pending', (
+  testWidgets('startup shows status without animation in reduced motion', (
     tester,
   ) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await _pumpLoading(tester, Completer<MusicStatsState>());
-    await tester.pump(const Duration(milliseconds: 120));
     expect(find.text('Reading your library'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(tester.binding.transientCallbackCount, 0);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('loading shows one wrapping message for the current stage', (
@@ -118,7 +184,7 @@ void main() {
     expect(label.overflow, isNot(TextOverflow.ellipsis));
     expect(find.text('Reading your library'), findsNothing);
     expect(find.textContaining('stages complete'), findsNothing);
-    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

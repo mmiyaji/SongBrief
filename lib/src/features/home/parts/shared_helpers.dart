@@ -599,14 +599,54 @@ Future<void> _enableTemporaryDemoLibrary(
   await ref.read(musicStatsControllerProvider.notifier).refreshStats();
 }
 
-class _LoadingState extends StatefulWidget {
+bool get _isIosApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+// Matches LaunchBackground.imageset/background.png in the iOS runner.
+const _iosLaunchBackground = Color(0xFF040708);
+
+class _LoadingState extends StatelessWidget {
   const _LoadingState();
 
   @override
-  State<_LoadingState> createState() => _LoadingStateState();
+  Widget build(BuildContext context) {
+    final showIcon = _isIosApp;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (showIcon) ...[
+                const _AnimatedLoadingIcon(),
+                const SizedBox(height: 26),
+              ],
+              const _LoadingStatusText(),
+              if (!showIcon && !reduceMotion) ...[
+                const SizedBox(height: 12),
+                const SizedBox(
+                  width: 64,
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _LoadingStateState extends State<_LoadingState>
+class _AnimatedLoadingIcon extends StatefulWidget {
+  const _AnimatedLoadingIcon();
+
+  @override
+  State<_AnimatedLoadingIcon> createState() => _AnimatedLoadingIconState();
+}
+
+class _AnimatedLoadingIconState extends State<_AnimatedLoadingIcon>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
@@ -634,30 +674,11 @@ class _LoadingStateState extends State<_LoadingState>
       _controller.repeat();
     }
 
-    return Center(
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 360),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  RepaintBoundary(
-                    child: AnimatedBuilder(
-                      animation: _controller,
-                      builder: (context, child) => _LoadingPulseLoader(
-                        progress: reduceMotion ? 0.62 : _controller.value,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 26),
-                  const _LoadingStatusText(),
-                ],
-              ),
-            ),
-          ),
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) => _LoadingPulseLoader(
+          progress: reduceMotion ? 0.62 : _controller.value,
         ),
       ),
     );
@@ -1095,18 +1116,6 @@ class _ErrorState extends ConsumerWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Background extends StatelessWidget {
-  const _Background();
-
-  @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: Theme.of(context).colorScheme.surface,
-      child: const SizedBox.expand(),
     );
   }
 }

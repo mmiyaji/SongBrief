@@ -537,6 +537,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ? ref.watch(startupOverviewProvider)
         : null;
     final stats = state.value ?? startupOverview;
+    final useIosLaunchAppearance =
+        _isIosApp && state.isLoading && stats == null;
+    final loadingTheme = useIosLaunchAppearance
+        ? buildSongBriefTheme(
+            style: SongBriefThemeStyle.mono,
+            brightness: Brightness.dark,
+          )
+        : null;
     // Compare snapshot pairs in idle-time batches as soon as the full history
     // is loaded, so the first overview switch reads cached deltas. Listening
     // keeps the warm-up alive without rebuilding the home screen.
@@ -566,9 +574,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         final useRail = constraints.maxWidth >= 720;
         final hasData = stats != null;
 
-        return Scaffold(
+        final backgroundColor = useIosLaunchAppearance
+            ? _iosLaunchBackground
+            : Theme.of(context).colorScheme.surface;
+        final scaffold = Scaffold(
           extendBody: hasData && !useRail,
-          backgroundColor: Theme.of(context).colorScheme.surface,
+          backgroundColor: backgroundColor,
           bottomNavigationBar: !useRail
               ? Offstage(
                   offstage: !hasData,
@@ -580,7 +591,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               : null,
           body: Stack(
             children: [
-              const _Background(),
+              ColoredBox(
+                color: backgroundColor,
+                child: const SizedBox.expand(),
+              ),
               SafeArea(
                 bottom: useRail,
                 child: state.when(
@@ -592,19 +606,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     useRail: useRail,
                   ),
                   error: (_, _) => const _ErrorState(),
-                  loading: () => startupOverview == null
-                      ? const _LoadingState()
-                      : _AdaptiveShell(
+                  loading: () => startupOverview != null
+                      ? _AdaptiveShell(
                           stats: startupOverview,
                           selectedSection: selectedSection,
                           useRail: useRail,
                           historyPending: true,
+                        )
+                      : loadingTheme == null
+                      ? const _LoadingState()
+                      : Theme(
+                          data: loadingTheme.copyWith(
+                            colorScheme: loadingTheme.colorScheme.copyWith(
+                              // Accent colors from the iOS app icon.
+                              primary: const Color(0xFF61DFD0),
+                              secondary: const Color(0xFFD9F53A),
+                              tertiary: const Color(0xFF667CFF),
+                            ),
+                          ),
+                          child: const _LoadingState(),
                         ),
                 ),
               ),
             ],
           ),
         );
+        return _isIosApp
+            ? AnnotatedRegion<SystemUiOverlayStyle>(
+                value:
+                    useIosLaunchAppearance ||
+                        Theme.of(context).brightness == Brightness.dark
+                    ? SystemUiOverlayStyle.light
+                    : SystemUiOverlayStyle.dark,
+                child: scaffold,
+              )
+            : scaffold;
       },
     );
   }

@@ -89,7 +89,8 @@ flutter_native_splash:
   color: "#040708"
   image: assets/branding/songbrief_icon.png
   android: true
-  ios: true
+  # iOS uses a background-only LaunchScreen.storyboard.
+  ios: false
   web: true
   android_12:
     color: "#040708"
