@@ -155,7 +155,9 @@ void main() {
       expect(delta.possibleDelayedDuplicatePlayCount, 0);
     }
   });
-  test('ambiguous three-way metadata is not treated as a unique pair', () {
+  test('a mirrored update among three IDs is not counted again', () {
+    // Three IDs of one song read as three devices. 'b' only caught up with
+    // the play 'a' already recorded at the same second.
     final before = snap(26, [
       item('a', 11, samePlay),
       item('b', 10, prior),
@@ -167,7 +169,7 @@ void main() {
       item('c', 10, prior),
     ]);
     final delta = SnapshotDelta.compare(previous: before, current: after)!;
-    expect(delta.totalPlayDelta, 1);
+    expect(delta.totalPlayDelta, 0);
     expect(delta.possibleDelayedDuplicatePlayCount, 0);
   });
 }

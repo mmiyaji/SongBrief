@@ -1,8 +1,8 @@
 // Guards the first switch to the overview with a realistic two-device
-// history (5,425 songs on two devices, 130 daily records). Comparing every
-// snapshot pair synchronously made this frame take over a second; idle-time
-// warm-up and changed-song grouping keep it near the cost of a later switch.
-// The limit is loose because widget tests run in debug mode on varied hosts.
+// history (5,425 songs on two devices, 130 daily records). Comparing snapshot
+// pairs synchronously in that frame made it take over a second. Counting the
+// comparisons, rather than timing the frame, keeps the check independent of
+// how busy the test host is.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -104,17 +104,31 @@ void main() {
       ),
     );
     // Idle time on another tab, as when a user browses before the overview.
-    for (var i = 0; i < 40; i++) {
+    // The warm-up compares every pair in small batches during this time.
+    final warmUpStart = SnapshotDelta.comparisonCount;
+    for (var i = 0; i < 200; i++) {
       await tester.pump(const Duration(milliseconds: 50));
+      if (SnapshotDelta.comparisonCount - warmUpStart >= snapshots.length - 1) {
+        break;
+      }
     }
-    final stopwatch = Stopwatch()..start();
+    expect(
+      SnapshotDelta.comparisonCount - warmUpStart,
+      snapshots.length - 1,
+      reason: 'every snapshot pair is compared once while idle',
+    );
+
+    final beforeSwitch = SnapshotDelta.comparisonCount;
     container
         .read(homeSectionProvider.notifier)
         .setSection(HomeSection.overview);
     await tester.pump();
-    stopwatch.stop();
     expect(find.text('Daily listening records'), findsOneWidget);
-    expect(stopwatch.elapsedMilliseconds, lessThan(600));
+    expect(
+      SnapshotDelta.comparisonCount - beforeSwitch,
+      0,
+      reason: 'the first overview frame reads cached comparisons only',
+    );
     expect(tester.takeException(), isNull);
   });
 }

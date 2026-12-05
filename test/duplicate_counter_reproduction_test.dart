@@ -35,6 +35,14 @@ DailyLibrarySnapshot day(int date, List<TrackCounterSnapshot> tracks) =>
       tracks: tracks,
     );
 
+// Distinct songs with one ID per device, so a snapshot reads as a library
+// merged from [devices] devices rather than as a single song.
+List<TrackCounterSnapshot> library(int devices) => [
+  for (var song = 0; song < 40; song++)
+    for (var device = 0; device < devices; device++)
+      counter('library-$device-$song', 3, title: 'Library song $song'),
+];
+
 int plays(DailyLibrarySnapshot previous, DailyLibrarySnapshot current) =>
     listeningActivityDelta(
       previous: previous,
@@ -166,18 +174,95 @@ void main() {
     expect(plays(partiallySynced, synced), 0);
   });
 
-  test('three IDs with the same metadata keep per-ID counting', () {
+  test(
+    'IDs beyond the device count without a shared playback count per ID',
+    () {
+      final previous = day(25, [
+        ...library(1),
+        counter('a', 10),
+        counter('b', 10),
+        counter('c', 4),
+      ]);
+      final current = day(26, [
+        ...library(1),
+        counter('a', 11),
+        counter('b', 11),
+        counter('c', 5),
+      ]);
+      expect(plays(previous, current), 3);
+    },
+  );
+
+  test('a song held twice on one device counts plays of either copy', () {
+    // For example a local file and an Apple Music copy with equal metadata.
     final previous = day(25, [
-      counter('a', 10),
-      counter('b', 10),
-      counter('c', 4),
+      ...library(1),
+      counter('local', 10, last: old),
+      counter('catalog', 5, last: old),
     ]);
     final current = day(26, [
-      counter('a', 11),
-      counter('b', 11),
-      counter('c', 5),
+      ...library(1),
+      counter('local', 10, last: old),
+      counter('catalog', 6, last: DateTime(2026, 11, 26, 12, 0, 0, 321)),
     ]);
-    expect(plays(previous, current), 3);
+    expect(plays(previous, current), 1);
+  });
+
+  test('three devices count a play from a device without SongBrief once', () {
+    // Every SongBrief device only receives synced copies in whole seconds.
+    final played = DateTime(2026, 11, 26, 12);
+    final snapshots = [
+      day(25, [
+        ...library(3),
+        counter('a', 10, last: old),
+        counter('b', 10, last: old),
+        counter('c', 10, last: old),
+      ]),
+      day(26, [
+        ...library(3),
+        counter('a', 11, last: played),
+        counter('b', 10, last: old),
+        counter('c', 10, last: old),
+      ]),
+      day(27, [
+        ...library(3),
+        counter('a', 11, last: played),
+        counter('b', 11, last: played),
+        counter('c', 11, last: played),
+      ]),
+    ];
+    expect(plays(snapshots[0], snapshots[1]), 1);
+    expect(plays(snapshots[1], snapshots[2]), 0);
+  });
+
+  test('two devices with a song held twice pair each copy by playback', () {
+    final played = DateTime(2026, 11, 26, 12);
+    final local = played.add(const Duration(milliseconds: 500));
+    final snapshots = [
+      day(25, [
+        ...library(2),
+        counter('x1', 10, last: old),
+        counter('y1', 5, last: old),
+        counter('x2', 10, last: old),
+        counter('y2', 5, last: old),
+      ]),
+      day(26, [
+        ...library(2),
+        counter('x1', 10, last: old),
+        counter('y1', 6, last: local),
+        counter('x2', 10, last: old),
+        counter('y2', 5, last: old),
+      ]),
+      day(27, [
+        ...library(2),
+        counter('x1', 10, last: old),
+        counter('y1', 6, last: local),
+        counter('x2', 10, last: old),
+        counter('y2', 6, last: played),
+      ]),
+    ];
+    expect(plays(snapshots[0], snapshots[1]), 1);
+    expect(plays(snapshots[1], snapshots[2]), 0);
   });
 
   test('same title on different albums stays independent', () {
