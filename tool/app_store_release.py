@@ -12,8 +12,8 @@ from urllib.request import Request, urlopen
 import jwt
 
 WHATS_NEW = {
-    "ja": "起動時や画面切り替え時の動作を改善しました。\n画面の表示を調整し、操作性と安定性を向上しました。",
-    "en-US": "Improved performance when launching the app and switching screens.\nRefined the interface to improve usability and stability.",
+    "ja": "一部の同期環境で、同じ再生が重複してカウントされる問題を修正しました。\nアプリの動作の安定性を向上しました。",
+    "en-US": "Fixed an issue that could count the same play more than once in some sync setups.\nImproved app stability.",
 }
 
 

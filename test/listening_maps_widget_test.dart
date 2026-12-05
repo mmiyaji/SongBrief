@@ -602,7 +602,7 @@ void main() {
     expect(tester.getSize(caption).height, songCaptionHeight);
   });
 
-  testWidgets('total-only snapshot days do not show a zero winner', (
+  testWidgets('aggregate-only snapshot days do not report activity', (
     tester,
   ) async {
     final now = DateTime.now();
@@ -655,7 +655,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     await _openExpandedListeningMaps(tester);
-    expect(find.text('Song detail is unavailable for this day.'), findsWidgets);
     // Other overview cards also have a "Top song" label; check the calendar.
     final calendarCard = find
         .byKey(const ValueKey('activity-card-content'))
@@ -673,7 +672,7 @@ void main() {
         .last;
     expect(
       tester.widget<Semantics>(todayCell).properties.label,
-      isNot(contains('Unavailable Detail')),
+      contains('No record'),
     );
     expect(
       find.descendant(of: todayCell, matching: find.text('0')),
@@ -720,12 +719,22 @@ void main() {
     }
   });
 
-  testWidgets('shows recap and collection insight panels', (tester) async {
+  testWidgets('opens recap and collection after the library distribution', (
+    tester,
+  ) async {
     await _pumpOverview(tester);
     await tester.pumpAndSettle();
 
-    await _scrollOverviewUntilVisible(tester, find.text('Recap highlights'));
-    expect(find.text('Recap highlights'), findsOneWidget);
+    await _scrollOverviewDisclosureIntoView(tester, find.text('Smart lists'));
+    await _scrollOverviewDisclosureIntoView(
+      tester,
+      find.text('Library distribution'),
+    );
+    final recap = find.text('Recap highlights');
+    await _scrollOverviewDisclosureIntoView(tester, recap);
+    expect(find.text('SongBrief Recap'), findsNothing);
+    await tester.tap(recap);
+    await tester.pumpAndSettle();
     expect(find.text('SongBrief Recap'), findsOneWidget);
     expect(find.text('Week'), findsOneWidget);
     expect(find.text('Month'), findsOneWidget);
@@ -748,6 +757,11 @@ void main() {
     expect(find.text('Next milestone'), findsOneWidget);
     expect(find.text('Listening curve'), findsOneWidget);
 
+    final collection = find.text('Taste and collection');
+    await _scrollOverviewDisclosureIntoView(tester, collection);
+    expect(find.text('Rediscovery'), findsNothing);
+    await tester.tap(collection);
+    await tester.pumpAndSettle();
     final rediscovery = find.text('Rediscovery');
     await tester.scrollUntilVisible(
       rediscovery,
@@ -760,6 +774,106 @@ void main() {
     expect(find.text('Album completion'), findsOneWidget);
     expect(find.text('Late Bloom'), findsWidgets);
   });
+
+  testWidgets(
+    'recap counts first-heard artists for the selected share period',
+    (tester) async {
+      final now = DateTime.now();
+      final weekStart = DateTime(
+        now.year,
+        now.month,
+        now.day - now.weekday + 1,
+      );
+      final monthStart = DateTime(now.year, now.month);
+      final yearStart = DateTime(now.year);
+      final baseline = (weekStart.isBefore(yearStart) ? weekStart : yearStart)
+          .subtract(const Duration(days: 1));
+
+      LibraryTrack song(
+        String id,
+        String artist,
+        int plays,
+        DateTime playedAt,
+      ) => _calendarTrack(
+        id,
+        id,
+        artist,
+        plays,
+      ).copyWith(lastPlayedAt: playedAt);
+      final anchor = _calendarTrack('anchor', 'Anchor', 'Anchor Artist', 0);
+      final overview = LibraryOverview.fromTracks([
+        anchor,
+        song('week-a', 'new   voices', 1, now),
+        song('week-b', ' New VOICES ', 1, now),
+        song('month', 'Month Artist', 1, monthStart),
+        song('year', 'Year Artist', 1, yearStart),
+        song('returning-new-song', 'returning act', 1, now),
+        song('imported', 'Imported Artist', 42, now),
+        song('unidentified', 'Unknown Artist', 1, now),
+      ], isDemo: false);
+      final history = SnapshotHistory(
+        snapshots: [
+          DailyLibrarySnapshot.fromOverview(
+            LibraryOverview.fromTracks([
+              anchor,
+              song(
+                'returning-old-song',
+                '  RETURNING  Act ',
+                10,
+                baseline.subtract(const Duration(days: 1)),
+              ),
+            ], isDemo: false),
+            capturedAt: baseline.subtract(const Duration(days: 1)),
+          ),
+          DailyLibrarySnapshot.fromOverview(
+            LibraryOverview.fromTracks([anchor], isDemo: false),
+            capturedAt: baseline,
+          ),
+          DailyLibrarySnapshot.fromOverview(overview, capturedAt: now),
+        ],
+      );
+      await _pumpOverview(
+        tester,
+        statsState: MusicStatsState(
+          authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+          overview: overview,
+          snapshotHistory: history,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openOverviewDisclosure(tester, 'Recap highlights');
+
+      void expectNewArtistCount(DateTime start) {
+        final count = [
+          now,
+          monthStart,
+          yearStart,
+        ].where((date) => !date.isBefore(start)).length;
+        final line = find.ancestor(
+          of: find.text('New artists'),
+          matching: find.byWidgetPredicate(
+            (widget) => widget.runtimeType.toString() == '_RecapLine',
+          ),
+        );
+        expect(
+          find.descendant(of: line, matching: find.text('$count')),
+          findsOneWidget,
+        );
+      }
+
+      expectNewArtistCount(weekStart);
+      for (final (scope, start) in [
+        ('Month', monthStart),
+        ('Summary', yearStart),
+      ]) {
+        final button = find.text(scope);
+        await _scrollOverviewDisclosureIntoView(tester, button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expectNewArtistCount(start);
+      }
+    },
+  );
 
   testWidgets('stale denied-access history is not shown as this period', (
     tester,
@@ -800,7 +914,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await _scrollOverviewUntilVisible(tester, find.text('Recap highlights'));
+    await _openOverviewDisclosure(tester, 'Recap highlights');
     expect(find.text('Waiting'), findsOneWidget);
     expect(find.text('1,000'), findsNothing);
   });
@@ -809,6 +923,7 @@ void main() {
     await _pumpOverview(tester);
     await tester.pumpAndSettle();
 
+    await _openOverviewDisclosure(tester, 'Taste and collection');
     final album = find.text('Small Signals');
     await tester.scrollUntilVisible(
       album,
@@ -826,6 +941,7 @@ void main() {
     await _pumpOverview(tester, tracks: _albumCompletionTracks());
     await tester.pumpAndSettle();
 
+    await _openOverviewDisclosure(tester, 'Taste and collection');
     final albumCompletion = find.text('Album completion');
     await tester.scrollUntilVisible(
       albumCompletion,
@@ -861,6 +977,26 @@ void main() {
 
     expect(find.textContaining('Release decade songs'), findsOneWidget);
   });
+}
+
+Future<void> _openOverviewDisclosure(WidgetTester tester, String title) async {
+  final disclosure = find.text(title);
+  await _scrollOverviewDisclosureIntoView(tester, disclosure);
+  await tester.tap(disclosure);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _scrollOverviewDisclosureIntoView(
+  WidgetTester tester,
+  Finder disclosure,
+) async {
+  final visible = disclosure.hitTestable();
+  for (var attempt = 0; attempt < 60; attempt += 1) {
+    if (visible.evaluate().isNotEmpty) return;
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -220));
+    await tester.pumpAndSettle();
+  }
+  expect(visible, findsOneWidget);
 }
 
 Future<void> _openExpandedListeningMaps(WidgetTester tester) async {

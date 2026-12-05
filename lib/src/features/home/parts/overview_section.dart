@@ -7,8 +7,6 @@ class _OverviewSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final syncState = ref.watch(listeningHistorySyncStateProvider);
-    final cloudSyncEnabled = ref.watch(snapshotCloudSyncProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: _overviewPanelItems(
@@ -16,8 +14,6 @@ class _OverviewSection extends ConsumerWidget {
         stats: stats,
         countedOverview: ref.watch(countedListeningOverviewProvider),
         supplementalTracks: ref.watch(countedOutsideTracksProvider),
-        syncState: syncState,
-        cloudSyncEnabled: cloudSyncEnabled,
       ),
     );
   }
@@ -28,23 +24,26 @@ class _OverviewSliverSection extends ConsumerWidget {
     required this.stats,
     required this.horizontalPadding,
     required this.bottomPadding,
+    required this.historyPending,
   });
 
   final MusicStatsState stats;
   final EdgeInsets horizontalPadding;
   final double bottomPadding;
+  final bool historyPending;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final syncState = ref.watch(listeningHistorySyncStateProvider);
-    final cloudSyncEnabled = ref.watch(snapshotCloudSyncProvider);
     final items = _overviewPanelItems(
       context,
       stats: stats,
-      countedOverview: ref.watch(countedListeningOverviewProvider),
-      supplementalTracks: ref.watch(countedOutsideTracksProvider),
-      syncState: syncState,
-      cloudSyncEnabled: cloudSyncEnabled,
+      countedOverview: historyPending
+          ? stats.overview
+          : ref.watch(countedListeningOverviewProvider),
+      supplementalTracks: historyPending
+          ? const []
+          : ref.watch(countedOutsideTracksProvider),
+      historyPending: historyPending,
     );
 
     return SliverPadding(
@@ -67,8 +66,7 @@ List<Widget> _overviewPanelItems(
   required MusicStatsState stats,
   required LibraryOverview countedOverview,
   required List<LibraryTrack> supplementalTracks,
-  required SnapshotSyncState syncState,
-  required bool cloudSyncEnabled,
+  bool historyPending = false,
 }) {
   final overview = stats.overview;
   final items = <Widget>[];
@@ -88,33 +86,14 @@ List<Widget> _overviewPanelItems(
   if (_labelsDemo(overview)) {
     add(const _DemoBanner(), spaceAfter: 16);
   }
-  add(
-    _OverviewPanel(
-      overview: countedOverview,
-      nativeOverview: overview,
-      supplementalPlayCount: supplementalTracks.fold<int>(
-        0,
-        (sum, track) => sum + track.playCount,
-      ),
-      undatedTrackCount: supplementalTracks
-          .where((track) => track.lastPlayedAt == null)
-          .length,
-    ),
-  );
+  add(_OverviewPanel(overview: countedOverview, nativeOverview: overview));
   if (stats.snapshotRecordingEnabled) {
     add(
       _SnapshotStatusPanel(
         history: stats.snapshotHistory,
         overview: overview,
         isDemo: overview.isDemo,
-        syncState: syncState,
-        cloudSyncEnabled: cloudSyncEnabled,
-        onSync: overview.isDemo || syncState.isSyncing
-            ? null
-            : () =>
-                  ProviderScope.containerOf(context)
-                      .read(musicStatsControllerProvider.notifier)
-                      .syncCloudSnapshots(),
+        historyPending: historyPending,
       ),
     );
   }
@@ -130,40 +109,80 @@ List<Widget> _overviewPanelItems(
       history: stats.snapshotHistory,
       snapshotRecordingEnabled: stats.snapshotRecordingEnabled,
       includeCalendar: false,
+      historyPending: historyPending,
     ),
   );
   if (stats.snapshotRecordingEnabled) {
     add(
-      GlassSurface(
+      GlassSurface.section(
         padding: const EdgeInsets.all(18),
-        radius: 24,
-        tint: const Color(0x4FFFFFFF),
-        borderOpacity: 0.34,
-        shadowOpacity: 0.045,
         child: _ActivityHeatmapCard(
           overview: overview,
           history: stats.snapshotHistory,
+          historyPending: historyPending,
         ),
       ),
     );
-    add(
-      _RecapHighlightsPanel(overview: overview, history: stats.snapshotHistory),
-    );
   }
-  add(
-    _TasteAndCollectionPanel(
-      overview: overview,
-      history: stats.snapshotHistory,
-    ),
-  );
-  add(
-    _OverviewInsightPanel(overview: countedOverview, nativeOverview: overview),
-  );
   add(_SmartListsPanel(overview: overview));
   add(
     _OverviewBreakdownPanel(
       overview: countedOverview,
       nativeOverview: overview,
+    ),
+  );
+  if (stats.snapshotRecordingEnabled) {
+    add(
+      _OverviewDisclosure(
+        id: 'overview-recap-disclosure',
+        icon: Icons.auto_awesome_rounded,
+        title: _t(context, 'Recap highlights', 'リキャップ'),
+        description: _t(
+          context,
+          'Monthly and yearly movement from daily listening records',
+          '日々の聴取記録から月間・年間の動きを表示',
+        ),
+        child: _RecapHighlightsPanel(
+          overview: overview,
+          history: stats.snapshotHistory,
+          historyPending: historyPending,
+        ),
+      ),
+      spaceAfter: 0,
+    );
+  }
+  add(
+    _OverviewDisclosure(
+      id: 'overview-collection-disclosure',
+      icon: Icons.explore_rounded,
+      title: _t(context, 'Taste and collection', '好みとコレクション'),
+      description: _t(
+        context,
+        'Rediscovery, listening range, and album completion for library tracks',
+        '登録曲の再発見・聴取幅・アルバム制覇率を表示',
+        zh: '显示媒体库歌曲的再发现、收听范围和专辑完成率',
+        ko: '보관함 곡의 재발견, 청취 범위 및 앨범 완주율을 표시합니다.',
+      ),
+      child: _TasteAndCollectionPanel(overview: overview),
+    ),
+    spaceAfter: 0,
+  );
+  add(
+    _OverviewDisclosure(
+      id: 'overview-insights-disclosure',
+      icon: Icons.insights_rounded,
+      title: _t(context, 'Listening insights', 'リスニング洞察'),
+      description: _t(
+        context,
+        'Lifetime listening trends; unplayed and cloud counts use library tracks.',
+        '累計の聴取傾向を表示します。未再生・クラウド項目は登録曲が対象です。',
+        zh: '显示累计收听趋势；未播放和云端项目仅统计媒体库歌曲。',
+        ko: '누적 청취 경향을 표시합니다. 미재생 및 클라우드 항목은 보관함 곡을 집계합니다.',
+      ),
+      child: _OverviewInsightPanel(
+        overview: countedOverview,
+        nativeOverview: overview,
+      ),
     ),
   );
   add(
@@ -176,18 +195,55 @@ List<Widget> _overviewPanelItems(
   return items;
 }
 
-class _OverviewPanel extends StatelessWidget {
-  const _OverviewPanel({
-    required this.overview,
-    required this.nativeOverview,
-    this.supplementalPlayCount = 0,
-    this.undatedTrackCount = 0,
+class _OverviewDisclosure extends StatelessWidget {
+  const _OverviewDisclosure({
+    required this.id,
+    required this.icon,
+    required this.title,
+    required this.description,
+    required this.child,
   });
+
+  final String id;
+  final IconData icon;
+  final String title;
+  final String description;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final divider = Border(
+      top: BorderSide(color: theme.colorScheme.outlineVariant),
+    );
+    return ExpansionTile(
+      key: PageStorageKey<String>(id),
+      shape: divider,
+      collapsedShape: divider,
+      tilePadding: const EdgeInsets.symmetric(horizontal: 18),
+      childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      leading: Icon(icon, size: 20, color: theme.colorScheme.primary),
+      title: Text(title, style: theme.textTheme.titleMedium),
+      children: [
+        Text(
+          description,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 14),
+        child,
+      ],
+    );
+  }
+}
+
+class _OverviewPanel extends StatelessWidget {
+  const _OverviewPanel({required this.overview, required this.nativeOverview});
 
   final LibraryOverview overview;
   final LibraryOverview nativeOverview;
-  final int supplementalPlayCount;
-  final int undatedTrackCount;
 
   @override
   Widget build(BuildContext context) {
@@ -199,12 +255,8 @@ class _OverviewPanel extends StatelessWidget {
         ? 0.0
         : nativeOverview.totalSkipCount / nativeOverview.totalPlayCount * 100;
 
-    return GlassSurface(
+    return GlassSurface.section(
       padding: const EdgeInsets.all(20),
-      radius: 26,
-      tint: const Color(0x6BFFFFFF),
-      borderOpacity: 0.62,
-      shadowOpacity: 0.07,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final signalTiles = _OverviewSignals(
@@ -221,12 +273,7 @@ class _OverviewPanel extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: _OverviewMain(
-                    overview: overview,
-                    topTrack: topTrack,
-                    supplementalPlayCount: supplementalPlayCount,
-                    undatedTrackCount: undatedTrackCount,
-                  ),
+                  child: _OverviewMain(overview: overview, topTrack: topTrack),
                 ),
                 const SizedBox(width: 20),
                 SizedBox(width: signalWidth, child: signalTiles),
@@ -237,12 +284,7 @@ class _OverviewPanel extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _OverviewMain(
-                overview: overview,
-                topTrack: topTrack,
-                supplementalPlayCount: supplementalPlayCount,
-                undatedTrackCount: undatedTrackCount,
-              ),
+              _OverviewMain(overview: overview, topTrack: topTrack),
               const SizedBox(height: 18),
               signalTiles,
             ],
@@ -254,16 +296,9 @@ class _OverviewPanel extends StatelessWidget {
 }
 
 class _OverviewMain extends StatelessWidget {
-  const _OverviewMain({
-    required this.overview,
-    required this.topTrack,
-    this.supplementalPlayCount = 0,
-    this.undatedTrackCount = 0,
-  });
+  const _OverviewMain({required this.overview, required this.topTrack});
 
   final LibraryOverview overview;
-  final int supplementalPlayCount;
-  final int undatedTrackCount;
   final RankingEntry? topTrack;
 
   @override
@@ -305,13 +340,6 @@ class _OverviewMain extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
-        if (supplementalPlayCount > 0) ...[
-          const SizedBox(height: 8),
-          _LifetimeScopeCaption(
-            playCount: supplementalPlayCount,
-            undatedTrackCount: undatedTrackCount,
-          ),
-        ],
         if (topTrack != null) ...[
           const SizedBox(height: 18),
           _TopTrackLine(entry: topTrack!),
@@ -329,54 +357,30 @@ class _TopTrackLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.14),
+    return Row(
+      children: [
+        Icon(Icons.equalizer, color: theme.colorScheme.primary, size: 20),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _t(context, 'Top song', 'トップ曲'),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              _EllipsisTextWithTooltip(
+                entry.title,
+                style: theme.textTheme.titleMedium,
+              ),
+            ],
+          ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.equalizer,
-                color: theme.colorScheme.primary,
-                size: 19,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _t(context, 'Top song', 'トップ曲'),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  _EllipsisTextWithTooltip(
-                    entry.title,
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }
@@ -456,20 +460,9 @@ class _SignalTile extends StatelessWidget {
     return DecoratedBox(
       key: ValueKey('overview-signal-$label'),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.78,
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.22),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.16),
-            blurRadius: 14,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -503,34 +496,38 @@ class _SnapshotStatusPanel extends ConsumerWidget {
     required this.history,
     required this.overview,
     required this.isDemo,
-    required this.syncState,
-    required this.cloudSyncEnabled,
-    required this.onSync,
+    this.historyPending = false,
   });
 
   final SnapshotHistory history;
   final LibraryOverview overview;
   final bool isDemo;
-  final SnapshotSyncState syncState;
-  final bool cloudSyncEnabled;
-  final VoidCallback? onSync;
+  final bool historyPending;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final syncState = ref.watch(listeningHistorySyncStateProvider);
+    final cloudSyncEnabled = ref.watch(snapshotCloudSyncProvider);
+    final onSync = isDemo || syncState.isSyncing
+        ? null
+        : () => ref
+              .read(musicStatsControllerProvider.notifier)
+              .syncCloudSnapshots();
     final theme = Theme.of(context);
     final number = _numberFormat(context);
     final latest = history.latest;
-    final delta = history.latestDelta;
+    final previous = history.previous;
+    final delta = previous == null || latest == null
+        ? null
+        : listeningActivityDelta(previous: previous, current: latest);
 
-    if (latest == null) {
+    if (historyPending || latest == null) {
       final hasDatedHistory =
-          !isDemo && ref.watch(countedSupplementalEventsProvider).isNotEmpty;
-      return GlassSurface(
+          !historyPending &&
+          !isDemo &&
+          ref.watch(countedSupplementalEventsProvider).isNotEmpty;
+      return GlassSurface.section(
         padding: const EdgeInsets.all(18),
-        radius: 24,
-        tint: const Color(0x54FFFFFF),
-        borderOpacity: 0.38,
-        shadowOpacity: 0.05,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -549,30 +546,53 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                         _t(context, 'Daily listening records', '日々の聴取記録'),
                         style: theme.textTheme.titleMedium,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        isDemo
-                            ? _t(
-                                context,
-                                'Available after iOS Music access is granted.',
-                                'iOSミュージックへのアクセス許可後に利用できます。',
-                              )
-                            : _t(
-                                context,
-                                'The first listening record will be saved after the next library update.',
-                                '次回のライブラリ更新後に最初の聴取記録を保存します。',
-                              ),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
+                      if (!historyPending) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          isDemo
+                              ? _t(
+                                  context,
+                                  'Available after iOS Music access is granted.',
+                                  'iOSミュージックへのアクセス許可後に利用できます。',
+                                )
+                              : _t(
+                                  context,
+                                  'The first listening record will be saved after the next library update.',
+                                  '次回のライブラリ更新後に最初の聴取記録を保存します。',
+                                ),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
               ],
             ),
-            if (hasDatedHistory) ...[
+            if (historyPending) ...[
+              const SizedBox(height: 12),
+              Text(
+                _t(context, 'Listening record trend', '再生回数の推移'),
+                style: theme.textTheme.labelLarge,
+              ),
+              const SizedBox(height: 10),
+              _LoadingSkeleton(
+                label: _listeningHistoryLoadingLabel(context),
+                showStatus: true,
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _SkeletonBlock(height: 1),
+                    SizedBox(height: 25),
+                    _SkeletonBlock(height: 1),
+                    SizedBox(height: 25),
+                    _SkeletonBlock(height: 1),
+                  ],
+                ),
+              ),
+            ] else if (hasDatedHistory) ...[
               const SizedBox(height: 12),
               _SnapshotTrendChart(history: history),
             ],
@@ -588,12 +608,8 @@ class _SnapshotStatusPanel extends ConsumerWidget {
         delta?.trackDeltas.take(3).toList(growable: false) ??
         const <TrackCounterDelta>[];
 
-    return GlassSurface(
+    return GlassSurface.section(
       padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x54FFFFFF),
-      borderOpacity: 0.38,
-      shadowOpacity: 0.05,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -617,10 +633,10 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                     Text(
                       _t(
                         context,
-                        'Last recorded $latestDate - ${_snapshotSourceLabel(context, latest.source)}',
-                        '最終記録 $latestDate ・ ${_snapshotSourceLabel(context, latest.source)}',
-                        zh: '最后记录 $latestDate · ${_snapshotSourceLabel(context, latest.source)}',
-                        ko: '마지막 기록 $latestDate · ${_snapshotSourceLabel(context, latest.source)}',
+                        'Last recorded $latestDate',
+                        '最終記録 $latestDate',
+                        zh: '最后记录 $latestDate',
+                        ko: '마지막 기록 $latestDate',
                       ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
@@ -655,16 +671,16 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                       : _dayCountLabel(context, observedDays),
                 ),
                 _SnapshotMetric(
-                  label: _t(context, 'New plays', '増加再生'),
+                  label: _t(context, 'New plays', '再生回数'),
                   value: delta == null && history.previous != null
                       ? '—'
-                      : number.format(delta?.totalPlayDelta ?? 0),
+                      : '+${number.format(delta?.totalPlayDelta ?? 0)}',
                 ),
                 _SnapshotMetric(
-                  label: _t(context, 'New skips', '増加スキップ'),
+                  label: _t(context, 'New skips', 'スキップ回数'),
                   value: delta == null && history.previous != null
                       ? '—'
-                      : number.format(delta?.totalSkipDelta ?? 0),
+                      : '+${number.format(delta?.totalSkipDelta ?? 0)}',
                 ),
               ];
 
@@ -700,7 +716,7 @@ class _SnapshotStatusPanel extends ConsumerWidget {
           if (topDeltas.isNotEmpty) ...[
             const SizedBox(height: 14),
             Text(
-              _t(context, 'Top gains since previous record', '前回の記録からの増加上位'),
+              _t(context, 'Top gains since previous record', '再生回数が増えた曲'),
               style: theme.textTheme.labelLarge?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w800,
@@ -712,7 +728,7 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: _SnapshotDeltaRow(
                   delta: track,
-                  track: overview.trackById(track.id),
+                  track: _libraryTrackForDelta(overview, track),
                 ),
               ),
             ),
@@ -769,65 +785,51 @@ class _SnapshotSyncStatusLine extends StatelessWidget {
           );
     final warning = daysSinceLatest >= 3;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: warning
-              ? theme.colorScheme.error.withValues(alpha: 0.35)
-              : theme.colorScheme.outlineVariant.withValues(alpha: 0.55),
+    return Row(
+      children: [
+        Icon(
+          warning
+              ? Icons.history_toggle_off_rounded
+              : cloudSyncEnabled
+              ? Icons.cloud_outlined
+              : Icons.cloud_off_outlined,
+          size: 20,
+          color: warning ? theme.colorScheme.error : theme.colorScheme.primary,
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            Icon(
-              warning
-                  ? Icons.history_toggle_off_rounded
-                  : Icons.cloud_done_outlined,
-              size: 20,
-              color: warning
-                  ? theme.colorScheme.error
-                  : theme.colorScheme.primary,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    recordLabel,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _syncStatusDetail(context, syncLabel, state.lastAttemptAt),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                recordLabel,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
-            if (cloudSyncEnabled)
-              IconButton(
-                tooltip: _t(context, 'Sync now', '今すぐ同期'),
-                onPressed: onSync,
-                icon: state.isSyncing
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.sync_rounded),
+              const SizedBox(height: 2),
+              Text(
+                syncLabel,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-          ],
+            ],
+          ),
         ),
-      ),
+        if (cloudSyncEnabled)
+          IconButton(
+            tooltip: _t(context, 'Sync now', '今すぐ同期'),
+            onPressed: onSync,
+            icon: state.isSyncing
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.sync_rounded),
+          ),
+      ],
     );
   }
 }
@@ -872,17 +874,6 @@ String _snapshotSyncResultLabel(
   };
 }
 
-String _syncStatusDetail(
-  BuildContext context,
-  String label,
-  DateTime? attemptedAt,
-) {
-  if (attemptedAt == null) {
-    return label;
-  }
-  return '$label · ${_dateTimeFormat(context).format(attemptedAt)}';
-}
-
 class _SnapshotMetric extends StatelessWidget {
   const _SnapshotMetric({required this.label, required this.value});
 
@@ -894,24 +885,14 @@ class _SnapshotMetric extends StatelessWidget {
     final theme = Theme.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.78,
+        border: Border(
+          top: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.22),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.14),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
               child: Text(
@@ -947,150 +928,107 @@ class _SnapshotTrendChart extends ConsumerWidget {
     final isUpdating =
         ref.watch(statsRefreshInFlightProvider) ||
         ref.watch(snapshotSyncStateProvider.select((s) => s.isSyncing));
-    final capturedAt = history.latest?.capturedAt;
-    final capturedAtLabel = capturedAt == null
-        ? null
-        : _dateTimeFormat(context).format(capturedAt);
-    final statusLabel = isUpdating
-        ? capturedAtLabel == null
-              ? _t(context, 'Updating…', '更新中…', zh: '正在更新…', ko: '업데이트 중…')
-              : _t(
-                  context,
-                  'Updating… Showing records as of $capturedAtLabel',
-                  '更新中… 前回 $capturedAtLabel 時点の記録を表示',
-                  zh: '正在更新… 显示截至 $capturedAtLabel 的记录',
-                  ko: '업데이트 중… $capturedAtLabel 기준 기록 표시',
-                )
-        : capturedAtLabel == null
-        ? null
-        : _t(
-            context,
-            'Library records as of $capturedAtLabel',
-            '登録曲の記録: $capturedAtLabel 時点',
-            zh: '资料库记录截至 $capturedAtLabel',
-            ko: '보관함 기록 기준 $capturedAtLabel',
-          );
     final number = _numberFormat(context);
-    final supplementalEvents = uncoveredListeningEvents(
+    final projection = projectListeningEvents(
       history: history,
       events: ref.watch(countedSupplementalEventsProvider),
       dailyOnly: false,
     );
+    final supplementalEvents = projection.uncoveredEvents;
     final values = _snapshotTrendValues(
       context,
       history,
       supplementalEvents: supplementalEvents,
+      relocations: projection.relocations,
     );
     final maxPlayDelta = values.fold<int>(
       0,
       (current, value) => value.playDelta > current ? value.playDelta : current,
     );
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.38,
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.34),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.stacked_bar_chart_rounded,
-                  size: 18,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _t(context, 'Listening record trend', '聴取記録の推移'),
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-                if (isUpdating)
-                  SizedBox.square(
-                    key: const ValueKey('snapshot-trend-updating'),
-                    dimension: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: theme.colorScheme.primary,
-                      semanticsLabel: _t(
-                        context,
-                        'Updating',
-                        '更新中',
-                        zh: '正在更新',
-                        ko: '업데이트 중',
-                      ),
-                    ),
-                  ),
-              ],
+            Icon(
+              Icons.stacked_bar_chart_rounded,
+              size: 18,
+              color: theme.colorScheme.primary,
             ),
-            if (statusLabel != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 26, top: 2),
-                child: Text(
-                  statusLabel,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _t(context, 'Listening record trend', '再生回数の推移'),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w900,
                 ),
               ),
-            if (supplementalEvents.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 26, top: 2),
-                child: Text(
-                  _t(
+            ),
+            if (isUpdating)
+              SizedBox.square(
+                key: const ValueKey('snapshot-trend-updating'),
+                dimension: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: theme.colorScheme.primary,
+                  semanticsLabel: _t(
                     context,
-                    'Includes confirmed history',
-                    '確認済み履歴を含む',
-                    zh: '包含已确认的播放记录',
-                    ko: '확인된 재생 기록 포함',
-                  ),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            const SizedBox(height: 12),
-            if (values.isEmpty)
-              Text(
-                _t(
-                  context,
-                  'Trend bars appear after records from two or more days are available.',
-                  '2日分以上の記録がたまると推移を表示します。',
-                ),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              )
-            else
-              ...values.map(
-                (value) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _SnapshotTrendBar(
-                    key: ValueKey('snapshot-trend-${value.label}'),
-                    value: value,
-                    maxPlayDelta: maxPlayDelta,
-                    trailing: '+${number.format(value.playDelta)}',
+                    'Updating',
+                    '更新中',
+                    zh: '正在更新',
+                    ko: '업데이트 중',
                   ),
                 ),
               ),
           ],
         ),
-      ),
+        if (values.any((value) => value.possibleDelayedDuplicates > 0))
+          Padding(
+            padding: const EdgeInsets.only(left: 26, top: 2),
+            child: Text(
+              _t(
+                context,
+                'Some plays may be counted twice.',
+                '再生数に重複の可能性があります。',
+                zh: '播放次数可能存在重复计数。',
+                ko: '재생 횟수가 중복 집계되었을 수 있습니다.',
+              ),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        const SizedBox(height: 12),
+        if (values.isEmpty)
+          Text(
+            _t(
+              context,
+              'Two days of records are needed.',
+              '表示には2日分の記録が必要です。',
+              zh: '需要两天的收听记录。',
+              ko: '이틀간의 청취 기록이 필요합니다.',
+            ),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          )
+        else
+          ...values.map(
+            (value) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _SnapshotTrendBar(
+                key: ValueKey('snapshot-trend-${value.label}'),
+                value: value,
+                maxPlayDelta: maxPlayDelta,
+                trailing:
+                    '+${number.format(value.playDelta)}${value.possibleDelayedDuplicates > 0 && !value.uncertaintyAttributionChanged ? '*' : ''}',
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1210,16 +1148,24 @@ class _SnapshotDeltaRow extends StatelessWidget {
             fontWeight: FontWeight.w900,
           ),
         ),
+        // Reserve the chevron's width so counts line up on every row.
         if (track != null)
           Icon(
             Icons.chevron_right_rounded,
             color: theme.colorScheme.onSurfaceVariant,
-          ),
+          )
+        else
+          const SizedBox(width: 24),
       ],
+    );
+    // Same inset whether or not the row opens a detail sheet.
+    final padded = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      child: content,
     );
 
     if (track == null) {
-      return content;
+      return padded;
     }
 
     return Material(
@@ -1227,10 +1173,7 @@ class _SnapshotDeltaRow extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () => _showTrackDetailSheet(context, track!),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-          child: content,
-        ),
+        child: padded,
       ),
     );
   }
@@ -1390,11 +1333,8 @@ class _SummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final radius = BorderRadius.circular(18);
-    final content = GlassSurface(
+    final content = GlassSurface.section(
       padding: const EdgeInsets.all(12),
-      radius: 18,
-      tint: const Color(0x55FFFFFF),
-      shadowOpacity: 0.035,
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Two-column phone cards are too narrow for labels such as
@@ -1461,88 +1401,6 @@ class _SummaryCard extends StatelessWidget {
       color: Colors.transparent,
       borderRadius: radius,
       child: InkWell(borderRadius: radius, onTap: value.onTap, child: content),
-    );
-  }
-}
-
-class _LifetimeScopeCaption extends StatelessWidget {
-  const _LifetimeScopeCaption({
-    required this.playCount,
-    required this.undatedTrackCount,
-  });
-  final int playCount;
-  final int undatedTrackCount;
-  @override
-  Widget build(BuildContext context) {
-    final count = _numberFormat(context).format(playCount);
-    final undated = _numberFormat(context).format(undatedTrackCount);
-    return Text(
-      [
-        _t(
-          context,
-          'Includes at least $count plays confirmed from history; listening time is estimated from song duration. Skip metrics use registered library only.',
-          '履歴から確認できた再生$count回以上を含みます。再生時間は曲の長さから推定し、スキップ指標は登録済みライブラリのみです。',
-          zh: '包含从历史记录确认的至少$count次播放；聆听时长按歌曲时长估算。跳过指标仅统计已登记曲库。',
-          ko: '기록에서 확인된 재생을 최소 $count회 포함합니다. 감상 시간은 곡 길이로 추정하며 건너뛰기 지표는 등록된 보관함만 집계합니다.',
-        ),
-        if (undatedTrackCount > 0)
-          _t(
-            context,
-            '$undated outside-library ${undatedTrackCount == 1 ? 'track has' : 'tracks have'} unknown play times',
-            'ライブラリ外の$undated曲は再生日不明',
-            zh: '$undated首资料库外歌曲的播放时间未知',
-            ko: '보관함 외 곡 $undated곡의 재생 시각을 알 수 없습니다',
-          ),
-      ].join(' · '),
-      key: const ValueKey('supplemental-count-caption'),
-      style: Theme.of(context).textTheme.bodySmall
-          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-    );
-  }
-}
-
-class _SupplementalCountCaption extends StatelessWidget {
-  const _SupplementalCountCaption({
-    required this.playCount,
-    required this.undatedTrackCount,
-  });
-
-  final int playCount;
-  final int undatedTrackCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final count = _numberFormat(context).format(playCount);
-    final undated = _numberFormat(context).format(undatedTrackCount);
-    return Text(
-      [
-        _t(
-          context,
-          'Includes at least $count plays confirmed from history',
-          '履歴から確認できた再生$count回以上を含む',
-          zh: '包含从历史记录确认的至少$count次播放',
-          ko: '기록에서 확인된 재생 최소 $count회 포함',
-        ),
-        if (playCount > undatedTrackCount)
-          _t(
-            context,
-            'Dated outside-library plays are included in the calendar',
-            '日時を確認できたライブラリ外の再生履歴はカレンダーに含みます',
-            zh: '日期已确认的资料库外播放记录已计入日历',
-            ko: '날짜를 확인한 보관함 외 재생 기록은 캘린더에 포함됩니다',
-          ),
-        if (undatedTrackCount > 0)
-          _t(
-            context,
-            '$undated outside-library ${undatedTrackCount == 1 ? 'track has' : 'tracks have'} unknown play times',
-            'ライブラリ外の$undated曲は再生日不明',
-            zh: '$undated首资料库外歌曲的播放时间未知',
-            ko: '보관함 외 곡 $undated곡의 재생 시각을 알 수 없습니다',
-          ),
-      ].join(' · '),
-      key: const ValueKey('supplemental-count-caption'),
-      style: Theme.of(context).textTheme.bodySmall
-          ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
     );
   }
 }

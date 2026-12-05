@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 
 import '../../data/supplemental_history_cloud_client.dart';
 import '../../domain/supplemental_listening_history.dart';
@@ -97,13 +98,14 @@ class SupplementalHistoryCloudController
           return _setStatus(fetched.status);
         }
         final remote = _decodeRemote(fetched.payload);
+        final legacy = _decodeRemote(fetched.legacyPayload);
         revision = startRevision;
         _applyingRemote = true;
         late final Future<void> persistence;
         try {
           persistence = ref
               .read(supplementalHistoryProvider.notifier)
-              .mergeRemote(remote);
+              .mergeRemote(remote.merge(legacy));
         } finally {
           _applyingRemote = false;
         }
@@ -143,6 +145,15 @@ class SupplementalHistoryCloudController
       } while (!_disposed);
       return state;
     } on Object {
+      if (ref.mounted &&
+          ref.read(supplementalHistoryCloudPlatformSupportedProvider)) {
+        try {
+          await const MethodChannel('app.songbrief/music_library')
+              .invokeMethod<void>('recordSupplementalSyncFailure');
+        } on Object {
+          // Diagnostics must never change the sync outcome.
+        }
+      }
       return _setStatus(SupplementalHistoryCloudStatus.error);
     }
   }
@@ -158,7 +169,7 @@ class SupplementalHistoryCloudController
     if (payload == null) return const SupplementalListeningHistory.empty();
     final decoded = jsonDecode(payload);
     if (decoded is! Map ||
-        decoded['version'] != 1 ||
+        !SupplementalListeningHistory.supportsFormat(decoded) ||
         decoded['entries'] is! List) {
       throw const FormatException('Invalid supplemental history payload');
     }

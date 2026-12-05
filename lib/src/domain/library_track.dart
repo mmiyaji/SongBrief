@@ -190,10 +190,8 @@ String? validAppleMusicCatalogId(String? value) {
 bool sameHistoryTrack(LibraryTrack a, LibraryTrack b) {
   if (a.id == b.id) return true;
   final storeId = validAppleMusicCatalogId(a.appleMusicStoreId);
-  if (storeId != null &&
-      storeId == validAppleMusicCatalogId(b.appleMusicStoreId)) {
-    return true;
-  }
+  final otherStoreId = validAppleMusicCatalogId(b.appleMusicStoreId);
+  if (storeId != null && otherStoreId != null) return storeId == otherStoreId;
   String normalized(String value) =>
       value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
   if (normalized(a.title) != normalized(b.title) ||
@@ -217,6 +215,7 @@ List<LibraryTrack> uniqueHistoryTracks(Iterable<LibraryTrack> tracks) {
   final ids = <String>{};
   final storeIds = <String>{};
   final albumsBySong = <(String, String), Set<String>>{};
+  final albumsWithoutStoreId = <(String, String), Set<String>>{};
   final result = <LibraryTrack>[];
   for (final track in tracks) {
     if (ids.contains(track.id)) continue;
@@ -225,7 +224,9 @@ List<LibraryTrack> uniqueHistoryTracks(Iterable<LibraryTrack> tracks) {
     final key = (normalize(track.artist), normalize(track.title));
     final rawAlbum = normalize(track.albumTitle);
     final album = rawAlbum == 'unknown album' ? '' : rawAlbum;
-    final albums = albumsBySong[key];
+    final albums = storeId == null
+        ? albumsBySong[key]
+        : albumsWithoutStoreId[key];
     if (albums != null &&
         (album.isEmpty || albums.contains('') || albums.contains(album))) {
       continue;
@@ -233,6 +234,9 @@ List<LibraryTrack> uniqueHistoryTracks(Iterable<LibraryTrack> tracks) {
     ids.add(track.id);
     if (storeId != null) storeIds.add(storeId);
     albumsBySong.putIfAbsent(key, () => <String>{}).add(album);
+    if (storeId == null) {
+      albumsWithoutStoreId.putIfAbsent(key, () => <String>{}).add(album);
+    }
     result.add(track);
   }
   return List.unmodifiable(result);

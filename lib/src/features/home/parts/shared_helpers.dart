@@ -5,12 +5,14 @@ class _SettingsRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.valuePlaceholder,
     this.onTap,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  final Widget? valuePlaceholder;
   final VoidCallback? onTap;
 
   @override
@@ -37,10 +39,12 @@ class _SettingsRow extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 );
-                final valueText = _SettingsRowValue(
-                  value: value,
-                  showOpenIcon: onTap != null,
-                );
+                final valueText =
+                    valuePlaceholder ??
+                    _SettingsRowValue(
+                      value: value,
+                      showOpenIcon: onTap != null,
+                    );
 
                 if (constraints.maxWidth < 360) {
                   return Column(
@@ -236,30 +240,17 @@ class _RankingRow extends ConsumerWidget {
     final theme = Theme.of(context);
     final number = _numberFormat(context);
     final ratio = maxPlayCount == 0 ? 0.0 : entry.playCount / maxPlayCount;
-    final barColor = Color.lerp(
-      theme.colorScheme.primary,
-      theme.colorScheme.secondary,
-      (rank - 1) / 12,
-    )!;
-    final isTopRank = rank <= 3;
-    final rankBadgeFill = isTopRank
-        ? theme.colorScheme.primary.withValues(alpha: 0.1)
-        : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.32);
-    final rankBadgeBorder = isTopRank
-        ? theme.colorScheme.primary.withValues(alpha: 0.18)
-        : theme.colorScheme.outlineVariant.withValues(alpha: 0.34);
-    final rankBadgeTextColor = isTopRank
-        ? theme.colorScheme.primary
+    final barColor = theme.colorScheme.primary;
+    final rankBadgeTextColor = rank <= 3
+        ? theme.colorScheme.onSurface
         : theme.colorScheme.onSurfaceVariant;
     final track = overview.trackById(entry.representativeTrackId);
     final artwork = track == null
         ? const AsyncData<Uint8List?>(null)
         : ref.watch(trackArtworkProvider(track.id));
-    final nativeOverview = ref
-        .watch(musicStatsControllerProvider)
-        .asData
-        ?.value
-        .overview;
+    final nativeOverview = ref.watch(
+      musicStatsControllerProvider.select((s) => s.value?.overview),
+    );
     final nativeTrack = nativeOverview?.trackById(entry.representativeTrackId);
     final onTap = nativeOverview == null
         ? null
@@ -295,11 +286,6 @@ class _RankingRow extends ConsumerWidget {
                       width: 38,
                       height: 38,
                       alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: rankBadgeFill,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: rankBadgeBorder),
-                      ),
                       child: Text(
                         '$rank',
                         style: theme.textTheme.titleSmall?.copyWith(
@@ -373,7 +359,7 @@ class _RankingRow extends ConsumerWidget {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: FractionallySizedBox(
-                        widthFactor: ratio.clamp(0.04, 1.0),
+                        widthFactor: ratio.clamp(0.0, 1.0),
                         child: SizedBox(
                           height: 5,
                           child: DecoratedBox(
@@ -613,14 +599,54 @@ Future<void> _enableTemporaryDemoLibrary(
   await ref.read(musicStatsControllerProvider.notifier).refreshStats();
 }
 
-class _LoadingState extends StatefulWidget {
+bool get _isIosApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+// Matches LaunchBackground.imageset/background.png in the iOS runner.
+const _iosLaunchBackground = Color(0xFF040708);
+
+class _LoadingState extends StatelessWidget {
   const _LoadingState();
 
   @override
-  State<_LoadingState> createState() => _LoadingStateState();
+  Widget build(BuildContext context) {
+    final showIcon = _isIosApp;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (showIcon) ...[
+                const _AnimatedLoadingIcon(),
+                const SizedBox(height: 26),
+              ],
+              const _LoadingStatusText(),
+              if (!showIcon && !reduceMotion) ...[
+                const SizedBox(height: 12),
+                const SizedBox(
+                  width: 64,
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _LoadingStateState extends State<_LoadingState>
+class _AnimatedLoadingIcon extends StatefulWidget {
+  const _AnimatedLoadingIcon();
+
+  @override
+  State<_AnimatedLoadingIcon> createState() => _AnimatedLoadingIconState();
+}
+
+class _AnimatedLoadingIconState extends State<_AnimatedLoadingIcon>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
@@ -641,7 +667,6 @@ class _LoadingStateState extends State<_LoadingState>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     if (reduceMotion && _controller.isAnimating) {
       _controller.stop();
@@ -649,55 +674,273 @@ class _LoadingStateState extends State<_LoadingState>
       _controller.repeat();
     }
 
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 360),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              RepaintBoundary(
-                child: AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, child) => _LoadingPulseLoader(
-                    progress: reduceMotion ? 0.62 : _controller.value,
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) => _LoadingPulseLoader(
+          progress: reduceMotion ? 0.62 : _controller.value,
+        ),
+      ),
+    );
+  }
+}
+
+class _LoadingStatusText extends ConsumerWidget {
+  const _LoadingStatusText();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stage = ref.watch(
+      libraryLoadProgressProvider.select((progress) => progress?.stage),
+    );
+    final label = switch (stage) {
+      LibraryLoadStage.buildingOverview => _t(
+        context,
+        'Preparing your statistics',
+        '統計を準備しています',
+        zh: '正在准备统计数据',
+        ko: '통계를 준비하고 있습니다',
+      ),
+      LibraryLoadStage.savingSnapshot => _t(
+        context,
+        'Saving today’s listening record',
+        '今日の聴取記録を保存しています',
+        zh: '正在保存今天的聆听记录',
+        ko: '오늘의 감상 기록을 저장하고 있습니다',
+      ),
+      LibraryLoadStage.loadingHistory => _listeningHistoryLoadingLabel(context),
+      _ => _libraryLoadingLabel(context),
+    };
+
+    return Semantics(
+      liveRegion: true,
+      child: Text(
+        label,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleLarge
+            ?.copyWith(fontWeight: FontWeight.w900),
+      ),
+    );
+  }
+}
+
+String _listeningHistoryLoadingLabel(BuildContext context) => _t(
+  context,
+  'Loading your listening history',
+  '聴取記録を読み込んでいます',
+  zh: '正在读取聆听记录',
+  ko: '감상 기록을 읽고 있습니다',
+);
+
+String _libraryLoadingLabel(BuildContext context) => _t(
+  context,
+  'Reading your library',
+  'ライブラリを読み込んでいます',
+  zh: '正在读取音乐库',
+  ko: '라이브러리를 읽는 중',
+);
+
+class _LoadingSkeleton extends StatefulWidget {
+  const _LoadingSkeleton({
+    required this.label,
+    required this.child,
+    this.showStatus = false,
+    this.highlightOpacity = 0.34,
+  });
+
+  final String label;
+  final Widget child;
+  final bool showStatus;
+  final double highlightOpacity;
+
+  @override
+  State<_LoadingSkeleton> createState() => _LoadingSkeletonState();
+}
+
+class _LoadingSkeletonState extends State<_LoadingSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _wave;
+  late final Timer _waveDelay;
+  Timer? _statusDelay;
+  bool _waveReady = false;
+  bool _statusVisible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _wave = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+    _waveDelay = Timer(const Duration(milliseconds: 400), () {
+      setState(() => _waveReady = true);
+      _updateMotion();
+    });
+    if (widget.showStatus) {
+      _statusDelay = Timer(const Duration(seconds: 2), () {
+        setState(() => _statusVisible = true);
+      });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Subscribe even before the delay expires so a setting change stops motion.
+    _updateMotion();
+  }
+
+  void _updateMotion() {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_waveReady && !reduceMotion) {
+      if (!_wave.isAnimating) _wave.repeat();
+    } else {
+      _wave.reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    _waveDelay.cancel();
+    _statusDelay?.cancel();
+    _wave.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final animate = _waveReady && !MediaQuery.disableAnimationsOf(context);
+    final highlight = theme.colorScheme.onSurface;
+    return Semantics(
+      container: true,
+      label: widget.label,
+      liveRegion: widget.showStatus && _statusVisible,
+      child: ExcludeSemantics(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.showStatus)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Opacity(
+                  opacity: _statusVisible ? 1 : 0,
+                  child: Text(
+                    widget.label,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 26),
-              Text(
-                _t(
-                  context,
-                  'Reading your library',
-                  'ライブラリを読み込んでいます',
-                  zh: '正在读取音乐库',
-                  ko: '라이브러리를 읽는 중',
-                ),
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _t(
-                  context,
-                  'Preparing play counts, rankings, and listening records.',
-                  '再生回数、ランキング、聴取記録を準備しています。',
-                  zh: '正在准备播放次数、排行榜和聆听记录。',
-                  ko: '재생 횟수, 랭킹, 감상 기록을 준비하고 있습니다.',
-                ),
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
+            RepaintBoundary(
+              child: animate
+                  ? AnimatedBuilder(
+                      animation: _wave,
+                      child: widget.child,
+                      builder: (context, child) {
+                        // Start and end beyond the edges so the loop has no flash.
+                        const halfBand = 0.60;
+                        final center =
+                            (2 + 2 * halfBand) * _wave.value - 1 - halfBand;
+                        return ShaderMask(
+                          blendMode: BlendMode.srcATop,
+                          shaderCallback: (bounds) => LinearGradient(
+                            begin: Alignment(center - halfBand, 0),
+                            end: Alignment(center + halfBand, 0),
+                            colors: [
+                              highlight.withValues(alpha: 0),
+                              highlight.withValues(
+                                alpha: widget.highlightOpacity,
+                              ),
+                              highlight.withValues(alpha: 0),
+                            ],
+                          ).createShader(bounds),
+                          child: child,
+                        );
+                      },
+                    )
+                  : widget.child,
+            ),
+          ],
         ),
       ),
+    );
+  }
+}
+
+class _SkeletonBlock extends StatelessWidget {
+  const _SkeletonBlock({this.width, required this.height, this.radius = 4});
+
+  final double? width;
+  final double height;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.outlineVariant
+            .withValues(alpha: 0.44),
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      child: SizedBox(width: width, height: height),
+    );
+  }
+}
+
+class _SkeletonRows extends StatelessWidget {
+  const _SkeletonRows({this.ranked = false, this.count = 5});
+
+  final bool ranked;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (var index = 0; index < count; index++) ...[
+          if (index > 0) const Divider(height: 1),
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: ranked ? 12 : 9),
+            child: Row(
+              children: [
+                if (ranked) ...[
+                  const _SkeletonBlock(width: 20, height: 11),
+                  const SizedBox(width: 18),
+                ],
+                const _SkeletonBlock(width: 42, height: 42, radius: 7),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FractionallySizedBox(
+                        widthFactor: index.isEven ? 0.55 : 0.42,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: const _SkeletonBlock(height: 11),
+                      ),
+                      const SizedBox(height: 8),
+                      const FractionallySizedBox(
+                        widthFactor: 0.3,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: _SkeletonBlock(height: 8),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 16),
+                _SkeletonBlock(
+                  width: ranked ? 38 : 26,
+                  height: ranked ? 10 : 26,
+                  radius: ranked ? 4 : 13,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -873,18 +1116,6 @@ class _ErrorState extends ConsumerWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Background extends StatelessWidget {
-  const _Background();
-
-  @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: Theme.of(context).colorScheme.surface,
-      child: const SizedBox.expand(),
     );
   }
 }
@@ -1089,9 +1320,8 @@ List<LibraryTrack> _tracksByListeningTime(Iterable<LibraryTrack> tracks) {
     if (byPlays != 0) {
       return byPlays;
     }
-    return _normalizeSearchText(
-      a.title,
-    ).compareTo(_normalizeSearchText(b.title));
+    return _normalizeSearchText(a.title)
+        .compareTo(_normalizeSearchText(b.title));
   });
   return List.unmodifiable(sorted);
 }
@@ -1324,9 +1554,8 @@ List<LibraryTrack> _sortLibraryTracks(
     if (primary != 0) {
       return primary;
     }
-    final byTitle = _normalizeSearchText(
-      a.title,
-    ).compareTo(_normalizeSearchText(b.title));
+    final byTitle = _normalizeSearchText(a.title)
+        .compareTo(_normalizeSearchText(b.title));
     if (byTitle != 0) {
       return byTitle;
     }
@@ -1428,9 +1657,8 @@ List<_LibraryGroupEntry> _libraryGroupsForMode(
     if (primary != 0) {
       return primary;
     }
-    return _normalizeSearchText(
-      a.title,
-    ).compareTo(_normalizeSearchText(b.title));
+    return _normalizeSearchText(a.title)
+        .compareTo(_normalizeSearchText(b.title));
   });
   return entries;
 }
@@ -1471,6 +1699,7 @@ List<_SnapshotTrendValue> _snapshotTrendValues(
   BuildContext context,
   SnapshotHistory history, {
   List<SupplementalListeningEvent> supplementalEvents = const [],
+  List<ListeningEventRelocation> relocations = const [],
 }) {
   final snapshots = history.snapshots;
   final dateFormat = DateFormat.Md(_localeName(context));
@@ -1486,11 +1715,37 @@ List<_SnapshotTrendValue> _snapshotTrendValues(
     if (delta == null) {
       continue;
     }
-    valuesByDay[snapshotDateKey(snapshots[index].capturedAt)] =
-        _SnapshotTrendValue.fromDelta(
-          label: dateFormat.format(snapshots[index].capturedAt),
-          delta: delta,
-        );
+    valuesByDay[snapshotDateKey(
+      snapshots[index].capturedAt,
+    )] = _SnapshotTrendValue.fromDelta(
+      label: dateFormat.format(snapshots[index].capturedAt),
+      delta: delta,
+    );
+  }
+  for (final relocation in relocations) {
+    final sourceKey = snapshotDateKey(relocation.nativeCapturedAt);
+    final source = valuesByDay[sourceKey];
+    if (source == null || source.playDelta <= 0) continue;
+    valuesByDay[sourceKey] = _SnapshotTrendValue(
+      label: source.label,
+      playDelta: source.playDelta - 1,
+      skipDelta: source.skipDelta,
+      possibleDelayedDuplicates: source.possibleDelayedDuplicates,
+      uncertaintyAttributionChanged:
+          source.possibleDelayedDuplicates > 0 ||
+          source.uncertaintyAttributionChanged,
+    );
+    final eventDate = relocation.event.playedAt.toLocal();
+    final eventKey = snapshotDateKey(eventDate);
+    final target = valuesByDay[eventKey];
+    valuesByDay[eventKey] = _SnapshotTrendValue(
+      label: dateFormat.format(eventDate),
+      playDelta: (target?.playDelta ?? 0) + 1,
+      skipDelta: target?.skipDelta ?? 0,
+      possibleDelayedDuplicates: target?.possibleDelayedDuplicates ?? 0,
+      uncertaintyAttributionChanged:
+          target?.uncertaintyAttributionChanged ?? false,
+    );
   }
   for (final event in supplementalEvents) {
     final date = event.playedAt.toLocal();
@@ -1500,6 +1755,9 @@ List<_SnapshotTrendValue> _snapshotTrendValues(
       label: dateFormat.format(date),
       playDelta: (current?.playDelta ?? 0) + 1,
       skipDelta: current?.skipDelta ?? 0,
+      possibleDelayedDuplicates: current?.possibleDelayedDuplicates ?? 0,
+      uncertaintyAttributionChanged:
+          current?.uncertaintyAttributionChanged ?? false,
     );
   }
   final values = valuesByDay.entries.toList()
@@ -1513,11 +1771,15 @@ class _SnapshotTrendValue {
     required this.label,
     required this.playDelta,
     required this.skipDelta,
+    this.possibleDelayedDuplicates = 0,
+    this.uncertaintyAttributionChanged = false,
   });
 
+  final bool uncertaintyAttributionChanged;
   final String label;
   final int playDelta;
   final int skipDelta;
+  final int possibleDelayedDuplicates;
 
   factory _SnapshotTrendValue.fromDelta({
     required String label,
@@ -1527,6 +1789,7 @@ class _SnapshotTrendValue {
       label: label,
       playDelta: delta.totalPlayDelta,
       skipDelta: delta.totalSkipDelta,
+      possibleDelayedDuplicates: delta.possibleDelayedDuplicatePlayCount,
     );
   }
 }
@@ -1570,9 +1833,9 @@ List<_SmartListDefinition> _smartListsFor(
           .where((track) => track.playCount <= 1)
           .toList(growable: false)
         ..sort(
-          (a, b) => _normalizeSearchText(
-            a.title,
-          ).compareTo(_normalizeSearchText(b.title)),
+          (a, b) =>
+              _normalizeSearchText(a.title)
+                  .compareTo(_normalizeSearchText(b.title)),
         );
 
   final notInPlaylists =
@@ -1850,8 +2113,10 @@ class _ActivityHeatmapDay {
     this.hasRecord = false,
     this.estimated = false,
     this.observationPlayCount = 0,
+    this.possibleDelayedDuplicates = 0,
   });
 
+  final int possibleDelayedDuplicates;
   final DateTime date;
   final int playCount;
   final List<TrackCounterDelta> trackDeltas;
@@ -2019,13 +2284,6 @@ String _hoursLabel(int listeningSeconds) {
     return NumberFormat.decimalPattern().format(hours.round());
   }
   return hours.toStringAsFixed(1);
-}
-
-String _snapshotSourceLabel(BuildContext context, String source) {
-  return switch (source) {
-    'background' => _t(context, 'background record', 'バックグラウンド記録'),
-    _ => _t(context, 'app record', 'アプリ記録'),
-  };
 }
 
 String _durationLabel(Duration duration) {
@@ -2254,10 +2512,15 @@ List<_ActivityHeatmapDay> _activityHeatmapDays({
   final start = _mondayOfWeek(rawStart);
   final valuesByDay = <String, int>{};
   final observationValuesByDay = <String, int>{};
+  final possibleDuplicatesByDay = <String, int>{};
   final trackDeltasByDay = <String, List<TrackCounterDelta>>{};
 
   if (history.snapshots.length >= 2) {
     for (var index = 1; index < history.snapshots.length; index++) {
+      // Days before the heatmap are never shown; skip comparing them.
+      if (_localDateOnly(history.snapshots[index].capturedAt).isBefore(start)) {
+        continue;
+      }
       final delta = listeningActivityDelta(
         previous: history.snapshots[index - 1],
         current: history.snapshots[index],
@@ -2267,6 +2530,9 @@ List<_ActivityHeatmapDay> _activityHeatmapDays({
       }
       final key = snapshotDateKey(delta.current.capturedAt);
       valuesByDay[key] = (valuesByDay[key] ?? 0) + delta.totalPlayDelta;
+      possibleDuplicatesByDay[key] =
+          (possibleDuplicatesByDay[key] ?? 0) +
+          delta.possibleDelayedDuplicatePlayCount;
       if (delta.trackDeltas.isNotEmpty) {
         trackDeltasByDay
             .putIfAbsent(key, () => <TrackCounterDelta>[])
@@ -2325,18 +2591,20 @@ List<_ActivityHeatmapDay> _activityHeatmapDays({
     );
     final eventKey = snapshotDateKey(relocation.event.playedAt.toLocal());
     valuesByDay[eventKey] = (valuesByDay[eventKey] ?? 0) + 1;
-    trackDeltasByDay.putIfAbsent(eventKey, () => <TrackCounterDelta>[]).add(
-      TrackCounterDelta(
-        id: relocation.event.track.id,
-        title: relocation.event.track.title,
-        artist: relocation.event.track.artist,
-        albumTitle: relocation.event.track.albumTitle,
-        albumArtist: relocation.event.track.albumArtist,
-        playDelta: 1,
-        skipDelta: 0,
-        listeningSecondsDelta: 0,
-      ),
-    );
+    trackDeltasByDay
+        .putIfAbsent(eventKey, () => <TrackCounterDelta>[])
+        .add(
+          TrackCounterDelta(
+            id: relocation.event.track.id,
+            title: relocation.event.track.title,
+            artist: relocation.event.track.artist,
+            albumTitle: relocation.event.track.albumTitle,
+            albumArtist: relocation.event.track.albumArtist,
+            playDelta: 1,
+            skipDelta: 0,
+            listeningSecondsDelta: 0,
+          ),
+        );
   }
 
   // Supplemental events never enter native snapshots. Observation events
@@ -2379,6 +2647,7 @@ List<_ActivityHeatmapDay> _activityHeatmapDays({
         hasRecord: valuesByDay.containsKey(key),
         estimated: overview.isDemo && history.snapshots.length < 2,
         observationPlayCount: observationValuesByDay[key] ?? 0,
+        possibleDelayedDuplicates: possibleDuplicatesByDay[key] ?? 0,
       ),
     );
   }
@@ -3085,15 +3354,11 @@ IconData _sectionSelectedIcon(HomeSection section) {
 /// the player's own description (songs streamed without being added to the
 /// library never appear in the Music library query).
 LibraryTrack? _playbackTrack(LibraryOverview overview, PlaybackState playback) {
-  final byId = overview.trackById(playback.activeTrackId);
-  if (byId != null) return byId;
   final nowPlaying = playback.nowPlaying;
-  if (nowPlaying == null) return null;
-  final title = nowPlaying.title.trim().toLowerCase();
-  for (final track in overview.tracksForArtist(nowPlaying.artist)) {
-    if (track.title.trim().toLowerCase() == title) return track;
+  if (playback.activeTrackIdIsLibraryId || nowPlaying == null) {
+    return overview.trackById(playback.activeTrackId) ?? nowPlaying;
   }
-  return nowPlaying;
+  return matchPlaybackInOverview(overview, nowPlaying) ?? nowPlaying;
 }
 
 /// Whether [track] is outside the Music library, so its plays are not counted.
@@ -3111,57 +3376,6 @@ MusicLibraryAuthorizationStatus _displayedAuthorizationStatus(
     return MusicLibraryAuthorizationStatus.authorized;
   }
   return stats.authorizationStatus;
-}
-
-String _sectionSubtitle(
-  BuildContext context,
-  HomeSection section,
-  bool isDemo,
-) {
-  final source = isDemo
-      ? _t(context, 'demo library', 'デモライブラリ', zh: '演示资料库', ko: '데모 라이브러리')
-      : _t(
-          context,
-          'Music library',
-          'ミュージックライブラリ',
-          zh: '音乐资料库',
-          ko: '음악 라이브러리',
-        );
-  return switch (section) {
-    HomeSection.playing => _t(
-      context,
-      'Recent playback from the $source',
-      '$source の直近再生トラック',
-      zh: '$source 的最近播放曲目',
-      ko: '$source의 최근 재생 트랙',
-    ),
-    HomeSection.overview => _t(
-      context,
-      'Overview of the $source',
-      '$source の概要',
-      zh: '$source 概览',
-      ko: '$source 개요',
-    ),
-    HomeSection.rankings => _t(
-      context,
-      'Rankings from the $source',
-      '$source のランキング',
-      zh: '$source 排行榜',
-      ko: '$source 순위',
-    ),
-    HomeSection.library => _t(
-      context,
-      'Browse the $source',
-      '$source のブラウズ',
-      zh: '浏览$source',
-      ko: '$source 탐색',
-    ),
-    HomeSection.settings => _t(
-      context,
-      'Access and recording settings',
-      'アクセスと記録設定',
-    ),
-  };
 }
 
 /// Offers [bytes] through the system share sheet, whose "Save to Files" action

@@ -12,9 +12,7 @@ import 'supplemental_history_controller.dart';
 // A supplemental event must not rebuild the native matching index.
 final _nativeTrackCatalogProvider = Provider<LibraryTrackCatalog>((ref) {
   final overview = ref.watch(
-    musicStatsControllerProvider.select(
-      (value) => value.asData?.value.overview,
-    ),
+    musicStatsControllerProvider.select((value) => value.value?.overview),
   );
   return LibraryTrackCatalog()..replace(overview?.tracks ?? const []);
 });
@@ -24,7 +22,7 @@ final _nativeTrackCatalogProvider = Provider<LibraryTrackCatalog>((ref) {
 final countedOutsideTracksProvider = Provider<List<LibraryTrack>>((ref) {
   if (!ref.watch(supplementalHistoryIncludedProvider)) return const [];
   final history = ref.watch(supplementalHistoryProvider);
-  final stats = ref.watch(musicStatsControllerProvider).asData?.value;
+  final stats = ref.watch(musicStatsControllerProvider.select((s) => s.value));
   final repository = ref.watch(musicStatsRepositoryProvider);
   final filters = ref.watch(libraryFilterPreferencesProvider);
   if (stats == null || stats.isDemo) return const [];
@@ -41,9 +39,7 @@ final countedOutsideTracksProvider = Provider<List<LibraryTrack>>((ref) {
 
 final countedListeningOverviewProvider = Provider<LibraryOverview>((ref) {
   final native = ref.watch(
-    musicStatsControllerProvider.select(
-      (value) => value.asData?.value.overview,
-    ),
+    musicStatsControllerProvider.select((value) => value.value?.overview),
   );
   final supplemental = ref.watch(countedOutsideTracksProvider);
   if (native == null) return LibraryOverview.empty(isDemo: false);
@@ -64,7 +60,9 @@ final supplementalUndatedTrackCountProvider = Provider<int>(
 final countedSupplementalEventsProvider =
     Provider<List<SupplementalListeningEvent>>((ref) {
       if (!ref.watch(supplementalHistoryIncludedProvider)) return const [];
-      final stats = ref.watch(musicStatsControllerProvider).asData?.value;
+      final stats = ref.watch(
+        musicStatsControllerProvider.select((s) => s.value),
+      );
       if (stats == null || stats.isDemo) return const [];
       final native = ref.watch(_nativeTrackCatalogProvider);
       final repository = ref.watch(musicStatsRepositoryProvider);

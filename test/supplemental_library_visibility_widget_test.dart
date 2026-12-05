@@ -72,8 +72,8 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.textContaining('1 library tracks · 1 outside-library history tracks'),
-        findsOneWidget,
+        find.textContaining('outside-library history tracks'),
+        findsNothing,
       );
       final supplementalRow = find.ancestor(
         of: find.text('STAY AWAY').first,

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/library_snapshot.dart';
+import '../domain/listening_activity.dart';
 import '../settings/app_lock.dart';
 
 const _homeWidgetTrendDayCount = 7;
@@ -107,7 +108,10 @@ class HomeWidgetSummary {
     if (latest == null) {
       return null;
     }
-    final delta = history.latestDelta;
+    final previous = history.previous;
+    final delta = previous == null
+        ? null
+        : listeningActivityDelta(previous: previous, current: latest);
     final topTrack = delta?.trackDeltas.firstOrNull;
     final comparisonDeltas = _dailyPlayDeltas(
       history,
@@ -210,22 +214,18 @@ class HomeWidgetSummary {
     final current = snapshotsByDate[snapshotDateKey(date)];
     final previousDate = DateTime(date.year, date.month, date.day - 1);
     final previous = snapshotsByDate[snapshotDateKey(previousDate)];
-    final hasData =
-        current != null &&
-        previous != null &&
-        current.hasCompatibleFilterProfileWith(previous);
+    final delta = current == null || previous == null
+        ? null
+        : SnapshotDelta.compare(
+            previous: previous,
+            current: current,
+            includeTrackDeltas: false,
+          );
     return HomeWidgetDailyPlayDelta(
       dateKey: snapshotDateKey(date),
-      playDelta: hasData
-          ? _positiveDifference(current.totalPlayCount, previous.totalPlayCount)
-          : 0,
-      listeningSecondsDelta: hasData
-          ? _positiveDifference(
-              current.totalListeningSeconds,
-              previous.totalListeningSeconds,
-            )
-          : 0,
-      hasData: hasData,
+      playDelta: delta?.totalPlayDelta ?? 0,
+      listeningSecondsDelta: delta?.totalListeningSecondsDelta ?? 0,
+      hasData: delta != null,
     );
   }
 
@@ -236,11 +236,6 @@ class HomeWidgetSummary {
     return values
         .where((value) => value.hasData)
         .fold(0, (total, value) => total + select(value));
-  }
-
-  static int _positiveDifference(int current, int previous) {
-    final difference = current - previous;
-    return difference < 0 ? 0 : difference;
   }
 }
 

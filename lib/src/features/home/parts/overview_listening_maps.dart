@@ -115,22 +115,20 @@ class _OverviewAnalyticsPanel extends StatelessWidget {
     required this.history,
     required this.snapshotRecordingEnabled,
     this.includeCalendar = true,
+    this.historyPending = false,
   });
 
   final LibraryOverview overview;
   final SnapshotHistory history;
   final bool snapshotRecordingEnabled;
   final bool includeCalendar;
+  final bool historyPending;
 
   @override
   Widget build(BuildContext context) {
-    return GlassSurface(
+    return GlassSurface.section(
       key: const ValueKey('overview-listening-maps'),
       padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x4FFFFFFF),
-      borderOpacity: 0.34,
-      shadowOpacity: 0.045,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -149,12 +147,14 @@ class _OverviewAnalyticsPanel extends StatelessWidget {
                     '現在のライブラリから発売年ごとの集中度を表示',
                   ),
             trailing: IconButton.filledTonal(
-              onPressed: () => _showListeningMapsDetailSheet(
-                context,
-                overview: overview,
-                history: history,
-                snapshotRecordingEnabled: snapshotRecordingEnabled,
-              ),
+              onPressed: historyPending && snapshotRecordingEnabled
+                  ? null
+                  : () => _showListeningMapsDetailSheet(
+                      context,
+                      overview: overview,
+                      history: history,
+                      snapshotRecordingEnabled: snapshotRecordingEnabled,
+                    ),
               icon: const Icon(Icons.open_in_full_rounded),
               tooltip: _t(context, 'Expand listening maps', 'リスニングマップを拡大'),
             ),
@@ -166,6 +166,7 @@ class _OverviewAnalyticsPanel extends StatelessWidget {
               final heatmapCard = _ActivityHeatmapCard(
                 overview: overview,
                 history: history,
+                historyPending: historyPending,
               );
 
               if (!snapshotRecordingEnabled || !includeCalendar) {
@@ -219,12 +220,22 @@ class _ReleaseYearPlayMapCard extends StatefulWidget {
 
 class _ReleaseYearPlayMapCardState extends State<_ReleaseYearPlayMapCard> {
   var _metric = _ReleaseYearMetric.plays;
+  List<LibraryTrack>? _cachedTracks;
+  List<_ReleaseYearBucket> _cachedBuckets = const [];
+
+  List<_ReleaseYearBucket> _bucketsFor(List<LibraryTrack> tracks) {
+    if (!identical(_cachedTracks, tracks)) {
+      _cachedTracks = tracks;
+      _cachedBuckets = _releaseYearBuckets(tracks);
+    }
+    return _cachedBuckets;
+  }
 
   @override
   Widget build(BuildContext context) {
     final number = _numberFormat(context);
     final metric = widget.expanded ? _metric : _ReleaseYearMetric.plays;
-    final buckets = _releaseYearBuckets(widget.overview.tracks);
+    final buckets = _bucketsFor(widget.overview.tracks);
     final topBucket = buckets.isEmpty
         ? null
         : buckets.reduce(
@@ -866,16 +877,18 @@ Set<int> _visibleReleaseYears({
 
 enum _ActivityHeatmapView { calendar, weekdays, highlights }
 
-// Web shares its event loop with rendering. Populate the weak delta cache in
-// small batches so opening the calendar does not compare an entire history
-// in one synchronous build. Native builds also benefit from yielding here.
+// Populate the weak delta cache in small batches so neither the calendar nor
+// the first switch to the overview compares an entire history in one
+// synchronous build on the UI thread. The home screen keeps this running as
+// soon as a loaded history exists; the calendar also waits on it. Newest
+// intervals go first because the overview's trend and heatmap use them.
 final _calendarHistoryReadyProvider = FutureProvider.autoDispose
     .family<void, SnapshotHistory>((ref, history) async {
       var cancelled = false;
       ref.onDispose(() => cancelled = true);
       await Future<void>.delayed(Duration.zero);
       final budget = Stopwatch()..start();
-      for (var i = 1; i < history.snapshots.length; i++) {
+      for (var i = history.snapshots.length - 1; i >= 1; i--) {
         if (cancelled) return;
         listeningActivityDelta(
           previous: history.snapshots[i - 1],
@@ -896,6 +909,7 @@ class _ActivityHeatmapCard extends ConsumerStatefulWidget {
     this.initialDay,
     this.initialMonth,
     this.initialMode = _ActivityCalendarMode.song,
+    this.historyPending = false,
   });
 
   final LibraryOverview overview;
@@ -904,6 +918,7 @@ class _ActivityHeatmapCard extends ConsumerStatefulWidget {
   final _ActivityHeatmapDay? initialDay;
   final DateTime? initialMonth;
   final _ActivityCalendarMode initialMode;
+  final bool historyPending;
 
   @override
   ConsumerState<_ActivityHeatmapCard> createState() =>
@@ -915,6 +930,13 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
   _ActivityHeatmapView _view = _ActivityHeatmapView.calendar;
   DateTime? _visibleMonth;
   _ActivityCalendarMode _mode = _ActivityCalendarMode.song;
+  LibraryOverview? _cachedDaysOverview;
+  SnapshotHistory? _cachedDaysHistory;
+  List<SupplementalListeningEvent>? _cachedDaysEvents;
+  List<_ActivityHeatmapDay>? _cachedDays;
+  SnapshotHistory? _cachedProjectionHistory;
+  List<SupplementalListeningEvent>? _cachedProjectionEvents;
+  ListeningEventProjection? _cachedProjection;
 
   @override
   void initState() {
@@ -933,11 +955,25 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
 
   @override
   Widget build(BuildContext context) {
-    final ready = ref.watch(_calendarHistoryReadyProvider(widget.history));
+    final title = _t(
+      context,
+      'Listening calendar',
+      'リスニングカレンダー',
+      zh: '收听日历',
+      ko: '청취 달력',
+    );
+    final ready = widget.historyPending
+        ? const AsyncLoading<void>()
+        : ref.watch(_calendarHistoryReadyProvider(widget.history));
     if (ready.isLoading) {
-      return const SizedBox(
-        height: 320,
-        child: Center(child: CircularProgressIndicator.adaptive()),
+      return _OverviewAnalysisCard(
+        icon: Icons.grid_on_rounded,
+        title: title,
+        subtitle: '',
+        child: _LoadingSkeleton(
+          label: _listeningHistoryLoadingLabel(context),
+          child: const _CalendarSkeleton(),
+        ),
       );
     }
     if (ready.hasError) {
@@ -950,19 +986,36 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
         ),
       );
     }
-    final projection = widget.overview.isDemo
-        ? const ListeningEventProjection(uncoveredEvents: [], relocations: [])
-        : projectListeningEvents(
-            history: widget.history,
-            events: ref.watch(countedSupplementalEventsProvider),
-            dailyOnly: true,
-          );
-    final days = _activityHeatmapDays(
-      overview: widget.overview,
-      history: widget.history,
-      supplementalEvents: projection.uncoveredEvents,
-      relocations: projection.relocations,
-    );
+    final supplementalEvents = widget.overview.isDemo
+        ? const <SupplementalListeningEvent>[]
+        : ref.watch(countedSupplementalEventsProvider);
+    if (!identical(_cachedProjectionHistory, widget.history) ||
+        !identical(_cachedProjectionEvents, supplementalEvents)) {
+      _cachedProjectionHistory = widget.history;
+      _cachedProjectionEvents = supplementalEvents;
+      _cachedProjection = widget.overview.isDemo
+          ? const ListeningEventProjection(uncoveredEvents: [], relocations: [])
+          : projectListeningEvents(
+              history: widget.history,
+              events: supplementalEvents,
+              dailyOnly: true,
+            );
+    }
+    final projection = _cachedProjection!;
+    if (!identical(_cachedDaysOverview, widget.overview) ||
+        !identical(_cachedDaysHistory, widget.history) ||
+        !identical(_cachedDaysEvents, supplementalEvents)) {
+      _cachedDaysOverview = widget.overview;
+      _cachedDaysHistory = widget.history;
+      _cachedDaysEvents = supplementalEvents;
+      _cachedDays = _activityHeatmapDays(
+        overview: widget.overview,
+        history: widget.history,
+        supplementalEvents: projection.uncoveredEvents,
+        relocations: projection.relocations,
+      );
+    }
+    final days = _cachedDays!;
     final unplacedSupplementalTrackCount = widget.overview.isDemo
         ? 0
         : ref.watch(calendarUnplacedSupplementalTrackCountProvider);
@@ -1015,13 +1068,7 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
 
     return _OverviewAnalysisCard(
       icon: Icons.grid_on_rounded,
-      title: _t(
-        context,
-        'Listening calendar',
-        'リスニングカレンダー',
-        zh: '收听日历',
-        ko: '청취 달력',
-      ),
+      title: title,
       subtitle: sourceLabel,
       trailing: widget.expanded
           ? null
@@ -1077,6 +1124,19 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final chips = <Widget>[
+            if (days.any((day) => day.possibleDelayedDuplicates > 0)) ...[
+              Text(
+                _t(
+                  context,
+                  'Some plays may be counted twice.',
+                  '再生数に重複の可能性があります。',
+                  zh: '播放次数可能存在重复计数。',
+                  ko: '재생 횟수가 중복 집계되었을 수 있습니다.',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+            ],
             if (widget.expanded) ...[
               Wrap(
                 spacing: 6,
@@ -1228,6 +1288,55 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
           );
         },
       ),
+    );
+  }
+}
+
+class _CalendarSkeleton extends StatelessWidget {
+  const _CalendarSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final today = DateTime.now();
+    final first = DateTime(today.year, today.month);
+    final last = DateTime(today.year, today.month + 1, 0);
+    final weeks = ((first.weekday % 7 + last.day) / 7).ceil();
+    final calendar = Column(
+      children: [
+        const _SkeletonBlock(width: 110, height: 12),
+        const SizedBox(height: 16),
+        for (var week = 0; week < weeks; week++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                for (var day = 0; day < 7; day++)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: AspectRatio(
+                        aspectRatio: 1.2,
+                        child: _SkeletonBlock(height: 0, radius: 6),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+    const details = _SkeletonRows(count: 2);
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth >= 640
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: calendar),
+                const SizedBox(width: 16),
+                const Expanded(flex: 2, child: details),
+              ],
+            )
+          : Column(children: [calendar, const SizedBox(height: 12), details]),
     );
   }
 }
@@ -1911,6 +2020,16 @@ List<LibraryTrack> _libraryTracksForDelta(
           normalize(track.albumTitle) == album)
         track,
   ];
+}
+
+/// The library track for a delta. Its ID can belong to another device's copy
+/// of the song, so fall back to matching metadata.
+LibraryTrack? _libraryTrackForDelta(
+  LibraryOverview overview,
+  TrackCounterDelta delta,
+) {
+  final candidates = _libraryTracksForDelta(overview, delta);
+  return candidates.isEmpty ? null : candidates.first;
 }
 
 class _ActivityCalendarArtwork extends ConsumerWidget {

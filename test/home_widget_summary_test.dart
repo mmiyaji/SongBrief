@@ -15,9 +15,9 @@ void main() {
     expect(summary.snapshotCount, 2);
     expect(summary.hasComparableDelta, isTrue);
     expect(summary.observedDays, 2);
-    expect(summary.playDelta, 8);
+    expect(summary.playDelta, 5);
     expect(summary.skipDelta, 3);
-    expect(summary.listeningSecondsDelta, 1800);
+    expect(summary.listeningSecondsDelta, 2000);
     expect(summary.topTrackTitle, 'Signal');
     expect(summary.topTrackPlayDelta, 5);
     expect(summary.dailyPlayDeltas, hasLength(7));
@@ -45,7 +45,7 @@ void main() {
     expect(map.containsKey('topTrackTitle'), isFalse);
     expect(map.containsKey('topTrackArtist'), isFalse);
     expect(map['topTrackHidden'], isTrue);
-    expect(map['playDelta'], 8);
+    expect(map['playDelta'], 5);
     expect(map['skipDelta'], 3);
     expect(map['topTrackPlayDelta'], 5);
     expect(map['snapshotCount'], 2);
@@ -83,7 +83,7 @@ void main() {
       '2026-07-04',
       '2026-07-05',
     ]);
-    expect(deltas.map((delta) => delta.playDelta), [0, 0, 0, 4, 0, 0, 0]);
+    expect(deltas.map((delta) => delta.playDelta), [0, 0, 0, 1, 0, 0, 0]);
     expect(deltas.map((delta) => delta.hasData), [
       false,
       false,
@@ -123,6 +123,47 @@ void main() {
     expect(summary.dailyPlayDeltas.last.hasData, isFalse);
     expect(summary.toMap()['hasComparableDelta'], isFalse);
   });
+
+  test(
+    'a replacement library has no comparison until the next shared observation',
+    () {
+      final history = [
+        _snapshot(day: 1, plays: 5, skips: 0, seconds: 300, trackPlays: 5),
+        _snapshot(
+          day: 2,
+          plays: 5,
+          skips: 0,
+          seconds: 300,
+          trackPlays: 5,
+          trackId: 'new',
+        ),
+      ];
+      final replaced = HomeWidgetSummary.fromHistory(
+        SnapshotHistory(snapshots: history),
+      )!;
+      expect(replaced.hasComparableDelta, isFalse);
+      expect(replaced.dailyPlayDeltas.last.hasData, isFalse);
+      expect(replaced.recent7ObservedDays, 0);
+      final unchanged = HomeWidgetSummary.fromHistory(
+        SnapshotHistory(
+          snapshots: [
+            ...history,
+            _snapshot(
+              day: 3,
+              plays: 5,
+              skips: 0,
+              seconds: 300,
+              trackPlays: 5,
+              trackId: 'new',
+            ),
+          ],
+        ),
+      )!;
+      expect(unchanged.hasComparableDelta, isTrue);
+      expect(unchanged.playDelta, 0);
+      expect(unchanged.recent7ObservedDays, 1);
+    },
+  );
 
   test('home widget summary compares recent and previous seven days', () {
     var plays = 0;
@@ -168,6 +209,7 @@ DailyLibrarySnapshot _snapshot({
   required int skips,
   required int seconds,
   required int trackPlays,
+  String trackId = 'track-1',
   String? filterSignature,
 }) {
   return DailyLibrarySnapshot(
@@ -181,7 +223,7 @@ DailyLibrarySnapshot _snapshot({
     filterSignature: filterSignature,
     tracks: [
       TrackCounterSnapshot(
-        id: 'track-1',
+        id: trackId,
         title: 'Signal',
         artist: 'Northbound',
         albumTitle: 'Transit',

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,45 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:songbrief/src/settings/app_lock.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('syncs widget privacy after saving an iOS lock change', () async {
+    SharedPreferences.setMockInitialValues({});
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel('app.songbrief/music_library');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final widgetPrivacy = <bool?>[];
+    final preferences = await SharedPreferences.getInstance();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'refreshHomeWidgetPrivacy');
+      widgetPrivacy.add(preferences.getBool(appLockEnabledPreferenceKey));
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final container = _createContainer(
+      _FakeLocalAuthentication(
+        checkSupport: () async => true,
+        authenticateResult: true,
+      ),
+      initiallyEnabled: false,
+    );
+    addTearDown(container.dispose);
+    await container.read(appLockControllerProvider.future);
+    final controller = container.read(appLockControllerProvider.notifier);
+
+    await controller.setEnabled(
+      true,
+      localizedReason: 'Enable SongBrief lock.',
+    );
+    await controller.setEnabled(
+      false,
+      localizedReason: 'Disable SongBrief lock.',
+    );
+    expect(widgetPrivacy, [true, false]);
+  });
+
   test(
     'unlock can be retried after an asynchronous authentication error',
     () async {

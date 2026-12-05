@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show ImageByteFormat, ImageFilter;
@@ -5,6 +6,7 @@ import 'dart:ui' as ui show TextDirection;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +17,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/apple_music_link.dart';
+import '../../domain/library_load_progress.dart';
 import '../../domain/library_overview.dart';
 import '../../domain/library_snapshot.dart';
 import '../../domain/listening_activity.dart';
@@ -24,6 +27,9 @@ import '../../domain/music_stats_state.dart';
 import '../../domain/supplemental_listening_history.dart';
 import '../../analytics/crash_reporting.dart';
 import '../../data/music_library_channel.dart';
+import '../../data/listening_diagnostics.dart';
+import '../../data/startup_diagnostics.dart';
+import '../../data/private_diagnostics.dart';
 import '../../export/library_exporter.dart';
 import '../../localization/app_text.dart';
 import '../../monetization/ad_consent.dart';
@@ -38,6 +44,7 @@ import '../../theme/app_theme.dart';
 import 'home_controller.dart';
 import 'counted_listening_provider.dart';
 import 'recent_listening_provider.dart';
+import 'supplemental_history_controller.dart';
 import 'widgets/glass_surface.dart';
 
 part 'parts/playing_section.dart';
@@ -300,7 +307,7 @@ String _musicAccessStatusTooltipLabel(
 Future<void> _refreshStatsFromPull(WidgetRef ref) {
   final refresh = ref
       .read(musicStatsControllerProvider.notifier)
-      .refreshStatsSilently();
+      .refreshStats();
   return refresh.timeout(_pullRefreshIndicatorTimeout, onTimeout: () {});
 }
 
@@ -526,42 +533,114 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Widget build(BuildContext context) {
     final state = ref.watch(musicStatsControllerProvider);
     final selectedSection = ref.watch(homeSectionProvider);
+    final startupOverview = state.isLoading && !state.hasValue
+        ? ref.watch(startupOverviewProvider)
+        : null;
+    final stats = state.value ?? startupOverview;
+    final useIosLaunchAppearance =
+        _isIosApp && state.isLoading && stats == null;
+    final loadingTheme = useIosLaunchAppearance
+        ? buildSongBriefTheme(
+            style: SongBriefThemeStyle.mono,
+            brightness: Brightness.dark,
+          )
+        : null;
+    // Compare snapshot pairs in idle-time batches as soon as the full history
+    // is loaded, so the first overview switch reads cached deltas. Listening
+    // keeps the warm-up alive without rebuilding the home screen.
+    final loadedHistory = state.value?.snapshotHistory;
+    if (loadedHistory != null && loadedHistory.snapshots.length >= 2) {
+      ref.listen(_calendarHistoryReadyProvider(loadedHistory), (_, _) {});
+    }
+    ref.listen(manualStatsRefreshFailureProvider, (_, failure) {
+      if (failure == null) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            _t(
+              context,
+              'Could not refresh the music library.',
+              'ミュージックライブラリを更新できませんでした。',
+              zh: '无法刷新音乐资料库。',
+              ko: '음악 보관함을 새로 고칠 수 없습니다.',
+            ),
+          ),
+        ),
+      );
+    });
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final useRail = constraints.maxWidth >= 720;
-        final hasData = state.hasValue;
+        final hasData = stats != null;
 
-        return Scaffold(
+        final backgroundColor = useIosLaunchAppearance
+            ? _iosLaunchBackground
+            : Theme.of(context).colorScheme.surface;
+        final scaffold = Scaffold(
           extendBody: hasData && !useRail,
-          backgroundColor: Theme.of(context).colorScheme.surface,
+          backgroundColor: backgroundColor,
           bottomNavigationBar: !useRail
               ? Offstage(
                   offstage: !hasData,
                   child: ExcludeFocus(
                     excluding: !hasData,
-                    child: _MobilePlaybackChrome(stats: state.asData?.value),
+                    child: _MobilePlaybackChrome(stats: stats),
                   ),
                 )
               : null,
           body: Stack(
             children: [
-              const _Background(),
+              ColoredBox(
+                color: backgroundColor,
+                child: const SizedBox.expand(),
+              ),
               SafeArea(
                 bottom: useRail,
                 child: state.when(
+                  skipLoadingOnReload: state.hasValue,
+                  skipError: true,
                   data: (stats) => _AdaptiveShell(
                     stats: stats,
                     selectedSection: selectedSection,
                     useRail: useRail,
                   ),
-                  error: (error, stackTrace) => const _ErrorState(),
-                  loading: () => const _LoadingState(),
+                  error: (_, _) => const _ErrorState(),
+                  loading: () => startupOverview != null
+                      ? _AdaptiveShell(
+                          stats: startupOverview,
+                          selectedSection: selectedSection,
+                          useRail: useRail,
+                          historyPending: true,
+                        )
+                      : loadingTheme == null
+                      ? const _LoadingState()
+                      : Theme(
+                          data: loadingTheme.copyWith(
+                            colorScheme: loadingTheme.colorScheme.copyWith(
+                              // Accent colors from the iOS app icon.
+                              primary: const Color(0xFF61DFD0),
+                              secondary: const Color(0xFFD9F53A),
+                              tertiary: const Color(0xFF667CFF),
+                            ),
+                          ),
+                          child: const _LoadingState(),
+                        ),
                 ),
               ),
             ],
           ),
         );
+        return _isIosApp
+            ? AnnotatedRegion<SystemUiOverlayStyle>(
+                value:
+                    useIosLaunchAppearance ||
+                        Theme.of(context).brightness == Brightness.dark
+                    ? SystemUiOverlayStyle.light
+                    : SystemUiOverlayStyle.dark,
+                child: scaffold,
+              )
+            : scaffold;
       },
     );
   }
@@ -572,11 +651,13 @@ class _AdaptiveShell extends StatelessWidget {
     required this.stats,
     required this.selectedSection,
     required this.useRail,
+    this.historyPending = false,
   });
 
   final MusicStatsState stats;
   final HomeSection selectedSection;
   final bool useRail;
+  final bool historyPending;
 
   @override
   Widget build(BuildContext context) {
@@ -584,6 +665,7 @@ class _AdaptiveShell extends StatelessWidget {
       stats: stats,
       selectedSection: selectedSection,
       useRail: useRail,
+      historyPending: historyPending,
     );
 
     if (!useRail) {
@@ -600,11 +682,53 @@ class _AdaptiveShell extends StatelessWidget {
   }
 }
 
-class _BottomTabs extends ConsumerWidget {
+class _BottomTabs extends ConsumerStatefulWidget {
   const _BottomTabs();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_BottomTabs> createState() => _BottomTabsState();
+}
+
+class _BottomTabsState extends ConsumerState<_BottomTabs> {
+  HomeSection? _lastTappedSection;
+  Timer? _tabTapTimer;
+
+  @override
+  void dispose() {
+    _tabTapTimer?.cancel();
+    super.dispose();
+  }
+
+  void _selectDestination(int index) {
+    final section = HomeSection.values[index];
+    final isDoubleTap =
+        _lastTappedSection == section &&
+        ref.read(homeSectionProvider) == section;
+    _tabTapTimer?.cancel();
+    if (isDoubleTap) {
+      _lastTappedSection = null;
+      final binding = WidgetsBinding.instance;
+      // Let a tab selected by the first tap attach its scroll position.
+      binding.addPostFrameCallback((_) {
+        if (!mounted || ref.read(homeSectionProvider) != section) return;
+        final controller = PrimaryScrollController.maybeOf(context);
+        if (controller == null || controller.positions.length != 1) return;
+        final position = controller.position;
+        if (position.hasContentDimensions) {
+          position.jumpTo(position.minScrollExtent);
+        }
+      });
+      binding.ensureVisualUpdate();
+      return;
+    }
+
+    _lastTappedSection = section;
+    _tabTapTimer = Timer(kDoubleTapTimeout, () => _lastTappedSection = null);
+    ref.read(homeSectionProvider.notifier).setSection(section);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final selectedSection = ref.watch(homeSectionProvider);
     final theme = Theme.of(context);
     final useCompactLabels = MediaQuery.sizeOf(context).width < 360;
@@ -614,11 +738,7 @@ class _BottomTabs extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       indicatorColor: theme.colorScheme.primary.withValues(alpha: 0.22),
       destinations: _navigationDestinations(context, compact: useCompactLabels),
-      onDestinationSelected: (index) {
-        ref
-            .read(homeSectionProvider.notifier)
-            .setSection(HomeSection.values[index]);
-      },
+      onDestinationSelected: _selectDestination,
     );
   }
 }
@@ -630,14 +750,15 @@ class _MobilePlaybackChrome extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
+    final colors = Theme.of(context).colorScheme;
     final playback = ref.watch(playbackControllerProvider);
     final overview = stats?.overview;
     final activeTrack = overview == null
         ? null
         : _playbackTrack(overview, playback);
     final track = activeTrack ?? overview?.latestTrack;
-    final isLight = theme.colorScheme.brightness == Brightness.light;
+    final isLight = colors.brightness == Brightness.light;
+    const radius = BorderRadius.all(Radius.circular(30));
     return SafeArea(
       key: const ValueKey('mobile-playback-chrome'),
       top: false,
@@ -645,30 +766,32 @@ class _MobilePlaybackChrome extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(30),
+            borderRadius: radius,
             boxShadow: kIsWeb
                 ? const []
                 : [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.34),
-                      blurRadius: 30,
-                      offset: const Offset(0, 18),
+                      color: Colors.black.withValues(
+                        alpha: isLight ? 0.06 : 0.10,
+                      ),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
                     ),
                   ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(30),
+            borderRadius: radius,
             child: BackdropFilter(
               enabled: !kIsWeb,
-              filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surface.withValues(
+                  color: colors.surface.withValues(
                     alpha: isLight || kIsWeb ? 0.97 : 0.86,
                   ),
-                  borderRadius: BorderRadius.circular(30),
+                  borderRadius: radius,
                   border: Border.all(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.14),
+                    color: colors.primary.withValues(alpha: 0.14),
                   ),
                 ),
                 child: Padding(
@@ -680,8 +803,6 @@ class _MobilePlaybackChrome extends ConsumerWidget {
                         _MiniPlayerBar(track: track),
                         const SizedBox(height: 2),
                       ],
-                      // Keep the prepared destinations intact when data arrives.
-                      // Selection updates are observed inside this widget.
                       const _BottomTabs(),
                     ],
                   ),
@@ -706,21 +827,20 @@ class _MiniPlayerBar extends ConsumerWidget {
     final artwork = ref.watch(trackArtworkProvider(track.id));
     final playback = ref.watch(playbackControllerProvider);
     final busy = playback.isBusy;
-    final isActive = playback.isTrackActive(track.id, track: track);
     final isPlaying = playback.isTrackPlaying(track.id, track: track);
-    final isLight = theme.colorScheme.brightness == Brightness.light;
-    final barColor = isLight
-        ? theme.colorScheme.surfaceContainerHighest
-        : Colors.black.withValues(alpha: 0.36);
-    final borderColor = isLight
-        ? theme.colorScheme.outlineVariant.withValues(alpha: 0.55)
-        : Colors.white.withValues(alpha: 0.1);
-
+    final colors = theme.colorScheme;
+    final isLight = colors.brightness == Brightness.light;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: barColor,
+        color: isLight
+            ? colors.surfaceContainerHighest
+            : Colors.black.withValues(alpha: 0.36),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: borderColor),
+        border: Border.all(
+          color: isLight
+              ? colors.outlineVariant.withValues(alpha: 0.55)
+              : Colors.white.withValues(alpha: 0.1),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
@@ -752,36 +872,14 @@ class _MiniPlayerBar extends ConsumerWidget {
                           _MiniArtwork(track: track, artwork: artwork),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  track.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    color: theme.colorScheme.onSurface,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                if (isActive) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    isPlaying
-                                        ? _t(context, 'Playing now', '再生中')
-                                        : _t(context, 'Paused', '一時停止中'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: isPlaying
-                                          ? theme.colorScheme.primary
-                                          : theme.colorScheme.onSurfaceVariant,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                            child: Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                color: theme.colorScheme.onSurface,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ],
@@ -873,12 +971,14 @@ class _SideTabs extends ConsumerWidget {
         : ref.watch(trackArtworkProvider(track.id));
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 12, 0, 12),
-      child: GlassSurface(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        radius: 24,
-        tint: const Color(0x26FFFFFF),
-        borderOpacity: 0.14,
-        shadowOpacity: 0.16,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            end: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+          ),
+        ),
         child: Column(
           children: [
             Expanded(
@@ -1029,27 +1129,43 @@ class _RailNowPlayingShortcut extends StatelessWidget {
   }
 }
 
-class _StatsContent extends ConsumerWidget {
+class _StatsContent extends ConsumerStatefulWidget {
   const _StatsContent({
     required this.stats,
     required this.selectedSection,
     required this.useRail,
+    required this.historyPending,
   });
 
   final MusicStatsState stats;
   final HomeSection selectedSection;
   final bool useRail;
+  final bool historyPending;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_StatsContent> createState() => _StatsContentState();
+}
+
+class _StatsContentState extends ConsumerState<_StatsContent> {
+  final _settingsKey = GlobalKey<_SettingsSectionState>();
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = widget.stats;
+    final selectedSection = widget.selectedSection;
+    final useRail = widget.useRail;
+    final historyPending = widget.historyPending;
     final deviceBottomInset = MediaQueryData.fromView(View.of(context))
         .viewPadding
         .bottom;
     final mobileBottomPadding = 172 + deviceBottomInset;
-    return RefreshIndicator.adaptive(
+    final viewport = RefreshIndicator.adaptive(
       onRefresh: () => _refreshStatsFromPull(ref),
+      notificationPredicate: (notification) =>
+          !historyPending && defaultScrollNotificationPredicate(notification),
       child: CustomScrollView(
         key: PageStorageKey<HomeSection>(selectedSection),
+        primary: useRail ? null : true,
         scrollCacheExtent:
             selectedSection == HomeSection.playing ||
                 selectedSection == HomeSection.overview
@@ -1079,6 +1195,7 @@ class _StatsContent extends ConsumerWidget {
           if (selectedSection == HomeSection.overview)
             _OverviewSliverSection(
               stats: stats,
+              historyPending: historyPending,
               horizontalPadding: EdgeInsets.only(
                 left: useRail ? 24 : 20,
                 right: useRail ? 28 : 20,
@@ -1093,7 +1210,11 @@ class _StatsContent extends ConsumerWidget {
                 useRail ? 28 : 20,
                 useRail ? 28 : mobileBottomPadding,
               ),
-              sliver: _NowPlayingSection(stats: stats, asSliver: true),
+              sliver: _NowPlayingSection(
+                stats: stats,
+                asSliver: true,
+                historyPending: historyPending,
+              ),
             )
           else
             SliverPadding(
@@ -1110,6 +1231,8 @@ class _StatsContent extends ConsumerWidget {
                     child: _SectionBody(
                       stats: stats,
                       selectedSection: selectedSection,
+                      historyPending: historyPending,
+                      settingsKey: _settingsKey,
                     ),
                   ),
                 ),
@@ -1118,14 +1241,27 @@ class _StatsContent extends ConsumerWidget {
         ],
       ),
     );
+    if (useRail || selectedSection != HomeSection.settings) return viewport;
+
+    return _SettingsBackSwipe(
+      onBack: () => _settingsKey.currentState?._select(null),
+      child: viewport,
+    );
   }
 }
 
 class _SectionBody extends ConsumerWidget {
-  const _SectionBody({required this.stats, required this.selectedSection});
+  const _SectionBody({
+    required this.stats,
+    required this.selectedSection,
+    required this.historyPending,
+    required this.settingsKey,
+  });
 
   final MusicStatsState stats;
   final HomeSection selectedSection;
+  final bool historyPending;
+  final GlobalKey<_SettingsSectionState> settingsKey;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1133,64 +1269,63 @@ class _SectionBody extends ConsumerWidget {
       HomeSection.playing => _NowPlayingSection(stats: stats),
       HomeSection.overview => _OverviewSection(stats: stats),
       HomeSection.rankings => _buildRankings(context, ref),
-      HomeSection.library => _LibrarySection(
-        overview: ref.watch(libraryRecentOverviewProvider),
-        songsOverview: ref.watch(libraryBrowsingOverviewProvider),
-        supplementalTrackIds: {
-          for (final track in ref.watch(librarySupplementalTracksProvider))
-            track.id,
-        },
-      ),
+      HomeSection.library =>
+        historyPending
+            ? _LibrarySection(overview: stats.overview, loading: true)
+            : ref
+                  .watch(libraryTabOverviewProvider)
+                  .when(
+                    skipLoadingOnReload: true,
+                    data: (data) => _LibrarySection(
+                      overview: data.overview,
+                      songsOverview: data.songsOverview,
+                      supplementalTrackIds: data.supplementalTrackIds,
+                    ),
+                    loading: () => _LibrarySection(
+                      overview: stats.overview,
+                      loading: true,
+                    ),
+                    error: (_, _) => Center(
+                      child: TextButton(
+                        onPressed: () =>
+                            ref.invalidate(libraryTabOverviewProvider),
+                        child: Text(
+                          _t(context, 'Retry', '再試行', zh: '重试', ko: '다시 시도'),
+                        ),
+                      ),
+                    ),
+                  ),
       // Lets the 20px icons of plain switch rows keep their text on the same
       // column as _SettingsRow instead of the default 24px leading slot.
       HomeSection.settings => ListTileTheme.merge(
         minLeadingWidth: 20,
-        child: _SettingsSection(stats: stats),
+        child: _SettingsSection(
+          key: settingsKey,
+          stats: stats,
+          historyPending: historyPending,
+        ),
       ),
     };
   }
 
   Widget _buildRankings(BuildContext context, WidgetRef ref) {
-    final countedOverview =
-        ref.watch(rankingScopeProvider) == RankingScope.recent
+    final countedOverview = historyPending
+        ? stats.overview
+        : ref.watch(rankingScopeProvider) == RankingScope.recent
         ? ref.watch(libraryBrowsingOverviewProvider)
         : ref.watch(countedListeningOverviewProvider);
-    final supplementalTracks = ref.watch(countedOutsideTracksProvider);
+    final supplementalTracks = historyPending
+        ? const <LibraryTrack>[]
+        : ref.watch(countedOutsideTracksProvider);
     if (!countedOverview.hasTracks) return const _EmptyLibraryPanel();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (supplementalTracks.isNotEmpty) ...[
-          _SupplementalCountCaption(
-            playCount: supplementalTracks.fold<int>(
-              0,
-              (sum, track) => sum + track.playCount,
-            ),
-            undatedTrackCount: ref.watch(supplementalUndatedTrackCountProvider),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            _t(
-              context,
-              'Lifetime totals include supplemental plays; period rankings use library records only.',
-              '累計には補完再生を含みます。期間別ランキングはライブラリの記録のみです。',
-              zh: '累计播放包含补充记录；期间排名仅使用媒体库记录。',
-              ko: '누적에는 보완 재생이 포함되며, 기간별 순위는 보관함 기록만 사용합니다.',
-            ),
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        _RankingPanel(
-          overview: countedOverview,
-          snapshotOverview: stats.overview,
-          history: stats.snapshotHistory,
-          snapshotRecordingEnabled: stats.snapshotRecordingEnabled,
-        ),
-      ],
+    return _RankingPanel(
+      overview: countedOverview,
+      snapshotOverview: stats.overview,
+      history: stats.snapshotHistory,
+      snapshotRecordingEnabled: stats.snapshotRecordingEnabled,
+      historyPending: historyPending,
+      includesSupplemental: supplementalTracks.isNotEmpty,
     );
   }
 }
@@ -1224,6 +1359,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final overview = stats.overview;
+    final isSettings = selectedSection == HomeSection.settings;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1239,24 +1375,30 @@ class _Header extends StatelessWidget {
                   ],
                   Flexible(
                     child: Text(
-                      'SongBrief',
+                      isSettings ? _t(context, 'Settings', '設定') : 'SongBrief',
                       style: theme.textTheme.headlineLarge,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Text(
-                _sectionSubtitle(
-                  context,
-                  selectedSection,
-                  _labelsDemo(overview),
+              if (!isSettings &&
+                  _labelsDemo(overview) &&
+                  !screenshotModeEnabled) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _t(
+                    context,
+                    'Demo library',
+                    'デモライブラリ',
+                    zh: '演示资料库',
+                    ko: '데모 라이브러리',
+                  ),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+              ],
             ],
           ),
         ),

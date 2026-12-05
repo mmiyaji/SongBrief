@@ -1,72 +1,62 @@
 part of '../home_screen.dart';
 
 class _RecapHighlightsPanel extends StatelessWidget {
-  const _RecapHighlightsPanel({required this.overview, required this.history});
+  const _RecapHighlightsPanel({
+    required this.overview,
+    required this.history,
+    required this.historyPending,
+  });
 
   final LibraryOverview overview;
   final SnapshotHistory history;
+  final bool historyPending;
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildSummary(BuildContext context) {
+    final firstArtistListeningDates = _firstArtistListeningDates(history);
     final week = _periodRecap(
       history: history,
       period: _RecapPeriod.week,
       now: overview.generatedAt,
+      firstArtistListeningDates: firstArtistListeningDates,
     );
     final month = _periodRecap(
       history: history,
       period: _RecapPeriod.month,
       now: overview.generatedAt,
+      firstArtistListeningDates: firstArtistListeningDates,
     );
     final year = _periodRecap(
       history: history,
       period: _RecapPeriod.year,
       now: overview.generatedAt,
+      firstArtistListeningDates: firstArtistListeningDates,
     );
-    final milestones = _milestoneForecasts(context, overview, history);
-    final burnout = _burnoutSummary(context, overview, history);
+    return _RecapSummaryCard(
+      overview: overview,
+      week: week,
+      month: month,
+      year: year,
+      milestones: _milestoneForecasts(context, overview, history),
+      burnout: _burnoutSummary(context, overview, history),
+    );
+  }
 
-    return GlassSurface(
-      padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x4FFFFFFF),
-      borderOpacity: 0.34,
-      shadowOpacity: 0.045,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _PanelHeading(
-            icon: Icons.auto_awesome_rounded,
-            title: _t(context, 'Recap highlights', 'リキャップ'),
-            subtitle: _t(
-              context,
-              'Monthly and yearly movement from daily listening records',
-              '日々の聴取記録から月間・年間の動きを表示',
-            ),
-          ),
-          const SizedBox(height: 14),
-          _RecapSummaryCard(
-            overview: overview,
-            week: week,
-            month: month,
-            year: year,
-            milestones: milestones,
-            burnout: burnout,
-          ),
-        ],
-      ),
-    );
+  @override
+  Widget build(BuildContext context) {
+    if (historyPending) {
+      return _LoadingSkeleton(
+        label: _listeningHistoryLoadingLabel(context),
+        child: const _SkeletonRows(count: 3),
+      );
+    }
+    return _buildSummary(context);
   }
 }
 
 class _TasteAndCollectionPanel extends ConsumerWidget {
-  const _TasteAndCollectionPanel({
-    required this.overview,
-    required this.history,
-  });
+  const _TasteAndCollectionPanel({required this.overview});
 
   final LibraryOverview overview;
-  final SnapshotHistory history;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -74,68 +64,44 @@ class _TasteAndCollectionPanel extends ConsumerWidget {
     final diversity = _diversityScore(overview);
     final albums = _albumCompletionValues(context, overview);
 
-    return GlassSurface(
-      padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x4FFFFFFF),
-      borderOpacity: 0.34,
-      shadowOpacity: 0.045,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _PanelHeading(
-            icon: Icons.explore_rounded,
-            title: _t(context, 'Taste and collection', '好みとコレクション'),
-            subtitle: _t(
-              context,
-              'Rediscovery, listening range, and album completion for library tracks',
-              '登録曲の再発見・聴取幅・アルバム制覇率を表示',
-              zh: '显示媒体库歌曲的再发现、收听范围和专辑完成率',
-              ko: '보관함 곡의 재발견, 청취 범위 및 앨범 완주율을 표시합니다.',
-            ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 820;
+        final cards = [
+          _RediscoveryCard(
+            tracks: rediscoveryTracks,
+            onPlay: (track) => ref
+                .read(playbackControllerProvider.notifier)
+                .playTrack(track.id),
           ),
-          const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 820;
-              final cards = [
-                _RediscoveryCard(
-                  tracks: rediscoveryTracks,
-                  onPlay: (track) => ref
-                      .read(playbackControllerProvider.notifier)
-                      .playTrack(track.id),
-                ),
-                _DiversityScoreCard(score: diversity),
-                _AlbumCompletionCard(albums: albums),
-              ];
+          _DiversityScoreCard(score: diversity),
+          _AlbumCompletionCard(albums: albums),
+        ];
 
-              if (wide) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: cards[0]),
-                    const SizedBox(width: 12),
-                    Expanded(child: cards[1]),
-                    const SizedBox(width: 12),
-                    Expanded(child: cards[2]),
-                  ],
-                );
-              }
+        if (wide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: cards[0]),
+              const SizedBox(width: 12),
+              Expanded(child: cards[1]),
+              const SizedBox(width: 12),
+              Expanded(child: cards[2]),
+            ],
+          );
+        }
 
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  cards[0],
-                  const SizedBox(height: 12),
-                  cards[1],
-                  const SizedBox(height: 12),
-                  cards[2],
-                ],
-              );
-            },
-          ),
-        ],
-      ),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            cards[0],
+            const SizedBox(height: 12),
+            cards[1],
+            const SizedBox(height: 12),
+            cards[2],
+          ],
+        );
+      },
     );
   }
 }
@@ -437,6 +403,11 @@ class _RecapSummaryCardContent extends StatelessWidget {
       _RecapShareScope.month => month.topTrack,
       _RecapShareScope.summary => _strongestRecapTrack(week, month, year),
     };
+    final newArtistCount = switch (shareScope) {
+      _RecapShareScope.week => week.newArtistCount,
+      _RecapShareScope.month => month.newArtistCount,
+      _RecapShareScope.summary => year.newArtistCount,
+    };
     final borderColor = Color.lerp(
       theme.colorScheme.outlineVariant,
       theme.colorScheme.primary,
@@ -573,12 +544,7 @@ class _RecapSummaryCardContent extends StatelessWidget {
                 _RecapLine(
                   icon: Icons.person_add_alt_rounded,
                   label: _t(context, 'New artists', '新しく聴いたアーティスト'),
-                  value: number.format(
-                    math.max(
-                      week.newArtistCount,
-                      math.max(month.newArtistCount, year.newArtistCount),
-                    ),
-                  ),
+                  value: number.format(newArtistCount),
                 ),
                 if (milestones.isNotEmpty) ...[
                   const SizedBox(height: 10),
@@ -1334,6 +1300,7 @@ _PeriodRecap _periodRecap({
   required SnapshotHistory history,
   required _RecapPeriod period,
   required DateTime now,
+  required List<DateTime> firstArtistListeningDates,
 }) {
   final snapshots = history.snapshots;
   if (snapshots.length < 2) {
@@ -1351,13 +1318,17 @@ _PeriodRecap _periodRecap({
     _RecapPeriod.week => DateTime(
       localNow.year,
       localNow.month,
-      localNow.day,
-    ).subtract(Duration(days: localNow.weekday - DateTime.monday)),
+      localNow.day - localNow.weekday + DateTime.monday,
+    ),
     _RecapPeriod.month => DateTime(localNow.year, localNow.month),
     _RecapPeriod.year => DateTime(localNow.year),
   };
   final previousPeriodStart = switch (period) {
-    _RecapPeriod.week => periodStart.subtract(const Duration(days: 7)),
+    _RecapPeriod.week => DateTime(
+      periodStart.year,
+      periodStart.month,
+      periodStart.day - 7,
+    ),
     _RecapPeriod.month => DateTime(periodStart.year, periodStart.month - 1),
     _RecapPeriod.year => DateTime(periodStart.year - 1),
   };
@@ -1372,7 +1343,6 @@ _PeriodRecap _periodRecap({
     );
   }
   final baseline = delta.previous;
-  final current = delta.current;
   final baselineDate = _localDateOnly(baseline.capturedAt);
   final previousPlayDelta = baselineDate.isBefore(periodStart)
       ? SnapshotHistory(
@@ -1391,24 +1361,76 @@ _PeriodRecap _periodRecap({
           artist: delta.trackDeltas.first.artist,
           playDelta: delta.trackDeltas.first.playDelta,
         );
-  final previousTracks = {for (final track in baseline.tracks) track.id: track};
-  final newArtists = <String>{};
-  for (final track in current.tracks) {
-    final previous = previousTracks[track.id];
-    if ((previous?.playCount ?? 0) == 0 && track.playCount > 0) {
-      newArtists.add(track.artist);
-    }
-  }
-
   return _PeriodRecap(
     playDelta: delta.totalPlayDelta,
     skipDelta: delta.totalSkipDelta,
     listeningSecondsDelta: delta.totalListeningSecondsDelta,
     observedDays: delta.observedDays,
-    newArtistCount: newArtists.length,
+    newArtistCount: firstArtistListeningDates
+        .where((date) => !date.isBefore(periodStart))
+        .length,
     previousPlayDelta: previousPlayDelta,
     topTrack: topTrack,
   );
+}
+
+/// Finds the earliest date each artist could have been heard, from all
+/// available track history. An undated imported count makes that date unknown.
+List<DateTime> _firstArtistListeningDates(SnapshotHistory history) {
+  final firstDates = <String, DateTime?>{};
+  final normalizedNames = <String, String>{};
+  final heardTracksByArtist = <String, Set<String>>{};
+  final whitespace = RegExp(r'\s+');
+  DailyLibrarySnapshot? previous;
+
+  for (final snapshot in history.snapshots) {
+    final compatiblePrevious =
+        previous != null && previous.hasCompatibleFilterProfileWith(snapshot)
+        ? previous
+        : null;
+    Map<String, TrackCounterSnapshot>? previousTracks;
+    for (final track in snapshot.tracks) {
+      if (track.id.isEmpty || track.playCount <= 0) continue;
+      final artist = normalizedNames.putIfAbsent(
+        track.artist,
+        () => track.artist.trim().toLowerCase().replaceAll(whitespace, ' '),
+      );
+      if (artist.isEmpty || artist == 'unknown artist') continue;
+      final knownDate = firstDates[artist];
+      if (knownDate == null && firstDates.containsKey(artist)) {
+        continue;
+      }
+      if (!heardTracksByArtist.putIfAbsent(artist, () => {}).add(track.id)) {
+        continue;
+      }
+
+      DateTime? earliest;
+      final lastPlayed = track.lastPlayedAt;
+      if (track.playCount == 1 &&
+          lastPlayed != null &&
+          !lastPlayed.isAfter(snapshot.capturedAt)) {
+        earliest = lastPlayed;
+      } else if (compatiblePrevious != null) {
+        previousTracks ??= {
+          for (final track in compatiblePrevious.tracks) track.id: track,
+        };
+        if (previousTracks[track.id]?.playCount == 0 &&
+            (lastPlayed == null ||
+                (!lastPlayed.isBefore(compatiblePrevious.capturedAt) &&
+                    !lastPlayed.isAfter(snapshot.capturedAt)))) {
+          earliest = compatiblePrevious.capturedAt;
+        }
+      }
+
+      if (earliest == null ||
+          knownDate == null ||
+          earliest.isBefore(knownDate)) {
+        firstDates[artist] = earliest;
+      }
+    }
+    previous = snapshot;
+  }
+  return firstDates.values.whereType<DateTime>().toList(growable: false);
 }
 
 List<LibraryTrack> _rediscoveryTracks(LibraryOverview overview) {

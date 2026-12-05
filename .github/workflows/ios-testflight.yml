@@ -28,6 +28,11 @@ on:
           - prepare
           - update-screenshots
           - submit
+      private_diagnostics:
+        description: "Enable private investigation tools for internal TestFlight only."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -394,14 +399,21 @@ jobs:
           PY
 
       - name: Build production IPA
+        env:
+          PRIVATE_DIAGNOSTICS: ${{ inputs.private_diagnostics && 'true' || 'false' }}
         run: |
           set -euo pipefail
+          CRASHLYTICS_FLAG="$SONGBRIEF_FIREBASE_CRASHLYTICS_ENABLED"
+          if [ "$PRIVATE_DIAGNOSTICS" = "true" ]; then
+            CRASHLYTICS_FLAG=false
+          fi
           flutter build ipa --release \
             --build-name="$VERSION_NAME" \
             --build-number="$BUILD_NUMBER" \
+            --dart-define=SONGBRIEF_PRIVATE_DIAGNOSTICS="$PRIVATE_DIAGNOSTICS" \
             --dart-define=SONGBRIEF_AD_MODE="$SONGBRIEF_AD_MODE" \
             --dart-define=SONGBRIEF_ADMOB_IOS_BANNER_AD_UNIT_ID="$SONGBRIEF_ADMOB_IOS_BANNER_AD_UNIT_ID" \
-            --dart-define=SONGBRIEF_FIREBASE_CRASHLYTICS_ENABLED="$SONGBRIEF_FIREBASE_CRASHLYTICS_ENABLED" \
+            --dart-define=SONGBRIEF_FIREBASE_CRASHLYTICS_ENABLED="$CRASHLYTICS_FLAG" \
             --dart-define=SONGBRIEF_PREMIUM_PRODUCT_ID="$SONGBRIEF_PREMIUM_PRODUCT_ID" \
             --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
 
@@ -453,12 +465,18 @@ jobs:
           APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
           APP_STORE_CONNECT_API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
           APP_STORE_APPLE_ID: ${{ secrets.APP_STORE_APPLE_ID || secrets.SONGBRIEF_APP_STORE_ID }}
+          PRIVATE_DIAGNOSTICS: ${{ inputs.private_diagnostics && 'true' || 'false' }}
         run: |
           set -euo pipefail
           : "${APP_STORE_CONNECT_API_KEY_ID:?Missing APP_STORE_CONNECT_API_KEY_ID secret}"
           : "${APP_STORE_CONNECT_API_ISSUER_ID:?Missing APP_STORE_CONNECT_API_ISSUER_ID secret}"
           : "${APP_STORE_CONNECT_API_PRIVATE_KEY:?Missing APP_STORE_CONNECT_API_PRIVATE_KEY secret}"
           : "${APP_STORE_APPLE_ID:?Missing APP_STORE_APPLE_ID or SONGBRIEF_APP_STORE_ID secret}"
+          if [ "$PRIVATE_DIAGNOSTICS" = "true" ]; then
+            python3 -m venv "$RUNNER_TEMP/private-guard-venv"
+            "$RUNNER_TEMP/private-guard-venv/bin/pip" install --quiet 'PyJWT[crypto]==2.10.1'
+            SONGBRIEF_REQUIRE_SINGLE_TESTER=1 "$RUNNER_TEMP/private-guard-venv/bin/python" tool/testflight_status.py > "$RUNNER_TEMP/private-guard-status.json"
+          fi
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           printf '%s' "$APP_STORE_CONNECT_API_PRIVATE_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
           xcrun altool --upload-app \
@@ -497,7 +515,7 @@ jobs:
 
   app-store-release:
     name: Manage App Store review submission
-    if: ${{ inputs.app_store_action && inputs.app_store_action != 'none' }}
+    if: ${{ inputs.app_store_action && inputs.app_store_action != 'none' && !inputs.private_diagnostics && github.ref_name != 'test/private-cloud-diagnostics' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

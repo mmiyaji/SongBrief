@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:songbrief/src/app.dart';
 import 'package:songbrief/src/domain/library_overview.dart';
 import 'package:songbrief/src/domain/library_snapshot.dart';
@@ -14,6 +16,7 @@ import 'package:songbrief/src/features/home/home_controller.dart';
 import 'package:songbrief/src/features/home/recent_listening_provider.dart';
 import 'package:songbrief/src/settings/app_preferences.dart';
 import 'package:songbrief/src/settings/library_filter_preferences.dart';
+import 'package:songbrief/src/settings/music_data_preferences_storage.dart';
 import 'package:songbrief/src/settings/snapshot_preferences.dart';
 
 void main() {
@@ -169,13 +172,14 @@ void main() {
     await tester.tap(find.byTooltip('Play this track').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('Playing now'), findsWidgets);
+    expect(find.text('Playing now'), findsNothing);
     expect(find.byTooltip('Pause'), findsWidgets);
 
     await tester.tap(find.byTooltip('Pause').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('Paused'), findsWidgets);
+    expect(find.text('Paused'), findsNothing);
+    expect(find.byTooltip('Pause'), findsNothing);
   });
 
   testWidgets('offers subtle previous and next controls on the hero', (
@@ -257,17 +261,35 @@ void main() {
     await _scrollOverviewUntilVisible(tester, listeningMaps);
     expect(listeningMaps, findsOneWidget);
 
-    final insightsPanel = find.byKey(const ValueKey('overview-insights'));
-    await _scrollOverviewUntilVisible(tester, insightsPanel);
-    expect(find.byKey(const ValueKey('overview-insight-5')), findsOneWidget);
-
     final smartListsPanel = find.byKey(const ValueKey('overview-smart-lists'));
     await _scrollOverviewUntilVisible(tester, smartListsPanel);
     expect(find.byKey(const ValueKey('overview-smart-list-3')), findsOneWidget);
 
+    final insightsDisclosure = find.byKey(
+      const PageStorageKey<String>('overview-insights-disclosure'),
+    );
+    await _scrollOverviewUntilVisible(tester, insightsDisclosure);
+    final insightsPanel = find.byKey(const ValueKey('overview-insights'));
+    expect(insightsPanel, findsNothing);
+    await tester.tap(find.text('Listening insights'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('overview-insight-5')), findsOneWidget);
+
     final adSlot = find.byKey(const ValueKey('overview-ad-slot'));
     await _scrollOverviewUntilVisible(tester, adSlot);
     final playbackChrome = find.byKey(const ValueKey('mobile-playback-chrome'));
+    final floatingBar = find.ancestor(
+      of: find.byType(NavigationBar),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is ClipRRect &&
+            widget.borderRadius == BorderRadius.circular(30),
+      ),
+    );
+    final barBounds = tester.getRect(floatingBar);
+    expect(barBounds.left, 16);
+    expect(barBounds.right, 393 - 16);
+    expect(barBounds.bottom, 852 - 34 - 10);
     expect(
       tester.getBottomRight(adSlot).dy,
       lessThanOrEqualTo(tester.getTopLeft(playbackChrome).dy - 12),
@@ -346,6 +368,10 @@ void main() {
     );
 
     await tester.tap(find.text('概要'));
+    await tester.pumpAndSettle();
+    final insightsTitle = find.text('リスニング洞察');
+    await _scrollOverviewUntilVisible(tester, insightsTitle);
+    await tester.tap(insightsTitle);
     await tester.pumpAndSettle();
     final lastInsight = find.byKey(const ValueKey('overview-insight-5'));
     await _scrollOverviewUntilVisible(tester, lastInsight, step: 420);
@@ -482,6 +508,9 @@ void main() {
     );
     final container = ProviderContainer(
       overrides: [
+        musicDataPreferencesFallbackProvider.overrideWithValue(
+          Future.value(null),
+        ),
         appLanguageProvider.overrideWith(
           () => _FixedLanguageController(AppLanguage.english),
         ),
@@ -518,6 +547,9 @@ void main() {
       container
           .read(homeSectionProvider.notifier)
           .setSection(HomeSection.library);
+      await tester.runAsync(
+        () => container.read(libraryTabOverviewProvider.future),
+      );
       await tester.pumpAndSettle();
       expect(find.text('iPad Library Track 0'), findsAtLeastNWidgets(1));
 
@@ -850,10 +882,10 @@ void main() {
     await _pumpApp(tester, AppLanguage.english, statsState: stats);
     await tester.pumpAndSettle();
 
-    final selector = tester.widget<SegmentedButton<TrendRange>>(
-      find.byType(SegmentedButton<TrendRange>),
+    final tab = tester.widget<Semantics>(
+      find.byKey(const ValueKey(TrendRange.month)),
     );
-    expect(selector.selected, {TrendRange.month});
+    expect(tab.properties.selected, isTrue);
   });
 
   testWidgets('shows a useful empty trend beyond the last year', (
@@ -867,17 +899,17 @@ void main() {
     await _pumpApp(tester, AppLanguage.english, statsState: stats);
     await tester.pumpAndSettle();
 
-    final selector = tester.widget<SegmentedButton<TrendRange>>(
-      find.byType(SegmentedButton<TrendRange>),
+    final tab = tester.widget<Semantics>(
+      find.byKey(const ValueKey(TrendRange.year)),
     );
-    expect(selector.selected, {TrendRange.year});
+    expect(tab.properties.selected, isTrue);
     expect(
       find.text('This song has not been played in the last year.'),
       findsOneWidget,
     );
   });
 
-  testWidgets('shows the actual play-count rank on the hero artwork', (
+  testWidgets('shows the actual play-count rank in the track header', (
     tester,
   ) async {
     final now = DateTime.now();
@@ -946,6 +978,117 @@ void main() {
     );
   });
 
+  testWidgets('switches and restores the phone Now Playing layout', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final overlay = find.byKey(const ValueKey('phone-playing-overlay'));
+    final sideBySide = find.byKey(const ValueKey('playing-side-by-side'));
+    await _pumpApp(tester, AppLanguage.english);
+    await tester.pumpAndSettle();
+    expect(overlay, findsOneWidget);
+    expect(sideBySide, findsNothing);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await _openSettingsCategory(tester, 'appearance');
+    final setting = find.text('Now Playing layout');
+    await tester.ensureVisible(setting);
+    await tester.pumpAndSettle();
+    await tester.tap(setting);
+    await tester.pumpAndSettle();
+    expect(find.text('Overlay').last, findsOneWidget);
+    final sheet = find.byType(BottomSheet);
+    final sideBySideOption = find.descendant(
+      of: sheet,
+      matching: find.text('Side by side'),
+    );
+    expect(tester.getSize(sheet).height, lessThan(422));
+    expect(sideBySideOption.hitTestable(), findsOneWidget);
+
+    await tester.dragFrom(
+      Offset(2, tester.getCenter(sideBySideOption).dy),
+      const Offset(150, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(
+      find.byKey(const ValueKey('settings-category-back')),
+      findsOneWidget,
+    );
+
+    await tester.tap(setting);
+    await tester.pumpAndSettle();
+    await tester.tap(sideBySideOption);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Playing'));
+    await tester.pumpAndSettle();
+    expect(sideBySide, findsOneWidget);
+    expect(overlay, findsNothing);
+
+    final preferences = await SharedPreferences.getInstance();
+    expect(
+      preferences.getString('songbrief_phone_playing_layout_v1'),
+      'sideBySide',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpApp(tester, AppLanguage.english);
+    await tester.pumpAndSettle();
+    expect(sideBySide, findsOneWidget);
+    expect(overlay, findsNothing);
+  });
+
+  testWidgets('uses side-by-side Now Playing on tablet with overlay saved', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'songbrief_phone_playing_layout_v1': 'overlay',
+    });
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pumpApp(tester, AppLanguage.english);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('playing-side-by-side')), findsOneWidget);
+    expect(find.byKey(const ValueKey('phone-playing-overlay')), findsNothing);
+  });
+
+  testWidgets('keeps overlay transport reachable on a compact phone', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await _pumpApp(tester, AppLanguage.english);
+    await tester.pumpAndSettle();
+    final overlay = find.byKey(const ValueKey('phone-playing-overlay'));
+    final transport = find.descendant(
+      of: overlay,
+      matching: find.byTooltip('Play this track'),
+    );
+    await tester.scrollUntilVisible(
+      transport,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(overlay, findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(transport.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('switches to the light appearance from settings', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -963,6 +1106,8 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Theme'), findsNothing);
+    await _openSettingsCategory(tester, 'appearance');
     await tester.ensureVisible(find.text('Appearance'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Appearance'));
@@ -973,6 +1118,95 @@ void main() {
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.light,
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-category-back')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('settings-category-appearance')),
+      findsOneWidget,
+    );
+    expect(find.text('Theme'), findsNothing);
+  });
+
+  testWidgets('a right swipe from the phone edge goes back to settings', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pumpApp(tester, AppLanguage.english);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+
+    final appearance = find.byKey(
+      const ValueKey('settings-category-appearance'),
+    );
+    final back = find.byKey(const ValueKey('settings-category-back'));
+    await _openSettingsCategory(tester, 'appearance');
+    final backY = tester.getCenter(back).dy;
+    await tester.dragFrom(Offset(100, backY), const Offset(150, 0));
+    await tester.pumpAndSettle();
+    expect(back, findsOneWidget);
+
+    await tester.dragFrom(Offset(2, backY), const Offset(40, 0));
+    await tester.pumpAndSettle();
+    expect(back, findsOneWidget);
+
+    // The header is outside the settings detail sliver.
+    await tester.dragFrom(
+      Offset(2, tester.getCenter(find.text('Settings').last).dy),
+      const Offset(150, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(back, findsNothing);
+    await _openSettingsCategory(tester, 'appearance');
+
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    await tester.dragFrom(Offset(2, backY + 200), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, greaterThan(0));
+    expect(back, findsOneWidget);
+
+    await tester.dragFrom(Offset(2, backY + 200), const Offset(150, 0));
+    await tester.pumpAndSettle();
+    expect(back, findsNothing);
+    expect(appearance.hitTestable(), findsOneWidget);
+    expect(scroll.position.pixels, 0);
+  });
+
+  testWidgets('opens the App Store review page from App Info', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final launches = <MethodCall>[];
+    messenger.setMockMethodCallHandler(launcher, (call) async {
+      launches.add(call);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(launcher, null));
+
+    await _pumpApp(tester, AppLanguage.english);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await _openSettingsCategory(tester, 'about');
+
+    final rate = find.widgetWithText(OutlinedButton, 'Rate on the App Store');
+    await tester.ensureVisible(rate);
+    await tester.tap(rate);
+    await tester.pumpAndSettle();
+
+    expect(launches, hasLength(1));
+    expect(launches.single.method, 'launch');
+    expect(
+      launches.single.arguments['url'],
+      'https://apps.apple.com/app/id6785969770?action=write-review',
     );
   });
 
@@ -988,6 +1222,7 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
+    await _openSettingsCategory(tester, 'appearance');
     await tester.ensureVisible(find.text('Theme'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Theme'));
@@ -1003,10 +1238,14 @@ void main() {
   testWidgets('shows expanded theme and language choices in settings', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = const Size(390, 650);
     tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
     await _pumpApp(tester, AppLanguage.english);
     await tester.pumpAndSettle();
@@ -1014,6 +1253,7 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
+    await _openSettingsCategory(tester, 'appearance');
     await tester.ensureVisible(find.text('Theme'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Theme'));
@@ -1036,7 +1276,7 @@ void main() {
       scrollable: find.byType(Scrollable).last,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Muse'), findsOneWidget);
+    expect(find.text('Muse').hitTestable(), findsOneWidget);
 
     await tester.tap(find.text('Muse'));
     await tester.pumpAndSettle();
@@ -1054,7 +1294,7 @@ void main() {
       scrollable: find.byType(Scrollable).last,
     );
     await tester.pumpAndSettle();
-    expect(find.text('한국어 (Korean)'), findsOneWidget);
+    expect(find.text('한국어 (Korean)').hitTestable(), findsOneWidget);
   });
 
   testWidgets('preference sheets announce the selected option', (tester) async {
@@ -1072,6 +1312,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
+    await _openSettingsCategory(tester, 'appearance');
     await tester.ensureVisible(find.text('Theme'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Theme'));
@@ -1115,6 +1356,7 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
+    await _openSettingsCategory(tester, 'history');
     final sampleRecords = find.text('Sample records');
     await tester.scrollUntilVisible(
       sampleRecords,
@@ -1141,14 +1383,16 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Display & Exclusions'), findsOneWidget);
+    await _openSettingsCategory(tester, 'library');
+    expect(find.text('Music Access'), findsOneWidget);
     expect(find.text('Active exclusions'), findsOneWidget);
-    expect(find.text('Manage'), findsOneWidget);
+    final manageExclusions = find.text('Manage exclusions');
+    expect(manageExclusions, findsOneWidget);
     expect(find.text('Hidden playlists'), findsNothing);
 
-    await tester.ensureVisible(find.text('Manage'));
+    await tester.ensureVisible(manageExclusions);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Manage'));
+    await tester.tap(manageExclusions);
     await tester.pumpAndSettle();
 
     expect(find.text('Manage hidden items'), findsOneWidget);
@@ -1172,6 +1416,7 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
+    await _openSettingsCategory(tester, 'history');
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -520));
     await tester.pumpAndSettle();
     final settingsScrollable = tester.state<ScrollableState>(
@@ -1187,6 +1432,69 @@ void main() {
     );
     expect(playingScrollable.position.pixels, 0);
     expect(find.text('Skyline Echo'), findsWidgets);
+  });
+
+  testWidgets('double-tapping a phone tab returns that tab to the top', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _pumpApp(tester, AppLanguage.english);
+    await tester.pumpAndSettle();
+
+    final bar = find.byType(NavigationBar);
+    Offset iconCenter(IconData icon) =>
+        tester.getCenter(find.descendant(of: bar, matching: find.byIcon(icon)));
+    ScrollPosition position() =>
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+    final settings = iconCenter(Icons.tune_outlined);
+    final overview = iconCenter(Icons.space_dashboard_outlined);
+    await tester.tapAt(settings);
+    await tester.pumpAndSettle();
+    await _openSettingsCategory(tester, 'history');
+    position().jumpTo(300);
+    await tester.pumpAndSettle();
+    expect(position().pixels, closeTo(300, 1));
+
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tapAt(settings);
+    await tester.pumpAndSettle();
+    expect(position().pixels, closeTo(300, 1));
+
+    await tester.tapAt(overview);
+    await tester.pumpAndSettle();
+    position().jumpTo(240);
+    await tester.pumpAndSettle();
+    expect(position().pixels, closeTo(240, 1));
+
+    await tester.tapAt(settings);
+    await tester.pumpAndSettle();
+    expect(position().pixels, closeTo(300, 1));
+    await tester.tapAt(settings);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tapAt(settings);
+    await tester.pumpAndSettle();
+    expect(position().pixels, closeTo(300, 1));
+
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tapAt(settings);
+    await tester.tapAt(settings);
+    await tester.pumpAndSettle();
+    expect(position().pixels, 0);
+
+    await tester.tapAt(overview);
+    await tester.pumpAndSettle();
+    expect(position().pixels, closeTo(240, 1));
+    await tester.tapAt(settings);
+    await tester.pumpAndSettle();
+    await tester.tapAt(overview);
+    await tester.tapAt(overview);
+    await tester.pumpAndSettle();
+    expect(position().pixels, 0);
   });
 
   testWidgets('hides record-based panels when daily records are off', (
@@ -1233,6 +1541,71 @@ void main() {
     }
   });
 
+  testWidgets(
+    'removes a private cloud archive returned after the settings page is disposed',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const channel = MethodChannel('app.songbrief/music_library');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final pending = Completer<Map<String, Object?>>();
+      final removed = <String>[];
+      var inspections = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'inspectCloudStorage') {
+          inspections++;
+          return pending.future;
+        }
+        if (call.method == 'removePrivateSnapshotArchive') {
+          removed.add((call.arguments as Map)['path'] as String);
+          return null;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _pumpApp(
+        tester,
+        AppLanguage.english,
+        statsState: _trendStats(lastPlayedAt: DateTime.now()),
+        snapshotRefreshDiagnostics: const SnapshotRefreshDiagnostics(
+          availability: SnapshotBackgroundRefreshAvailability.available,
+          intervalHours: 6,
+          detailedLoggingEnabled: true,
+          retentionDays: 14,
+          logFileCount: 0,
+          logBytes: 0,
+        ),
+        detailedLoggingEnabled: true,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await _openSettingsCategory(tester, 'about');
+      await tester.ensureVisible(find.text('Support logs'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Support logs'));
+      await tester.pumpAndSettle();
+      final inspect = find.text('Inspect iCloud storage');
+      await tester.ensureVisible(inspect);
+      await tester.pumpAndSettle();
+      await tester.tap(inspect);
+      await tester.pump();
+      expect(inspections, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      const path = '/private/var/tmp/songbrief-private-cloud-test.jsonl';
+      pending.complete({'status': 'success', 'archivePath': path});
+      await tester.pump();
+      await tester.pump();
+      expect(removed, [path]);
+      expect(tester.takeException(), isNull);
+    },
+    skip: !const bool.fromEnvironment('SONGBRIEF_PRIVATE_DIAGNOSTICS'),
+  );
+
   testWidgets('keeps background diagnostics collapsed until requested', (
     tester,
   ) async {
@@ -1278,6 +1651,7 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
+    await _openSettingsCategory(tester, 'history');
     final backgroundSetting = find.byKey(
       const ValueKey('snapshot-background-refresh-setting'),
     );
@@ -1310,10 +1684,17 @@ void main() {
     expect(find.textContaining('6 hours'), findsNothing);
     expect(find.text('Next earliest opportunity'), findsNothing);
     expect(find.text('Recent activity'), findsOneWidget);
-    expect(find.text('Support logs'), findsOneWidget);
+    // Support logs moved to App Info; background recording keeps only status.
+    expect(find.text('Support logs'), findsNothing);
 
     if (find.text('Daily record updated').evaluate().isEmpty) {
-      await tester.tap(find.text('Recent activity'));
+      final recentActivity = find.text('Recent activity');
+      await Scrollable.ensureVisible(
+        tester.element(recentActivity),
+        alignment: 0.35,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(recentActivity);
       await tester.pumpAndSettle();
     }
 
@@ -1321,28 +1702,6 @@ void main() {
     expect(find.text('iCloud sync completed'), findsAtLeastNWidgets(1));
     expect(find.text('Waiting for iOS to run'), findsAtLeastNWidgets(1));
 
-    if (find.text('Detailed logging').evaluate().isEmpty) {
-      await tester.ensureVisible(find.text('Support logs'));
-      await tester.pumpAndSettle();
-      final supportLogsCenter = tester.getCenter(find.text('Support logs'));
-      final settingsScroll = tester.state<ScrollableState>(settingsScrollable);
-      final supportLogsOffset =
-          (settingsScroll.position.pixels + supportLogsCenter.dy - 400).clamp(
-            settingsScroll.position.minScrollExtent,
-            settingsScroll.position.maxScrollExtent,
-          );
-      settingsScroll.position.jumpTo(supportLogsOffset.toDouble());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Support logs'));
-      await tester.pumpAndSettle();
-    }
-
-    expect(find.text('Detailed logging'), findsOneWidget);
-    expect(
-      find.text('2 daily files / 2.00 KB / delete after 14 days'),
-      findsOneWidget,
-    );
-    expect(find.text('Save logs'), findsOneWidget);
     expect(find.textContaining('12 hours'), findsNothing);
     expect(find.textContaining('24 hours'), findsNothing);
 
@@ -1365,7 +1724,53 @@ void main() {
     expect(tester.getSize(backgroundSetting).height, lessThan(120));
     expect(find.text('Recent activity'), findsNothing);
     expect(tester.takeException(), isNull);
+
+    // Support logs live in App Info behind a single collapsed panel.
+    final back = find.byKey(const ValueKey('settings-category-back'));
+    await tester.ensureVisible(back);
+    await tester.pumpAndSettle();
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    await _openSettingsCategory(tester, 'about');
+    expect(find.text('Support logs'), findsOneWidget);
+    expect(find.text('Save logs'), findsNothing);
+    await tester.ensureVisible(find.text('Support logs'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Support logs'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detailed logging'), findsOneWidget);
+    expect(
+      find.text('2 daily files / 2.00 KB / delete after 14 days'),
+      findsOneWidget,
+    );
+    expect(find.text('Save logs'), findsOneWidget);
+    // Every action in the panel shares one right edge. A wide layout keeps
+    // each Wrap on one line, where a centered or left-aligned row shows.
+    tester.view.physicalSize = const Size(1000, 844);
+    await tester.pumpAndSettle();
+    final buttonRightEdges = {
+      for (final button in [
+        find.byKey(const ValueKey('snapshot-refresh-log-download-button')),
+        find.byKey(const ValueKey('startup-diagnostics-export')),
+        find.byKey(const ValueKey('listening-diagnostics-export')),
+        // Present only in private investigation builds.
+        for (final label in ['Save all records', 'Inspect iCloud storage'])
+          if (find.text(label).evaluate().isNotEmpty)
+            find.widgetWithText(OutlinedButton, label),
+      ])
+        tester.getRect(button).right.roundToDouble(),
+    };
+    expect(buttonRightEdges, hasLength(1));
+    expect(tester.takeException(), isNull);
   });
+}
+
+Future<void> _openSettingsCategory(WidgetTester tester, String category) async {
+  final entry = find.byKey(ValueKey('settings-category-$category'));
+  await tester.ensureVisible(entry);
+  await tester.tap(entry);
+  await tester.pumpAndSettle();
 }
 
 Future<void> _scrollOverviewUntilVisible(
@@ -1535,7 +1940,7 @@ class _NeverCompletingRefreshController extends MusicStatsController {
   Future<MusicStatsState> build() async => stats;
 
   @override
-  Future<void> refreshStatsSilently() => _refresh.future;
+  Future<void> refreshStats() => _refresh.future;
 
   void completeRefresh() {
     if (!_refresh.isCompleted) {

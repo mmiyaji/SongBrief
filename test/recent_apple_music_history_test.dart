@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:songbrief/src/data/library_snapshot_repository.dart';
 import 'package:songbrief/src/data/music_library_channel.dart';
 import 'package:songbrief/src/data/music_stats_repository.dart';
+import 'package:songbrief/src/domain/library_load_progress.dart';
 import 'package:songbrief/src/domain/library_overview.dart';
 import 'package:songbrief/src/domain/library_snapshot.dart';
 import 'package:songbrief/src/domain/library_track.dart';
@@ -155,6 +156,53 @@ void main() {
     await container.read(musicStatsControllerProvider.future);
   });
 
+  test(
+    'clearing records drops cache and ignores an in-flight older response',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final repository = HistoryRepository();
+      final container = ProviderContainer(
+        overrides: [
+          musicStatsRepositoryProvider.overrideWithValue(repository),
+          musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(musicStatsControllerProvider.future);
+      final old = DateTime.now().subtract(const Duration(days: 1));
+      container
+          .read(outsideLibraryPlaysProvider.notifier)
+          .record(song('observed'), at: old);
+      expect(container.read(outsideLibraryPlaysProvider), hasLength(1));
+      final pending = container
+          .read(recentAppleMusicPlaysProvider.notifier)
+          .refresh();
+      await container
+          .read(musicStatsControllerProvider.notifier)
+          .clearSnapshotHistory();
+      expect(container.read(outsideLibraryPlaysProvider), isEmpty);
+      expect(preferences.getString(outsideLibraryPlaysPreferenceKey), isNull);
+
+      repository.pending.complete([
+        song('old', title: 'Old').copyWith(lastPlayedAt: old),
+        song('undated', title: 'Undated'),
+        song('new', title: 'New').copyWith(
+          lastPlayedAt: DateTime.now().add(const Duration(seconds: 1)),
+        ),
+      ]);
+      await pending;
+      expect(
+        container.read(recentAppleMusicPlaysProvider.notifier).lastError,
+        isNull,
+      );
+      expect(
+        container.read(recentAppleMusicPlaysProvider).map((track) => track.id),
+        ['new'],
+      );
+    },
+  );
+
   test('library and excluded history stay out; observed duplicates merge and stats stay unchanged', () async {
     SharedPreferences.setMockInitialValues({});
     final repository = HistoryRepository();
@@ -205,16 +253,21 @@ class HistoryRepository extends MusicStatsRepository {
   LibraryTrack? libraryTrackMatching(LibraryTrack track) =>
       catalog?.match(track);
   @override
-  Future<MusicStatsState> load({bool requestAccess = false}) async =>
-      MusicStatsState(
-        authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
-        overview: LibraryOverview.fromTracks([
-          song('library', title: 'Library', count: 8),
-        ], isDemo: false),
-        snapshotHistory: SnapshotHistory.empty,
-      );
+  Future<MusicStatsState> load({
+    bool requestAccess = false,
+    LibraryLoadProgressCallback? onProgress,
+    void Function(MusicStatsState state)? onOverviewReady,
+  }) async => MusicStatsState(
+    authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+    overview: LibraryOverview.fromTracks([
+      song('library', title: 'Library', count: 8),
+    ], isDemo: false),
+    snapshotHistory: SnapshotHistory.empty,
+  );
   @override
   Future<SnapshotSyncResult?> syncCloudSnapshots() async => null;
+  @override
+  Future<SnapshotHistory> clearSnapshotHistory() async => SnapshotHistory.empty;
   @override
   Future<MusicPlaybackSnapshot?> currentPlayback() async => null;
   @override

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/library_load_progress.dart';
 import '../domain/library_overview.dart';
 import '../domain/library_snapshot.dart';
 import '../domain/library_track.dart';
@@ -57,6 +58,34 @@ class LibraryTrackCatalog {
           ?.where((candidate) => sameHistoryTrack(candidate, track))
           .firstOrNull;
 
+  /// Conservative identity resolution for the current player item. A supplied
+  /// catalog ID is authoritative; metadata fallback requires a known, unique
+  /// same-album row.
+  LibraryTrack? matchPlaybackTrack(
+    LibraryTrack track, {
+    bool nativeId = false,
+  }) {
+    if (nativeId) return _byId[track.id];
+    final storeId = _validStoreId(track.appleMusicStoreId);
+    if (storeId != null) return _byAppleMusicStoreId[storeId];
+    final byId = _byId[track.id];
+    if (byId != null) return byId;
+    final album = _normalizedAlbum(track.albumTitle);
+    if (album.isEmpty) return null;
+    final matches =
+        (_byDescription[_description(track)] ?? const <LibraryTrack>[])
+            .where(
+              (candidate) => _normalizedAlbum(candidate.albumTitle) == album,
+            )
+            .toList(growable: false);
+    return matches.length == 1 ? matches.single : null;
+  }
+
+  static String _normalizedAlbum(String value) {
+    final album = value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    return album == 'unknown album' ? '' : album;
+  }
+
   static String? _validStoreId(String? value) {
     return validAppleMusicCatalogId(value);
   }
@@ -102,6 +131,11 @@ class MusicStatsRepository {
   LibraryTrack? libraryTrackMatching(LibraryTrack track) =>
       libraryCatalog?.match(track);
 
+  LibraryTrack? playbackTrackMatching(
+    LibraryTrack track, {
+    bool nativeId = false,
+  }) => libraryCatalog?.matchPlaybackTrack(track, nativeId: nativeId);
+
   Future<List<LibraryTrack>> fetchRecentlyPlayedTracks() async {
     final client = _client;
     if (!_isIosMusicRuntime || client is! RecentlyPlayedMusicLibraryClient) {
@@ -141,19 +175,47 @@ class MusicStatsRepository {
     return _client.exportSnapshotRefreshLogs();
   }
 
-  Future<MusicStatsState> load({bool requestAccess = false}) async {
+  Future<MusicStatsState> load({
+    bool requestAccess = false,
+    LibraryLoadProgressCallback? onProgress,
+    void Function(MusicStatsState state)? onOverviewReady,
+  }) async {
     if (!_isIosMusicRuntime) {
       return _buildDemoState(MusicLibraryAuthorizationStatus.unsupported);
     }
 
+    var stages = <LibraryLoadStage>[];
+    int? trackCount;
+    void report(LibraryLoadStage stage) {
+      onProgress?.call(
+        LibraryLoadProgress(
+          stage: stage,
+          step: stages.isEmpty ? 1 : stages.indexOf(stage) + 1,
+          totalSteps: stages.length,
+          trackCount: trackCount,
+        ),
+      );
+    }
+
+    report(LibraryLoadStage.checkingAccess);
     final status = requestAccess
         ? await _client.requestAuthorization()
         : await _client.authorizationStatus();
 
     if (!status.canReadLibrary) {
       if (temporaryDemoLibraryEnabled) {
+        stages = [
+          LibraryLoadStage.checkingAccess,
+          LibraryLoadStage.buildingOverview,
+        ];
+        report(LibraryLoadStage.buildingOverview);
         return _buildDemoState(status);
       }
+      stages = [
+        LibraryLoadStage.checkingAccess,
+        LibraryLoadStage.loadingHistory,
+      ];
+      report(LibraryLoadStage.loadingHistory);
       return MusicStatsState(
         authorizationStatus: status,
         overview: LibraryOverview.empty(isDemo: false),
@@ -163,23 +225,55 @@ class MusicStatsRepository {
       );
     }
 
+    stages = [
+      LibraryLoadStage.checkingAccess,
+      LibraryLoadStage.fetchingTracks,
+      LibraryLoadStage.buildingOverview,
+      if (snapshotRecordingEnabled) LibraryLoadStage.savingSnapshot,
+      LibraryLoadStage.loadingHistory,
+    ];
+    report(LibraryLoadStage.fetchingTracks);
     final allTracks = await _client.fetchTracks();
     libraryCatalog?.replace(allTracks);
     final tracks = _filteredTracks(allTracks);
     if (tracks.isEmpty && temporaryDemoLibraryEnabled) {
+      stages = [
+        LibraryLoadStage.checkingAccess,
+        LibraryLoadStage.fetchingTracks,
+        LibraryLoadStage.buildingOverview,
+      ];
+      report(LibraryLoadStage.buildingOverview);
       return _buildDemoState(status);
     }
 
+    if (tracks.isEmpty) stages.remove(LibraryLoadStage.savingSnapshot);
     if (snapshotRecordingEnabled) {
       await _client.scheduleSnapshotRefresh();
     }
+    trackCount = tracks.length;
+    report(LibraryLoadStage.buildingOverview);
     final overview = await _buildLibraryOverview(tracks, isDemo: false);
-    final snapshotHistory = snapshotRecordingEnabled
-        ? await _snapshotRepository.recordSnapshot(
-            overview,
-            filterSignature: libraryFilters?.snapshotSignature,
-          )
-        : await _snapshotRepository.loadHistory();
+    onOverviewReady?.call(
+      MusicStatsState(
+        authorizationStatus: status,
+        overview: overview,
+        snapshotHistory: SnapshotHistory.empty,
+        snapshotRecordingEnabled: snapshotRecordingEnabled,
+        lastDataRefreshAt: DateTime.now(),
+      ),
+    );
+    final SnapshotHistory snapshotHistory;
+    if (snapshotRecordingEnabled && tracks.isNotEmpty) {
+      report(LibraryLoadStage.savingSnapshot);
+      snapshotHistory = await _snapshotRepository.recordSnapshot(
+        overview,
+        filterSignature: libraryFilters?.snapshotSignature,
+        onHistoryLoadStarted: () => report(LibraryLoadStage.loadingHistory),
+      );
+    } else {
+      report(LibraryLoadStage.loadingHistory);
+      snapshotHistory = await _snapshotRepository.loadHistory();
+    }
     return MusicStatsState(
       authorizationStatus: status,
       overview: overview,

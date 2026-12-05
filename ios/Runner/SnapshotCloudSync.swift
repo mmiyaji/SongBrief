@@ -1,4 +1,5 @@
 import CloudKit
+import CoreFoundation
 import Foundation
 
 /// Syncs daily listening-record snapshots with the user's private CloudKit
@@ -50,9 +51,28 @@ enum SnapshotCloudSync {
   private static let totalSkipField = "totalSkipCount"
   private static let totalListeningField = "totalListeningSeconds"
   private static let filterSignatureField = "filterSignature"
-  private static let deletionPolicyRecordName = "_songbrief_deletion_policy_v1"
+  private static func diagnostic(_ stage: String, _ details: [String: Any] = [:]) {
+    guard SnapshotRefreshLogStore.isEnabled else { return }
+    var values = details
+    values["stage"] = stage
+    SnapshotRefreshLogStore.record(event: "icloud_diagnostic", details: values, updateSummary: false)
+  }
+
+  private static func errorDetails(_ error: Error) -> [String: Any] {
+    let nsError = error as NSError
+    if nsError.domain == CKErrorDomain {
+      return ["errorKind": "cloudkit", "errorCode": nsError.code]
+    }
+    if nsError.domain == "SongBriefSnapshotCloudSync" || nsError.domain == "SongBriefSupplementalCloudSync" {
+      return ["errorKind": "payload", "errorCode": nsError.code]
+    }
+    return ["errorKind": "other"]
+  }
+  static let deletionPolicyRecordName = "songbrief_deletion_policy_v1"
+  private static let legacyDeletionPolicyRecordName = "_songbrief_deletion_policy_v1"
   private static let deletionPolicyKind = "songbriefDeletionPolicy"
-  static let supplementalHistoryRecordName = "_songbrief_supplemental_history_v1"
+  static let supplementalHistoryRecordName = "songbrief_supplemental_history_v1"
+  static let legacySupplementalHistoryRecordName = "_songbrief_supplemental_history_v1"
   private static let deletionRedactionSignature = "songbriefDeletionRedactionV1"
   private static let summaryFields = [
     capturedAtField, trackCountField, totalPlayField, totalSkipField,
@@ -72,11 +92,16 @@ enum SnapshotCloudSync {
           let data = payload.data(using: .utf8),
           let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
           let version = object["version"] as? NSNumber,
-          version.intValue == 1,
           object["entries"] is [Any] else {
       return false
     }
-    return true
+    if object["clearedThroughMicros"] == nil {
+      return version == 1
+    }
+    guard let cutoff = object["clearedThroughMicros"] as? Int64, cutoff > 0 else {
+      return false
+    }
+    return version == 1 || version == 2
   }
 
   static func supplementalPayload(fromCloud storedPayload: String) -> String? {
@@ -105,6 +130,7 @@ enum SnapshotCloudSync {
     let data = Data(rawPayload.utf8)
     let compressed = try (data as NSData).compressed(using: .zlib) as Data
     let storedPayload = supplementalCompressedPayloadPrefix + compressed.base64EncodedString()
+    diagnostic("supplemental_payload", ["payloadBytes": rawPayload.utf8.count, "storedBytes": storedPayload.utf8.count])
     guard storedPayload.utf8.count <= maximumInlinePayloadBytes else {
       throw supplementalPayloadError(
         "Supplemental history exceeds the iCloud record size limit after compression. It remains saved on this device."
@@ -131,8 +157,14 @@ enum SnapshotCloudSync {
   }
 
   static func fetchSupplementalListeningHistory(
-    completion: @escaping ([String: Any]) -> Void
+    completion callback: @escaping ([String: Any]) -> Void
   ) {
+    let started = Date()
+    let completion: ([String: Any]) -> Void = { response in
+      let payload = response["payload"] as? String
+      diagnostic("supplemental_fetch", ["status": response["status"] as? String ?? "error", "payloadBytes": payload?.utf8.count ?? 0, "durationMillis": Int(Date().timeIntervalSince(started) * 1000)])
+      callback(response)
+    }
     guard isEnabled else {
       completion(["status": "disabled", "payload": NSNull(), "revision": NSNull()])
       return
@@ -140,6 +172,7 @@ enum SnapshotCloudSync {
     CKContainer(identifier: containerIdentifier).accountStatus { status, error in
       guard error == nil, status == .available else {
         cloudWorkQueue.async {
+          if let error { diagnostic("supplemental_account_error", errorDetails(error)) }
           completion([
             "status": error == nil ? "unavailable" : "error",
             "payload": NSNull(),
@@ -149,51 +182,56 @@ enum SnapshotCloudSync {
         return
       }
       let id = CKRecord.ID(recordName: supplementalHistoryRecordName)
-      let operation = CKFetchRecordsOperation(recordIDs: [id])
-      operation.qualityOfService = .utility
-      operation.fetchRecordsCompletionBlock = { records, fetchError in
-        cloudWorkQueue.async {
-          if let fetchError, !isMissingItemError(fetchError) {
+      let legacyID = CKRecord.ID(recordName: legacySupplementalHistoryRecordName)
+      fetchControlRecords(ids: [id], legacyID: legacyID) { records, fetchError in
+          if let fetchError {
+            diagnostic("supplemental_fetch_error", errorDetails(fetchError))
             completion([
               "status": "error",
               "payload": NSNull(),
               "revision": NSNull(),
               "message": fetchError.localizedDescription,
             ])
-          } else if let record = records?[id] {
-            guard let storedPayload = record[payloadField] as? String,
-                  let payload = supplementalPayload(fromCloud: storedPayload) else {
+          } else {
+            let record = records[id]
+            let legacy = records[legacyID]
+            func decodedPayload(_ record: CKRecord?) -> String? {
+              guard let record, let stored = record[payloadField] as? String else { return nil }
+              return supplementalPayload(fromCloud: stored)
+            }
+            let payload = decodedPayload(record)
+            let legacyPayload = decodedPayload(legacy)
+            guard (record == nil || payload != nil), (legacy == nil || legacyPayload != nil) else {
+              diagnostic("supplemental_invalid_remote_payload")
               completion([
                 "status": "error",
                 "payload": NSNull(),
-                "revision": record.recordChangeTag as Any? ?? NSNull(),
+                "revision": record?.recordChangeTag as Any? ?? NSNull(),
                 "message": "The cloud supplemental history payload is invalid.",
               ])
               return
             }
             completion([
               "status": "success",
-              "payload": payload,
-              "revision": record.recordChangeTag as Any? ?? NSNull(),
-            ])
-          } else {
-            completion([
-              "status": "success",
-              "payload": NSNull(),
-              "revision": NSNull(),
+              "payload": payload as Any? ?? NSNull(),
+              "legacyPayload": legacyPayload as Any? ?? NSNull(),
+              "revision": record?.recordChangeTag as Any? ?? NSNull(),
             ])
           }
-        }
       }
-      database.add(operation)
     }
   }
 
   static func saveSupplementalListeningHistory(
     payload: String,
     revision: String?,
-    completion: @escaping ([String: Any]) -> Void
+    completion callback: @escaping ([String: Any]) -> Void
   ) {
+    let started = Date()
+    let completion: ([String: Any]) -> Void = { response in
+      diagnostic("supplemental_save", ["status": response["status"] as? String ?? "error", "payloadBytes": payload.utf8.count, "durationMillis": Int(Date().timeIntervalSince(started) * 1000)])
+      callback(response)
+    }
     // JSON validation and compression can grow with the retained ledger.
     // Keep that work off Flutter's platform/UI thread.
     cloudWorkQueue.async {
@@ -226,12 +264,14 @@ enum SnapshotCloudSync {
     do {
       storedPayload = try cloudSupplementalPayload(for: payload)
     } catch {
+      diagnostic("supplemental_encode_error", errorDetails(error))
       completion(["status": "error", "revision": NSNull(), "message": error.localizedDescription])
       return
     }
     CKContainer(identifier: containerIdentifier).accountStatus { status, error in
       guard error == nil, status == .available else {
         cloudWorkQueue.async {
+          if let error { diagnostic("supplemental_account_error", errorDetails(error)) }
           completion([
             "status": error == nil ? "unavailable" : "error",
             "revision": NSNull(),
@@ -243,17 +283,19 @@ enum SnapshotCloudSync {
       let id = CKRecord.ID(recordName: supplementalHistoryRecordName)
       database.fetch(withRecordID: id) { record, fetchError in
         cloudWorkQueue.async {
-          if let fetchError, !isMissingItemError(fetchError) {
+          if let issue = singleRecordFetchError(record: record, expectedID: id, error: fetchError) {
+            diagnostic("supplemental_save_fetch_error", errorDetails(issue))
             completion([
               "status": "error",
               "revision": NSNull(),
-              "message": fetchError.localizedDescription,
+              "message": issue.localizedDescription,
             ])
             return
           }
           if let record {
             guard let storedPayload = record[payloadField] as? String,
                   supplementalPayload(fromCloud: storedPayload) != nil else {
+              diagnostic("supplemental_invalid_remote_payload")
               completion([
                 "status": "error",
                 "revision": record.recordChangeTag as Any? ?? NSNull(),
@@ -283,6 +325,7 @@ enum SnapshotCloudSync {
             cloudWorkQueue.async {
               if let saveError {
                 let recordError = itemError(for: id, in: saveError) ?? saveError
+                diagnostic("supplemental_save_error", errorDetails(recordError))
                 let isConflict = isSupplementalSaveConflict(saveError, recordID: id)
                 completion([
                   "status": isConflict ? "conflict" : "error",
@@ -311,13 +354,489 @@ enum SnapshotCloudSync {
     CKContainer(identifier: containerIdentifier).privateCloudDatabase
   }
 
+  /// A bounded inventory of the record type known to this app. CloudKit query
+  /// indexes update asynchronously, so even fully drained pages are not a
+  /// point-in-time or billing-complete inventory.
+  static func inventoryPagesDrained(zoneEnumerationSucceeded: Bool, zones: [[String: Any]]) -> Bool {
+    zoneEnumerationSucceeded && !zones.isEmpty && zones.allSatisfy {
+      ($0["status"] as? String) == "drained"
+        && ($0["hasMore"] as? Bool) == false
+        && ($0["recordErrors"] as? Int) == 0
+        && ($0["truncated"] as? Bool) == false
+    }
+  }
+
+  static func inventoryPayloadSizesComplete(zones: [[String: Any]]) -> Bool {
+    inventoryPagesDrained(zoneEnumerationSucceeded: true, zones: zones)
+      && zones.allSatisfy { ($0["unknownPayloadTypes"] as? Int) == 0 }
+  }
+
+  /// Field lengths are diagnostic observations, not CloudKit billing sizes.
+  /// Keep unknown or inaccessible values explicit rather than counting them as zero.
+  static func diagnosticFieldInventory(_ record: CKRecord) -> [[String: Any]] {
+    func describe(_ value: Any?, allowArray: Bool) -> [String: Any] {
+      var row: [String: Any] = ["type": "unmeasured", "bytes": NSNull()]
+      if let string = value as? String {
+        row["type"] = "string"
+        row["bytes"] = string.utf8.count
+      } else if let data = value as? Data {
+        row["type"] = "data"
+        row["bytes"] = data.count
+      } else if let asset = value as? CKAsset {
+        row["type"] = "asset"
+        row["reason"] = "asset_file_unavailable"
+        if let url = asset.fileURL,
+           let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+           attributes[.type] as? FileAttributeType == .typeRegular,
+           let size = attributes[.size] as? NSNumber {
+          row["bytes"] = size
+          row.removeValue(forKey: "reason")
+        }
+      } else if value is NSNumber {
+        row["type"] = "number"
+      } else if value is Date {
+        row["type"] = "date"
+      } else if value is CKRecord.Reference {
+        row["type"] = "reference"
+      } else if let values = value as? [Any], allowArray {
+        let elements = values.prefix(256).map { describe($0, allowArray: false) }
+        row["type"] = "array"
+        row["count"] = values.count
+        row["truncated"] = values.count > elements.count
+        row["elements"] = elements
+        var total = 0
+        var complete = values.count == elements.count
+        for element in elements {
+          guard let bytes = element["bytes"] as? Int else { complete = false; continue }
+          let result = total.addingReportingOverflow(bytes)
+          if result.overflow { complete = false } else { total = result.partialValue }
+        }
+        row["measuredBytes"] = total
+        row["complete"] = complete
+        if complete { row["bytes"] = total }
+      }
+      return row
+    }
+    return record.allKeys().sorted().map { key in
+      var row = describe(record[key], allowArray: true)
+      row["name"] = key
+      return row
+    }
+  }
+
+  /// Respect CloudKit's retry-after value; if the requested wait is too long
+  /// for an interactive export, report partial and let the user retry later.
+  static func inventoryRetryDelay(_ error: Error, attempt: Int) -> TimeInterval? {
+    let nsError = error as NSError
+    guard attempt >= 0, attempt < 2, nsError.domain == CKErrorDomain,
+          nsError.code == CKError.Code.requestRateLimited.rawValue
+            || nsError.code == CKError.Code.serviceUnavailable.rawValue
+            || nsError.code == CKError.Code.zoneBusy.rawValue else {
+      return nil
+    }
+    // Apple specifies CKErrorRetryAfterKey as NSNumber. Reading its
+    // doubleValue handles both integer and fractional values, including NSError
+    // instances bridged from CloudKit, without relying on a Swift Double cast.
+    let reported: TimeInterval
+    if let raw = nsError.userInfo[CKErrorRetryAfterKey] {
+      guard let number = raw as? NSNumber,
+            CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+      reported = number.doubleValue
+      guard reported.isFinite, reported >= 0 else { return nil }
+    } else {
+      // An absent server hint gets a small exponential delay, never a busy loop.
+      reported = attempt == 0 ? 1 : 2
+    }
+    let delay = max(1, reported)
+    return delay <= 30 ? delay : nil
+  }
+
+  private static func inspectKnownCloudRecords(
+    deadline: Date,
+    writeRow: @escaping ([String: Any]) throws -> Void,
+    completion: @escaping ([String: Any], Error?) -> Void
+  ) {
+    let maxPagesPerZone = 1_000
+    let maxRecordsPerZone = 20_000
+    let isoFormatter = ISO8601DateFormatter()
+    guard deadline.timeIntervalSinceNow > 0 else {
+      completion(["zoneEnumerationSucceeded": false, "queryPagesDrained": false,
+                  "payloadSizesComplete": false, "completeness": "unverified",
+                  "zoneError": "Interactive diagnostic deadline exceeded", "recordTypes": [recordType],
+                  "scope": "Private database, known app record type only; excludes unknown types, other containers and backups.",
+                  "zones": []], nil)
+      return
+    }
+    let zonesOperation = CKFetchRecordZonesOperation.fetchAllRecordZonesOperation()
+    configureDiagnosticTimeout(zonesOperation, deadline: deadline)
+    zonesOperation.fetchRecordZonesCompletionBlock = { zoneDictionary, zoneError in
+      cloudWorkQueue.async {
+        let fetchedZones = zoneDictionary.map { Array($0.values) }
+        guard zoneError == nil, let fetchedZones, !fetchedZones.isEmpty else {
+          let errorDescription = zoneError.map { String(describing: $0) } ?? "No zones returned"
+          completion([
+            "zoneEnumerationSucceeded": false, "queryPagesDrained": false,
+            "payloadSizesComplete": false, "completeness": "unverified", "zoneError": errorDescription,
+            "recordTypes": [recordType], "zones": [],
+            "scope": "Private database, known app record type only; excludes unknown types, other containers and backups. Query indexes are eventually consistent."
+          ], nil)
+          return
+        }
+        let zoneIDs = fetchedZones.map(\.zoneID).sorted {
+          if $0.ownerName != $1.ownerName { return $0.ownerName < $1.ownerName }
+          return $0.zoneName < $1.zoneName
+        }
+        var zoneReports: [[String: Any]] = []
+        func runZone(_ zoneIndex: Int) {
+          guard zoneIndex < zoneIDs.count else {
+            completion([
+              "zoneEnumerationSucceeded": true,
+              "queryPagesDrained": inventoryPagesDrained(zoneEnumerationSucceeded: true, zones: zoneReports),
+              "payloadSizesComplete": inventoryPayloadSizesComplete(zones: zoneReports),
+              "completeness": "unverified", "zoneCount": zoneIDs.count,
+              "recordTypes": [recordType], "zones": zoneReports,
+              "scope": "Private database, known app record type only; excludes unknown types, other containers and backups. Query indexes are eventually consistent."
+            ], nil)
+            return
+          }
+          let zoneID = zoneIDs[zoneIndex]
+          var pages = 0
+          var attempts = 0
+          var uniqueIDs = Set<CKRecord.ID>()
+          var failedIDs = Set<CKRecord.ID>()
+          var payloadBytes = 0
+          var unknownPayloadTypes = 0
+          var truncated = false
+          func finishZone(status: String, hasMore: Bool?, error: Error? = nil) {
+            var report: [String: Any] = [
+              "zoneName": zoneID.zoneName, "ownerName": zoneID.ownerName,
+              "recordType": recordType, "status": status, "pageCount": pages, "pageAttempts": attempts,
+              "recordCount": uniqueIDs.count, "payloadBytes": payloadBytes,
+              "recordErrors": failedIDs.subtracting(uniqueIDs).count, "unknownPayloadTypes": unknownPayloadTypes,
+              "hasMore": hasMore as Any? ?? NSNull(), "truncated": truncated,
+            ]
+            if let error {
+              report["errorDescription"] = String(describing: error)
+              report["error"] = errorDetails(error)
+              if let number = (error as NSError).userInfo[CKErrorRetryAfterKey] as? NSNumber,
+                 CFGetTypeID(number) != CFBooleanGetTypeID(), number.doubleValue.isFinite {
+                report["retryAfterSeconds"] = number.doubleValue
+              }
+            }
+            zoneReports.append(report)
+            cloudWorkQueue.async { runZone(zoneIndex + 1) }
+          }
+          func readPage(_ cursor: CKQueryOperation.Cursor?, retryCount: Int = 0) {
+            guard deadline.timeIntervalSinceNow > 0 else {
+              finishZone(status: "timed_out", hasMore: nil)
+              return
+            }
+            let operation: CKQueryOperation
+            if let cursor {
+              operation = CKQueryOperation(cursor: cursor)
+            } else {
+              operation = CKQueryOperation(query: CKQuery(recordType: recordType, predicate: NSPredicate(value: true)))
+              operation.zoneID = zoneID
+            }
+            operation.desiredKeys = [payloadField]
+            // Fetch at most 20 payloads in a page, bounding framework buffering.
+            operation.resultsLimit = 20
+            configureDiagnosticTimeout(operation, deadline: deadline)
+            let callbackLock = NSLock()
+            var writeError: Error?
+            operation.recordMatchedBlock = { id, result in
+              callbackLock.lock()
+              defer { callbackLock.unlock() }
+              guard writeError == nil else { return }
+              switch result {
+              case .failure(let error):
+                guard failedIDs.insert(id).inserted else { return }
+                do {
+                  try writeRow([
+                    "type": "inventoryRecordError", "recordType": recordType,
+                    "zoneName": zoneID.zoneName, "ownerName": zoneID.ownerName,
+                    "recordName": id.recordName, "error": errorDetails(error),
+                    "errorDescription": String(describing: error),
+                  ])
+                } catch { writeError = error }
+              case .success(let record):
+                guard !uniqueIDs.contains(id) else { return }
+                guard uniqueIDs.count < maxRecordsPerZone else { truncated = true; return }
+                uniqueIDs.insert(id)
+                let value = record[payloadField]
+                let size: Int?
+                if value == nil { size = 0 }
+                else if let string = value as? String { size = string.utf8.count }
+                else if let bytes = value as? Data { size = bytes.count }
+                else { size = nil; unknownPayloadTypes += 1 }
+                payloadBytes += size ?? 0
+                do {
+                  try writeRow([
+                    "type": "inventoryRecord", "recordType": recordType,
+                    "zoneName": zoneID.zoneName, "ownerName": zoneID.ownerName,
+                    "recordName": id.recordName,
+                    "payloadPresent": value != nil,
+                    "payloadBytes": size as Any? ?? NSNull(),
+                    "changeTag": record.recordChangeTag as Any? ?? NSNull(),
+                    "modifiedAt": record.modificationDate.map { isoFormatter.string(from: $0) } as Any? ?? NSNull(),
+                  ])
+                } catch { writeError = error }
+              }
+            }
+            operation.queryResultBlock = { result in
+              cloudWorkQueue.async {
+                attempts += 1
+                callbackLock.lock()
+                let outputError = writeError
+                callbackLock.unlock()
+                if let outputError { completion([:], outputError); return }
+                switch result {
+                case .failure(let error):
+                  if deadline.timeIntervalSinceNow <= 0 {
+                    finishZone(status: "timed_out", hasMore: nil, error: error)
+                  } else if attempts < maxPagesPerZone, let delay = inventoryRetryDelay(error, attempt: retryCount),
+                            deadline.timeIntervalSinceNow > delay {
+                    cloudWorkQueue.asyncAfter(deadline: .now() + delay) { readPage(cursor, retryCount: retryCount + 1) }
+                  } else {
+                    finishZone(status: "error", hasMore: nil, error: error)
+                  }
+                case .success(let next):
+                  pages += 1
+                  if truncated || (next != nil && attempts >= maxPagesPerZone) {
+                    truncated = true
+                    finishZone(status: "limited", hasMore: true)
+                  } else if let next {
+                    readPage(next)
+                  } else {
+                    finishZone(status: failedIDs.subtracting(uniqueIDs).isEmpty ? "drained" : "partial", hasMore: false)
+                  }
+                }
+              }
+            }
+            database.add(operation)
+          }
+          readPage(nil)
+        }
+        runZone(0)
+      }
+    }
+    database.add(zonesOperation)
+  }
+
+  private static func configureDiagnosticTimeout(_ operation: CKOperation, deadline: Date) {
+    let remaining = max(1, deadline.timeIntervalSinceNow)
+    let configuration = CKOperation.Configuration()
+    configuration.timeoutIntervalForRequest = min(30, remaining)
+    configuration.timeoutIntervalForResource = min(60, remaining)
+    operation.configuration = configuration
+    // Resource timeouts begin once CloudKit executes the operation; cancel at
+    // the shared deadline as well, including time spent waiting in its queue.
+    cloudWorkQueue.asyncAfter(deadline: .now() + remaining) { [weak operation] in operation?.cancel() }
+  }
+
+  /// Private, read-only inspection. Payloads are fetched in small batches and
+  /// never modified. CloudKit storage accounting may include other overhead.
+  static func inspectCloudStorage(completion: @escaping ([String: Any]) -> Void) {
+    let started = Date()
+    let deadline = started.addingTimeInterval(180)
+    let accountLock = NSLock()
+    var accountResolved = false
+    func claimAccountResult() -> Bool {
+      accountLock.lock()
+      defer { accountLock.unlock() }
+      guard !accountResolved else { return false }
+      accountResolved = true
+      return true
+    }
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30) {
+      if claimAccountResult() { completion(["status": "error", "phase": "account_timeout"]) }
+    }
+    CKContainer(identifier: containerIdentifier).accountStatus { status, error in
+      guard claimAccountResult() else { return }
+      guard error == nil, status == .available else {
+        completion(["status": "unavailable", "phase": "account"])
+        return
+      }
+      let ids = candidateRecordIDs(
+        localDateKeys: Set(SnapshotFileStore.snapshotDateKeys()),
+        trailingDays: maxTrackedDays
+      )
+      fetchRecords(ids: ids, desiredKeys: summaryFields, diagnosticDeadline: deadline) { summaries, fetchError in
+        if let fetchError {
+          completion(["status": "partial", "phase": "summaries", "error": errorDetails(fetchError),
+                      "errorDescription": String(describing: fetchError)])
+          return
+        }
+        let found = summaries.keys.sorted { $0.recordName < $1.recordName }
+        var rows: [[String: Any]] = []
+        var totalBytes = 0
+        var unmeasuredPayloads = 0
+        let fieldScope = "Non-nil fields from known daily IDs in the default zone and canonical control IDs only; query inventory fields are excluded. Bytes are logical sizes, not CloudKit billing. Unknown values and truncated arrays are incomplete."
+        let archive = FileManager.default.temporaryDirectory.appendingPathComponent("songbrief-private-cloud-\(UUID().uuidString).jsonl")
+        guard FileManager.default.createFile(atPath: archive.path, contents: nil),
+              let handle = try? FileHandle(forWritingTo: archive) else {
+          completion(["status": "error", "phase": "create_archive"])
+          return
+        }
+        func fail(_ report: [String: Any]) {
+          try? handle.close()
+          try? FileManager.default.removeItem(at: archive)
+          completion(report)
+        }
+        func write(_ row: [String: Any]) throws {
+          let data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])
+          try handle.write(contentsOf: data)
+          try handle.write(contentsOf: Data([10]))
+        }
+        func finishPartial(_ detail: [String: Any]) {
+          var report = detail
+          report["status"] = "partial"
+          report["candidateCount"] = ids.count
+          report["completedRecords"] = rows.count
+          report["payloadBytes"] = totalBytes
+          report["unmeasuredPayloadCount"] = unmeasuredPayloads
+          report["candidatePayloadSizesComplete"] = false
+          report["fieldScope"] = fieldScope
+          report["discoveryTrailingDays"] = maxTrackedDays
+          report["durationMillis"] = Int(Date().timeIntervalSince(started) * 1000)
+          report["scope"] = "Partial candidate scan; payload bytes exclude overhead and undiscovered records."
+          do {
+            try write(["type": "summary", "report": report])
+            try handle.close()
+            try FileManager.default.setAttributes(
+              [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+              ofItemAtPath: archive.path
+            )
+            report["archivePath"] = archive.path
+            completion(report)
+          } catch {
+            fail(["status": "error", "phase": "write_archive", "errorDescription": String(describing: error)])
+          }
+        }
+        func readBatch(_ offset: Int) {
+          guard offset < found.count else {
+            let controls = [supplementalHistoryRecordName, deletionPolicyRecordName].map { CKRecord.ID(recordName: $0) }
+            fetchRecords(ids: controls, desiredKeys: nil, diagnosticDeadline: deadline) { controlRecords, controlError in
+              let controlRows: [[String: Any]] = controlRecords.map { id, record in
+                ["recordName": id.recordName, "recordType": record.recordType,
+                 "zoneName": id.zoneID.zoneName, "ownerName": id.zoneID.ownerName,
+                 "payloadBytes": (record[payloadField] as? String)?.utf8.count as Any? ?? NSNull()]
+              }
+              var report: [String: Any] = [
+                "status": controlError == nil ? "success" : "partial",
+                "candidateCount": ids.count, "recordCount": rows.count,
+                "payloadBytes": totalBytes, "unmeasuredPayloadCount": unmeasuredPayloads,
+                "candidatePayloadSizesComplete": unmeasuredPayloads == 0,
+                "discoveryTrailingDays": maxTrackedDays,
+                "scope": "Local date keys plus the most recent 1095 days; payloadBytes and unmeasuredPayloadCount cover daily records only, exclude CloudKit overhead and may omit undiscovered records.",
+                "fieldScope": fieldScope,
+                "durationMillis": Int(Date().timeIntervalSince(started) * 1000),
+                "records": rows, "controlRecords": controlRows,
+              ]
+              if let controlError { report["controlError"] = String(describing: controlError) }
+              do {
+                for (id, record) in controlRecords {
+                  try write(["type": "control", "recordName": id.recordName,
+                             "payload": record[payloadField] as? String as Any? ?? NSNull(),
+                             "recordType": record.recordType, "zoneName": id.zoneID.zoneName,
+                             "ownerName": id.zoneID.ownerName,
+                             "fields": diagnosticFieldInventory(record)])
+                }
+              } catch {
+                fail(["status": "error", "phase": "write_archive", "errorDescription": String(describing: error)])
+                return
+              }
+              inspectKnownCloudRecords(deadline: deadline, writeRow: write) { inventory, inventoryWriteError in
+                if let inventoryWriteError {
+                  fail(["status": "error", "phase": "write_inventory", "errorDescription": String(describing: inventoryWriteError)])
+                  return
+                }
+                report["candidateStatus"] = report["status"]
+                report["inventory"] = inventory
+                if report["status"] as? String == "success",
+                   (inventory["queryPagesDrained"] as? Bool) != true
+                    || (inventory["payloadSizesComplete"] as? Bool) != true { report["status"] = "partial" }
+                report["durationMillis"] = Int(Date().timeIntervalSince(started) * 1000)
+                do {
+                  try write(["type": "summary", "report": report])
+                  try handle.close()
+                  try FileManager.default.setAttributes(
+                    [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                    ofItemAtPath: archive.path
+                  )
+                  report["archivePath"] = archive.path
+                  completion(report)
+                } catch {
+                  fail(["status": "error", "phase": "write_archive", "errorDescription": String(describing: error)])
+                }
+              }
+            }
+            return
+          }
+          let end = min(offset + 20, found.count)
+          fetchRecords(ids: Array(found[offset..<end]), desiredKeys: nil, diagnosticDeadline: deadline) { records, batchError in
+            if let batchError {
+              finishPartial(["phase": "payloads", "error": errorDetails(batchError),
+                             "errorDescription": String(describing: batchError)])
+              return
+            }
+            // A record disappearing during inspection is not silently counted.
+            guard records.count == end - offset else {
+              let missing = found[offset..<end].filter { records[$0] == nil }.map(\.recordName)
+              finishPartial(["phase": "records_changed", "missingRecordNames": missing])
+              return
+            }
+            for id in found[offset..<end] {
+              guard let record = records[id] else { continue }
+              let payload = record[payloadField] as? String
+              let size = payload?.utf8.count
+              totalBytes += size ?? 0
+              if size == nil { unmeasuredPayloads += 1 }
+              let decoded = snapshot(from: record)
+              let tracks = decoded?["tracks"] as? [[String: Any]]
+              do {
+                try write(["type": "snapshot", "recordName": id.recordName,
+                           "payload": payload as Any? ?? NSNull(),
+                           "recordType": record.recordType, "zoneName": id.zoneID.zoneName,
+                           "ownerName": id.zoneID.ownerName,
+                           "fields": diagnosticFieldInventory(record),
+                           "changeTag": record.recordChangeTag as Any? ?? NSNull(),
+                           "modifiedAt": record.modificationDate.map { ISO8601DateFormatter().string(from: $0) } as Any? ?? NSNull()])
+              } catch {
+                fail(["status": "error", "phase": "write_archive", "errorDescription": String(describing: error)])
+                return
+              }
+              rows.append([
+                "dateKey": id.recordName, "payloadBytes": size as Any? ?? NSNull(),
+                "recordType": record.recordType, "zoneName": id.zoneID.zoneName,
+                "ownerName": id.zoneID.ownerName,
+                "compressed": payload?.hasPrefix(compressedPayloadPrefix) ?? false,
+                "summaryTrackCount": int64Value(record[trackCountField]),
+                "capturedAtMillis": int64Value(record[capturedAtField]),
+                "totalPlayCount": int64Value(record[totalPlayField]),
+                "totalSkipCount": int64Value(record[totalSkipField]),
+                "storedCounterCount": tracks?.count as Any? ?? NSNull(),
+                "decodable": decoded != nil,
+              ])
+            }
+            readBatch(end)
+          }
+        }
+        readBatch(0)
+      }
+    }
+  }
+
   // MARK: - Full sync (foreground)
 
   /// Merges local and cloud snapshot histories in both directions.
   /// Completion payload: status plus downloaded/uploaded record counts.
   static func sync(completion: @escaping ([String: Any]) -> Void) {
+    let started = Date()
+    diagnostic("snapshot_sync_start")
     operationCoordinator.enqueue { finished in
       performSync { payload in
+        diagnostic("snapshot_sync_finish", ["status": payload["status"] as? String ?? "error", "downloaded": payload["downloaded"] as? Int ?? 0, "uploaded": payload["uploaded"] as? Int ?? 0, "deleted": payload["deleted"] as? Int ?? 0, "durationMillis": Int(Date().timeIntervalSince(started) * 1000)])
         completion(payload)
         finished()
       }
@@ -362,6 +881,7 @@ enum SnapshotCloudSync {
           localDateKeys: Set(localByDateKey.keys),
           trailingDays: windowDays
         )
+        diagnostic("snapshot_candidates", ["itemCount": candidateIDs.count])
 
         fetchRecords(ids: candidateIDs, desiredKeys: summaryFields) { summaries, error in
           if let error {
@@ -484,6 +1004,7 @@ enum SnapshotCloudSync {
             let downloaded = mergedForLocal.isEmpty
               ? 0 : SongBriefSnapshotRefresh.mergeExternalSnapshots(mergedForLocal)
             if downloaded < mergedForLocal.count {
+              diagnostic("snapshot_local_write_error", ["itemCount": mergedForLocal.count, "downloaded": downloaded])
               finish(
                 completion,
                 status: downloaded > 0 || locallyDeleted > 0 ? "partial" : "error",
@@ -494,7 +1015,10 @@ enum SnapshotCloudSync {
               return
             }
 
-            saveRecords(recordsToSave) { uploaded, saveError in
+            // Do not add CPU work to a large catch-up or Low Power Mode.
+            let optimizeGrouping = recordsToSave.count <= 2
+              && !ProcessInfo.processInfo.isLowPowerModeEnabled
+            saveRecords(recordsToSave, optimizeGrouping: optimizeGrouping) { uploaded, saveError in
               if let saveError {
                 finish(
                   completion,
@@ -624,21 +1148,16 @@ enum SnapshotCloudSync {
     let capturedAtBeforeUpload = int64Value(local["capturedAtMillis"])
 
     let policyID = CKRecord.ID(recordName: deletionPolicyRecordName)
+    let legacyPolicyID = CKRecord.ID(recordName: legacyDeletionPolicyRecordName)
     let recordID = CKRecord.ID(recordName: dateKey)
-    fetchRecords(ids: [policyID, recordID], desiredKeys: nil) { records, fetchError in
+    fetchControlRecords(ids: [policyID, recordID], legacyID: legacyPolicyID) { records, fetchError in
       guard fetchError == nil else {
         completion(false, false)
         return
       }
-      let policy: SnapshotDeletionPolicy
-      if let policyRecord = records[policyID] {
-        guard let parsedPolicy = deletionPolicy(from: policyRecord) else {
-          completion(false, false)
-          return
-        }
-        policy = parsedPolicy
-      } else {
-        policy = .empty
+      guard let policy = mergedDeletionPolicy(records: records) else {
+        completion(false, false)
+        return
       }
       guard applyDeletionPolicyLocally(policy) else {
         completion(false, false)
@@ -675,7 +1194,7 @@ enum SnapshotCloudSync {
         return
       }
       let recordToSave = apply(snapshot: merged, protectedBy: policy, to: record)
-      saveRecords([recordToSave]) { uploaded, error in
+      saveRecords([recordToSave], shouldContinue: shouldContinue) { uploaded, error in
         guard error == nil, uploaded > 0 else {
           completion(false, false)
           return
@@ -684,21 +1203,15 @@ enum SnapshotCloudSync {
           completion(false, false)
           return
         }
-        fetchRecords(ids: [policyID, recordID], desiredKeys: nil) {
+        fetchControlRecords(ids: [policyID, recordID], legacyID: legacyPolicyID) {
           latestRecords, latestFetchError in
           guard latestFetchError == nil else {
             completion(false, false)
             return
           }
-          let latestPolicy: SnapshotDeletionPolicy
-          if let policyRecord = latestRecords[policyID] {
-            guard let parsedPolicy = deletionPolicy(from: policyRecord) else {
-              completion(false, false)
-              return
-            }
-            latestPolicy = parsedPolicy
-          } else {
-            latestPolicy = .empty
+          guard let latestPolicy = mergedDeletionPolicy(records: latestRecords) else {
+            completion(false, false)
+            return
           }
           if latestPolicy.deletes(local) {
             let removedLocally = applyDeletionPolicyLocally(latestPolicy)
@@ -716,7 +1229,7 @@ enum SnapshotCloudSync {
               policy: latestPolicy,
               to: latestRecord
             )
-            saveRecords([redacted]) { _, redactionError in
+            saveRecords([redacted], shouldContinue: shouldContinue) { _, redactionError in
               let handled = removedLocally && redactionError == nil
               completion(handled, handled)
             }
@@ -894,7 +1407,8 @@ enum SnapshotCloudSync {
         return
       }
       let mergedPolicy = existingPolicy.merged(with: pending)
-      guard mergedPolicy != existingPolicy || existingRecord == nil else {
+      let canonicalPolicy = existingRecord.flatMap { deletionPolicy(from: $0) } ?? .empty
+      guard !canonicalPolicy.subsumes(mergedPolicy) || existingRecord == nil else {
         clearPendingDeletionPolicy(subsumedBy: mergedPolicy)
         completion(mergedPolicy, 0, nil)
         return
@@ -907,10 +1421,14 @@ enum SnapshotCloudSync {
         )
       )
       saveRecords([record]) { saved, saveError in
-        if saveError == nil {
+        if saveError == nil && saved > 0 {
           clearPendingDeletionPolicy(subsumedBy: mergedPolicy)
         }
-        completion(mergedPolicy, saved, saveError)
+        let resultError = saveError ?? (saved > 0 ? nil : NSError(
+          domain: "SnapshotCloudSync", code: 2,
+          userInfo: [NSLocalizedDescriptionKey: "The cloud deletion policy was not saved."]
+        ))
+        completion(mergedPolicy, saved, resultError)
       }
     }
   }
@@ -1076,7 +1594,9 @@ enum SnapshotCloudSync {
       )
     }
     return dateKeys.sorted().filter {
-      $0 != deletionPolicyRecordName && $0 != supplementalHistoryRecordName
+      $0 != deletionPolicyRecordName && $0 != legacyDeletionPolicyRecordName &&
+        $0 != supplementalHistoryRecordName &&
+        $0 != legacySupplementalHistoryRecordName
     }.map { CKRecord.ID(recordName: $0) }
   }
 
@@ -1093,22 +1613,20 @@ enum SnapshotCloudSync {
   }
 
   private static func fetchDeletionPolicy(
+    migrationAttempts: Int = 0,
     completion: @escaping (SnapshotDeletionPolicy, CKRecord?, Error?) -> Void
   ) {
     let recordID = CKRecord.ID(recordName: deletionPolicyRecordName)
-    fetchRecords(ids: [recordID], desiredKeys: nil) { records, error in
+    let legacyID = CKRecord.ID(recordName: legacyDeletionPolicyRecordName)
+    fetchControlRecords(ids: [recordID], legacyID: legacyID) { records, error in
       if let error {
         completion(.empty, nil, error)
         return
       }
-      guard let record = records[recordID] else {
-        completion(.empty, nil, nil)
-        return
-      }
-      guard let policy = deletionPolicy(from: record) else {
+      guard let policy = mergedDeletionPolicy(records: records) else {
         completion(
           .empty,
-          record,
+          records[recordID],
           NSError(
             domain: "SnapshotCloudSync",
             code: 1,
@@ -1117,8 +1635,40 @@ enum SnapshotCloudSync {
         )
         return
       }
-      completion(policy, record, nil)
+      let canonical = records[recordID]
+      let canonicalPolicy = canonical.flatMap { deletionPolicy(from: $0) } ?? .empty
+      if records[legacyID] != nil && !canonicalPolicy.subsumes(policy) {
+        guard migrationAttempts < 3 else {
+          completion(.empty, nil, NSError(domain: "SnapshotCloudSync", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "Cloud deletion policy migration did not converge."]))
+          return
+        }
+        let target = canonical ?? CKRecord(recordType: recordType, recordID: recordID)
+        saveRecords([apply(deletionPolicy: policy, to: target)]) { saved, saveError in
+          if let saveError {
+            completion(.empty, nil, saveError)
+          } else if saved != 1 {
+            completion(.empty, nil, NSError(domain: "SnapshotCloudSync", code: 2,
+              userInfo: [NSLocalizedDescriptionKey: "The cloud deletion policy was not saved."]))
+          } else {
+            fetchDeletionPolicy(migrationAttempts: migrationAttempts + 1, completion: completion)
+          }
+        }
+        return
+      }
+      completion(policy, records[recordID], nil)
     }
+  }
+
+  static func mergedDeletionPolicy(records: [CKRecord.ID: CKRecord]) -> SnapshotDeletionPolicy? {
+    var merged = SnapshotDeletionPolicy.empty
+    for name in [deletionPolicyRecordName, legacyDeletionPolicyRecordName] {
+      if let record = records[CKRecord.ID(recordName: name)] {
+        guard let policy = deletionPolicy(from: record) else { return nil }
+        merged = merged.merged(with: policy)
+      }
+    }
+    return merged
   }
 
   private static func deletionPolicy(from record: CKRecord) -> SnapshotDeletionPolicy? {
@@ -1252,23 +1802,79 @@ enum SnapshotCloudSync {
     return SnapshotMerge.normalized(decoded)
   }
 
-  static func cloudPayload(for snapshot: [String: Any]) throws -> String {
-    let data = try JSONSerialization.data(withJSONObject: SnapshotMerge.normalized(snapshot))
+  static func cloudPayload(for snapshot: [String: Any], optimizeGrouping: Bool = false) throws -> String {
+    // Group the same keys together across tracks before DEFLATE. The JSON
+    // values and existing versioned wire format are unchanged, but a stable
+    // order significantly improves compression for large track collections.
+    let normalized = SnapshotMerge.normalized(snapshot)
+    let data = try JSONSerialization.data(
+      withJSONObject: normalized, options: [.sortedKeys]
+    )
+    // Keep the legacy representation when compression cannot save space.
+    // Existing cloud records are only rewritten by the ordinary merge flow.
+    var compressed = try? ((data as NSData).compressed(using: .zlib) as Data)
+    // Readers of zlib:v1 normalize unique IDs back into ID order. Grouping
+    // related recordings only changes the wire order and improves DEFLATE's
+    // match window, while retaining every value and both independent IDs.
+    // Leave duplicate/missing IDs untouched: their relative order may matter.
+    let ordinaryPayloadBytes = compressed.map {
+      compressedPayloadPrefix.utf8.count + (($0.count + 2) / 3) * 4
+    } ?? Int.max
+    // A retry normally skips optional grouping. If neither the raw data nor
+    // the ordinary compressed payload can fit, grouping is needed to avoid
+    // turning a recoverable conflict into a permanent size-limit failure.
+    let needsGroupingToFit = data.count > maximumInlinePayloadBytes
+      && ordinaryPayloadBytes > maximumInlinePayloadBytes
+    if (optimizeGrouping || needsGroupingToFit), data.count <= 8 * 1024 * 1024,
+       let tracks = normalized["tracks"] as? [[String: Any]],
+       tracks.count >= 512, tracks.count <= 20_000 {
+      let ids = tracks.compactMap { $0["id"] as? String }
+      if ids.count == tracks.count, ids.allSatisfy({ !$0.isEmpty }),
+         Set(ids).count == ids.count {
+        let candidate: Data? = autoreleasepool {
+          // Extract sort keys once rather than repeatedly accessing each
+          // dictionary inside the O(n log n) comparator.
+          let keyed = tracks.map { track in
+            (track: track, artist: track["artist"] as? String ?? "",
+             album: track["albumTitle"] as? String ?? "",
+             title: track["title"] as? String ?? "", id: track["id"] as? String ?? "")
+          }
+          var grouped = normalized
+          grouped["tracks"] = keyed.sorted { left, right in
+            if left.artist != right.artist { return left.artist < right.artist }
+            if left.album != right.album { return left.album < right.album }
+            if left.title != right.title { return left.title < right.title }
+            return left.id < right.id
+          }.map { $0.track }
+          guard let candidateData = try? JSONSerialization.data(withJSONObject: grouped, options: [.sortedKeys]) else {
+            return nil
+          }
+          return try? ((candidateData as NSData).compressed(using: .zlib) as Data)
+        }
+        if let candidate, candidate.count < (compressed?.count ?? Int.max) {
+          compressed = candidate
+        }
+      }
+    }
+    if let compressed {
+      let payload = compressedPayloadPrefix + compressed.base64EncodedString()
+      if payload.utf8.count < data.count && payload.utf8.count <= maximumInlinePayloadBytes {
+        diagnostic("snapshot_payload", ["payloadBytes": data.count, "storedBytes": payload.utf8.count])
+        return payload
+      }
+    }
     if data.count <= maximumInlinePayloadBytes {
+      diagnostic("snapshot_payload", ["payloadBytes": data.count, "storedBytes": data.count])
       return String(decoding: data, as: UTF8.self)
     }
-    let compressed = try (data as NSData).compressed(using: .zlib) as Data
-    let payload = compressedPayloadPrefix + compressed.base64EncodedString()
-    guard payload.utf8.count <= maximumInlinePayloadBytes else {
-      // Keep the complete local snapshot and pending upload rather than discarding tracks.
-      throw NSError(
-        domain: "SongBriefSnapshotCloudSync",
-        code: 1,
-        userInfo: [NSLocalizedDescriptionKey:
-          "The complete snapshot exceeds the iCloud record size limit even after compression. It remains saved on this device."]
-      )
-    }
-    return payload
+    diagnostic("snapshot_payload", ["payloadBytes": data.count, "storedBytes": compressed.map { compressedPayloadPrefix.utf8.count + (($0.count + 2) / 3) * 4 } ?? 0])
+    // Keep the complete local snapshot and pending upload rather than discarding tracks.
+    throw NSError(
+      domain: "SongBriefSnapshotCloudSync",
+      code: 1,
+      userInfo: [NSLocalizedDescriptionKey:
+        "The complete snapshot exceeds the iCloud record size limit even after compression. It remains saved on this device."]
+    )
   }
 
   private static func apply(snapshot: [String: Any], to record: CKRecord) -> CKRecord {
@@ -1330,11 +1936,107 @@ enum SnapshotCloudSync {
     return cleaned
   }
 
+  static func diagnosticRecordNameIsValid(_ name: String) -> Bool { !name.isEmpty }
+
+  /// Tracks the identity of every diagnostic fetch callback. A missing,
+  /// duplicated or unexpected callback cannot prove that the scan completed.
+  struct DiagnosticFetchCoverage {
+    private let expected: Set<CKRecord.ID>
+    private var received = Set<CKRecord.ID>()
+    private var invalidCallbacks = 0
+    private let invalidRequest: Bool
+
+    init(ids: [CKRecord.ID]) {
+      let unique = Set(ids)
+      expected = unique
+      invalidRequest = unique.count != ids.count || ids.contains { !SnapshotCloudSync.diagnosticRecordNameIsValid($0.recordName) }
+    }
+
+    mutating func observe(callbackID: CKRecord.ID?, returnedRecordID: CKRecord.ID?) -> Bool {
+      guard let callbackID, SnapshotCloudSync.diagnosticRecordNameIsValid(callbackID.recordName),
+            expected.contains(callbackID),
+            returnedRecordID == nil || returnedRecordID == callbackID,
+            received.insert(callbackID).inserted else {
+        invalidCallbacks += 1
+        return false
+      }
+      return true
+    }
+
+    var isComplete: Bool { !invalidRequest && invalidCallbacks == 0 && received == expected }
+  }
+
+  /// Known missing items are expected while probing date-based IDs. Any other
+  /// per-record error or malformed callback makes a diagnostic scan partial,
+  /// even when CloudKit reports no top-level operation error.
+  static func diagnosticRecordFetchError(
+    _ error: Error?, hasRecord: Bool, hasRecordID: Bool
+  ) -> Error? {
+    if let error {
+      // A normal unknown item is identified and carries no record. If the
+      // identifier is absent or CloudKit also supplies a record, the result is
+      // contradictory and cannot safely be treated as a known missing item.
+      return (error as? CKError)?.code == .unknownItem && hasRecordID && !hasRecord ? nil : error
+    }
+    guard hasRecord, hasRecordID else {
+      return NSError(domain: "SongBriefCloudInventory", code: 2,
+                     userInfo: [NSLocalizedDescriptionKey: "CloudKit returned a record callback without a record or identifier."])
+    }
+    return nil
+  }
+
+  /// A fetch may omit items only when CloudKit individually reports unknownItem.
+  /// Fail closed for missing or malformed callbacks before sync can treat them
+  /// as absent records and create or replace cloud history.
+  struct RecordFetchValidation {
+    private var coverage: DiagnosticFetchCoverage
+    private var callbackError: Error?
+
+    init(ids: [CKRecord.ID]) { coverage = DiagnosticFetchCoverage(ids: ids) }
+
+    mutating func observe(record: CKRecord?, recordID: CKRecord.ID?, error: Error?) -> Bool {
+      guard coverage.observe(callbackID: recordID, returnedRecordID: record?.recordID) else {
+        if callbackError == nil {
+          callbackError = NSError(domain: "SongBriefCloudInventory", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "CloudKit returned a duplicate, unexpected or mismatched record callback."])
+        }
+        return false
+      }
+      if let issue = SnapshotCloudSync.diagnosticRecordFetchError(error, hasRecord: record != nil, hasRecordID: recordID != nil) {
+        if callbackError == nil { callbackError = issue }
+        return false
+      }
+      return true
+    }
+
+    func resultError(operationError: Error?) -> Error? {
+      if let operationError, !SnapshotCloudSync.isMissingItemError(operationError) { return operationError }
+      if let callbackError { return callbackError }
+      guard coverage.isComplete else {
+        return NSError(domain: "SongBriefCloudInventory", code: 4,
+          userInfo: [NSLocalizedDescriptionKey: "CloudKit did not return one valid callback for every requested record."])
+      }
+      return nil
+    }
+  }
+
+  static func singleRecordFetchError(record: CKRecord?, expectedID: CKRecord.ID, error: Error?) -> Error? {
+    var validation = RecordFetchValidation(ids: [expectedID])
+    _ = validation.observe(record: record, recordID: expectedID, error: error)
+    return validation.resultError(operationError: nil)
+  }
+
   private static func fetchRecords(
     ids: [CKRecord.ID],
     desiredKeys: [String]?,
+    diagnosticDeadline: Date? = nil,
     completion: @escaping ([CKRecord.ID: CKRecord], Error?) -> Void
   ) {
+    if let diagnosticDeadline, diagnosticDeadline.timeIntervalSinceNow <= 0 {
+      completion([:], NSError(domain: "SongBriefCloudInventory", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Interactive diagnostic deadline exceeded"]))
+      return
+    }
     guard !ids.isEmpty else {
       completion([:], nil)
       return
@@ -1349,17 +2051,21 @@ enum SnapshotCloudSync {
       group.enter()
       let operation = CKFetchRecordsOperation(recordIDs: chunk)
       operation.desiredKeys = desiredKeys
-      operation.perRecordCompletionBlock = { record, recordID, _ in
-        if let record, let recordID {
-          cloudWorkQueue.async {
+      if let diagnosticDeadline { configureDiagnosticTimeout(operation, deadline: diagnosticDeadline) }
+      var validation = RecordFetchValidation(ids: chunk)
+      operation.perRecordCompletionBlock = { record, recordID, recordError in
+        cloudWorkQueue.async {
+          if validation.observe(record: record, recordID: recordID, error: recordError),
+             let record, let recordID {
             results[recordID] = record
           }
         }
       }
       operation.fetchRecordsCompletionBlock = { _, error in
         cloudWorkQueue.async {
-          if let error, !isMissingItemError(error) {
-            lastError = error
+          if let issue = validation.resultError(operationError: error) {
+            diagnostic("snapshot_fetch_error", errorDetails(issue))
+            if lastError == nil { lastError = issue }
           }
           group.leave()
         }
@@ -1371,8 +2077,38 @@ enum SnapshotCloudSync {
     }
   }
 
+  /// Legacy names violate CloudKit's record-name rules. Read them separately
+  /// so their rejection cannot hide errors or records for valid IDs.
+  private static func fetchControlRecords(
+    ids: [CKRecord.ID], legacyID: CKRecord.ID,
+    completion: @escaping ([CKRecord.ID: CKRecord], Error?) -> Void
+  ) {
+    fetchRecords(ids: ids, desiredKeys: nil) { records, error in
+      guard error == nil else { completion(records, error); return }
+      fetchRecords(ids: [legacyID], desiredKeys: nil) { legacy, legacyError in
+        if let legacyError {
+          if isRejectedLegacyName(legacyError, recordID: legacyID) {
+            diagnostic("legacy_name_rejected")
+            completion(records, nil)
+          } else {
+            completion(records, legacyError)
+          }
+          return
+        }
+        completion(records.merging(legacy) { current, _ in current }, nil)
+      }
+    }
+  }
+
+  static func isRejectedLegacyName(_ error: Error, recordID: CKRecord.ID) -> Bool {
+    let specific = itemError(for: recordID, in: error) ?? error
+    return (specific as? CKError)?.code == .invalidArguments
+  }
+
   private static func saveRecords(
     _ records: [CKRecord],
+    optimizeGrouping: Bool = false,
+    shouldContinue: @escaping () -> Bool = { true },
     completion: @escaping (Int, Error?) -> Void
   ) {
     guard !records.isEmpty else {
@@ -1382,42 +2118,45 @@ enum SnapshotCloudSync {
 
     var savedCount = 0
     var lastError: Error?
+    let resultLock = NSLock()
     let group = DispatchGroup()
     for chunk in stride(from: 0, to: records.count, by: modifyBatchSize).map({
       Array(records[$0..<min($0 + modifyBatchSize, records.count)])
     }) {
       group.enter()
-      saveRecordChunk(chunk, retryCount: 0) { chunkSaved, error in
+      saveRecordChunk(chunk, retryCount: 0, optimizeGrouping: optimizeGrouping,
+                      shouldContinue: shouldContinue) { chunkSaved, error in
+        resultLock.lock()
         savedCount += chunkSaved
         if let error {
           lastError = error
         }
+        resultLock.unlock()
         group.leave()
       }
     }
     group.notify(queue: cloudWorkQueue) {
-      completion(savedCount, lastError)
+      resultLock.lock()
+      let completedCount = savedCount
+      let completedError = lastError
+      resultLock.unlock()
+      completion(completedCount, completedError)
     }
   }
 
   private static func saveRecordChunk(
     _ records: [CKRecord],
     retryCount: Int,
+    optimizeGrouping: Bool,
+    shouldContinue: @escaping () -> Bool,
     completion: @escaping (Int, Error?) -> Void
   ) {
     // Encode at the operation boundary so every save path, including conflict
     // retries, respects CloudKit's record limit without changing the schema.
     do {
-      for record in records where record.recordID.recordName != deletionPolicyRecordName {
-        guard let decoded = snapshot(from: record) else {
-          throw NSError(
-            domain: "SongBriefSnapshotCloudSync", code: 2,
-            userInfo: [NSLocalizedDescriptionKey: "The snapshot payload could not be decoded."]
-          )
-        }
-        record[payloadField] = try cloudPayload(for: decoded) as CKRecordValue
-      }
+      try prepareRecordsForSave(records, optimizeGrouping: optimizeGrouping, shouldContinue: shouldContinue)
     } catch {
+      diagnostic("snapshot_encode_error", errorDetails(error))
       completion(0, error)
       return
     }
@@ -1428,16 +2167,20 @@ enum SnapshotCloudSync {
       cloudWorkQueue.async {
         let savedIDs = Set((saved ?? []).map(\.recordID))
         let savedCount = savedIDs.count
-        guard let error else {
-          completion(savedCount, nil)
+        if let terminal = terminalCloudSaveResult(
+          savedCount: savedCount, error: error, shouldContinue: shouldContinue
+        ) {
+          completion(terminal.savedCount, terminal.error)
           return
         }
+        guard let error else { completion(savedCount, nil); return }
 
         let pending = records.filter { !savedIDs.contains($0.recordID) }
         var retryRecords: [CKRecord] = []
         var finalError: Error?
         for record in pending {
           let recordError = itemError(for: record.recordID, in: error) ?? error
+          diagnostic("snapshot_save_error", errorDetails(recordError))
           if retryCount < maxConflictRetryCount,
              let serverRecord = serverRecordChanged(in: recordError),
              let merged = mergeConflict(client: record, server: serverRecord) {
@@ -1451,13 +2194,64 @@ enum SnapshotCloudSync {
           completion(savedCount, finalError ?? error)
           return
         }
-        saveRecordChunk(retryRecords, retryCount: retryCount + 1) {
+        guard shouldContinue() else {
+          completion(savedCount, finalError ?? error)
+          return
+        }
+        // A conflict already incurred a failed upload. Avoid repeating the
+        // optional CPU-intensive grouping while retrying it.
+        saveRecordChunk(retryRecords, retryCount: retryCount + 1, optimizeGrouping: false,
+                        shouldContinue: shouldContinue) {
           retriedSaved, retryError in
           completion(savedCount + retriedSaved, finalError ?? retryError)
         }
       }
     }
-    database.add(operation)
+    guard enqueueIfActive(shouldContinue, enqueue: { database.add(operation) }) else {
+      completion(0, cancelledSaveError())
+      return
+    }
+  }
+
+  private static func cancelledSaveError() -> NSError {
+    NSError(domain: "SongBriefSnapshotCloudSync", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "The background upload expired before it could be submitted."])
+  }
+
+  /// Success and real CloudKit errors remain observable after task expiry.
+  /// Only an active, failed operation is eligible for conflict processing.
+  static func terminalCloudSaveResult(savedCount: Int, error: Error?,
+                                      shouldContinue: () -> Bool) -> (savedCount: Int, error: Error?)? {
+    if error == nil || !shouldContinue() {
+      return (savedCount, error)
+    }
+    return nil
+  }
+
+  /// Checks cancellation on both sides of potentially expensive compression.
+  /// Exposed to tests so no CloudKit network access is needed.
+  static func prepareRecordsForSave(_ records: [CKRecord], optimizeGrouping: Bool,
+                                    shouldContinue: () -> Bool) throws {
+    guard shouldContinue() else { throw cancelledSaveError() }
+    for record in records where record.recordID.recordName != deletionPolicyRecordName {
+      guard shouldContinue() else { throw cancelledSaveError() }
+      guard let decoded = snapshot(from: record) else {
+        throw NSError(domain: "SongBriefSnapshotCloudSync", code: 2,
+                      userInfo: [NSLocalizedDescriptionKey: "The snapshot payload could not be decoded."])
+      }
+      let payload = try cloudPayload(for: decoded, optimizeGrouping: optimizeGrouping)
+      guard shouldContinue() else { throw cancelledSaveError() }
+      record[payloadField] = payload as CKRecordValue
+    }
+  }
+
+  /// The final check sits directly beside CloudKit's enqueue call. A task can
+  /// still expire after enqueue; the existing completion path retains pending
+  /// uploads for retry in that case.
+  static func enqueueIfActive(_ shouldContinue: () -> Bool, enqueue: () -> Void) -> Bool {
+    guard shouldContinue() else { return false }
+    enqueue()
+    return true
   }
 
   private static func itemError(for recordID: CKRecord.ID, in error: Error) -> Error? {
@@ -1532,7 +2326,7 @@ enum SnapshotCloudSync {
     return apply(snapshot: merged, to: server)
   }
 
-  private static func isMissingItemError(_ error: Error) -> Bool {
+  static func isMissingItemError(_ error: Error) -> Bool {
     guard let ckError = error as? CKError else {
       return false
     }
@@ -1540,7 +2334,7 @@ enum SnapshotCloudSync {
       return true
     }
     if ckError.code == .partialFailure,
-       let partialErrors = ckError.partialErrorsByItemID {
+       let partialErrors = ckError.partialErrorsByItemID, !partialErrors.isEmpty {
       return partialErrors.values.allSatisfy { partialError in
         (partialError as? CKError)?.code == .unknownItem
       }
@@ -1748,7 +2542,7 @@ final class SnapshotOperationCoordinator {
 /// replaces the prior observation so excluded tracks cannot survive forever.
 enum SnapshotMerge {
   private static let counterKeys = [
-    "playCount", "skipCount", "listeningSeconds", "lastPlayedAtMillis",
+    "playCount", "skipCount", "lastPlayedAtMillis",
   ]
 
   static func normalized(_ snapshot: [String: Any]) -> [String: Any] {
@@ -1868,6 +2662,11 @@ enum SnapshotMerge {
         continue
       }
       var mergedTrack = track
+      // Seconds and play count describe one observation. Taking independent
+      // maxima invents a duration when a newer scan corrects the track length.
+      let playObservation = intValue(existing["playCount"]) > intValue(track["playCount"])
+        ? existing : track
+      mergedTrack["listeningSeconds"] = playObservation["listeningSeconds"]
       for key in counterKeys {
         let maxValue = max(intValue(existing[key]), intValue(track[key]))
         if maxValue > 0 || existing[key] != nil || track[key] != nil {

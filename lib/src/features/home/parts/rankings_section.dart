@@ -6,17 +6,28 @@ class _RankingPanel extends ConsumerWidget {
     required this.snapshotOverview,
     required this.history,
     required this.snapshotRecordingEnabled,
+    required this.includesSupplemental,
+    this.historyPending = false,
   });
 
   final LibraryOverview overview;
   final LibraryOverview snapshotOverview;
   final SnapshotHistory history;
   final bool snapshotRecordingEnabled;
+  final bool includesSupplemental;
+  final bool historyPending;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scope = ref.watch(rankingScopeProvider);
-    final entries = overview.entriesFor(scope);
+    // Recent rankings use saved evidence even when supplemental counts are off.
+    final rankingPending =
+        historyPending &&
+        (scope == RankingScope.recent ||
+            ref.watch(supplementalHistoryIncludedProvider));
+    final entries = rankingPending
+        ? const <RankingEntry>[]
+        : overview.entriesFor(scope);
     final focus = ref.watch(rankingFocusProvider);
     final visibleCount = ref.watch(
       rankingVisibleCountProvider.select(
@@ -32,41 +43,40 @@ class _RankingPanel extends ConsumerWidget {
       visibleCount,
     );
 
-    return GlassSurface(
+    return GlassSurface.section(
       padding: const EdgeInsets.all(18),
-      radius: 26,
-      tint: const Color(0x62FFFFFF),
-      borderOpacity: 0.58,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _rankingTitle(context, scope),
-                      style: theme.textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      _rankingSubtitle(context, scope),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  _rankingTitle(context, scope),
+                  style: theme.textTheme.titleLarge,
                 ),
               ),
+              _RankingInfoButton(
+                message: [
+                  _rankingSubtitle(context, scope),
+                  if (includesSupplemental)
+                    _t(
+                      context,
+                      'Lifetime totals include supplemental plays; period rankings use library records only.',
+                      '累計には補完再生を含みます。期間別ランキングはライブラリの記録のみです。',
+                      zh: '累计播放包含补充记录；期间排名仅使用媒体库记录。',
+                      ko: '누적에는 보완 재생이 포함되며, 기간별 순위는 보관함 기록만 사용합니다.',
+                    ),
+                ].join('\n'),
+              ),
               IconButton.filledTonal(
-                onPressed: () {
-                  ref
-                      .read(musicStatsControllerProvider.notifier)
-                      .refreshStats();
-                },
+                onPressed: historyPending
+                    ? null
+                    : () {
+                        ref
+                            .read(musicStatsControllerProvider.notifier)
+                            .refreshStats();
+                      },
                 icon: const Icon(Icons.refresh),
                 tooltip: _t(context, 'Refresh', '更新'),
               ),
@@ -129,13 +139,20 @@ class _RankingPanel extends ConsumerWidget {
             },
           ),
           const SizedBox(height: 14),
-          _RankingList(
-            overview: overview,
-            scope: scope,
-            entries: visibleEntries,
-            showLastPlayedAt: scope == RankingScope.recent,
-            focus: scopedFocus,
-          ),
+          if (rankingPending)
+            _LoadingSkeleton(
+              label: _listeningHistoryLoadingLabel(context),
+              showStatus: true,
+              child: const _SkeletonRows(ranked: true),
+            )
+          else
+            _RankingList(
+              overview: overview,
+              scope: scope,
+              entries: visibleEntries,
+              showLastPlayedAt: scope == RankingScope.recent,
+              focus: scopedFocus,
+            ),
           if (visibleEntries.length < entries.length) ...[
             const SizedBox(height: 12),
             _LoadMoreButton(
@@ -155,10 +172,50 @@ class _RankingPanel extends ConsumerWidget {
             snapshotOverview: snapshotOverview,
             history: history,
             snapshotRecordingEnabled: snapshotRecordingEnabled,
+            historyPending: historyPending,
           ),
           const SizedBox(height: 14),
           AdBannerSlot(placement: _t(context, 'Rankings', 'ランキング')),
         ],
+      ),
+    );
+  }
+}
+
+class _RankingInfoButton extends StatefulWidget {
+  const _RankingInfoButton({required this.message});
+
+  final String message;
+
+  @override
+  State<_RankingInfoButton> createState() => _RankingInfoButtonState();
+}
+
+class _RankingInfoButtonState extends State<_RankingInfoButton> {
+  final _tooltipKey = GlobalKey<TooltipState>();
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      key: _tooltipKey,
+      message: widget.message,
+      triggerMode: TooltipTriggerMode.manual,
+      constraints: const BoxConstraints(maxWidth: 300),
+      excludeFromSemantics: true,
+      child: Semantics(
+        label: _t(
+          context,
+          'About this ranking',
+          'ランキングの集計方法',
+          zh: '排名的统计方式',
+          ko: '순위 집계 방법',
+        ),
+        hint: widget.message,
+        child: IconButton(
+          key: const ValueKey('ranking-info-button'),
+          onPressed: () => _tooltipKey.currentState?.ensureTooltipVisible(),
+          icon: const Icon(Icons.info_outline_rounded),
+        ),
       ),
     );
   }
@@ -170,22 +227,31 @@ class _RankingExtensions extends StatelessWidget {
     required this.snapshotOverview,
     required this.history,
     required this.snapshotRecordingEnabled,
+    required this.historyPending,
   });
 
   final LibraryOverview overview;
   final LibraryOverview snapshotOverview;
   final SnapshotHistory history;
   final bool snapshotRecordingEnabled;
+  final bool historyPending;
 
   @override
   Widget build(BuildContext context) {
-    final rediscoveryItems = _rediscoveryRankingItems(overview);
+    final rediscoveryItems = historyPending
+        ? const <_RankingInsightItem>[]
+        : _rediscoveryRankingItems(overview);
     final showSnapshotSections =
-        snapshotRecordingEnabled && history.snapshots.length >= 2;
+        !historyPending &&
+        snapshotRecordingEnabled &&
+        history.snapshots.length >= 2;
     final showSnapshotHint =
-        snapshotRecordingEnabled && history.snapshots.length < 2;
+        !historyPending &&
+        snapshotRecordingEnabled &&
+        history.snapshots.length < 2;
 
-    if (!showSnapshotSections &&
+    if (!historyPending &&
+        !showSnapshotSections &&
         !showSnapshotHint &&
         rediscoveryItems.isEmpty) {
       return const SizedBox.shrink();
@@ -233,7 +299,13 @@ class _RankingExtensions extends StatelessWidget {
             ),
           ],
         ),
-        if (showSnapshotSections) ...[
+        if (historyPending) ...[
+          const SizedBox(height: 16),
+          _LoadingSkeleton(
+            label: _listeningHistoryLoadingLabel(context),
+            child: const _SkeletonRows(ranked: true, count: 2),
+          ),
+        ] else if (showSnapshotSections) ...[
           const SizedBox(height: 16),
           _PeriodRankingSection(overview: snapshotOverview, history: history),
           const SizedBox(height: 18),
@@ -676,11 +748,8 @@ class _RankingInsightRow extends ConsumerWidget {
     );
 
     final nativeTrack = ref
-        .watch(musicStatsControllerProvider)
-        .asData
-        ?.value
-        .overview
-        .trackById(item.trackId);
+        .watch(musicStatsControllerProvider.select((s) => s.value?.overview))
+        ?.trackById(item.trackId);
     if (nativeTrack == null) {
       return content;
     }
@@ -897,9 +966,8 @@ SnapshotDelta? _snapshotDeltaForRange(
   if (current == null) {
     return null;
   }
-  final windowStart = _localDateOnly(
-    current.capturedAt,
-  ).subtract(_rankingRangeDuration(range));
+  final windowStart = _localDateOnly(current.capturedAt)
+      .subtract(_rankingRangeDuration(range));
   return history.latestDeltaSince(windowStart, includePeriodDate: true);
 }
 
@@ -917,12 +985,16 @@ List<_RankingInsightItem> _rankingItemsFromDeltas(
 ) {
   final items = <_RankingInsightItem>[];
   for (final delta in deltas) {
-    if (delta.playDelta <= 0 || overview.trackById(delta.id) == null) {
+    // The delta can carry another device's ID for the same song.
+    final track = delta.playDelta <= 0
+        ? null
+        : _libraryTrackForDelta(overview, delta);
+    if (track == null) {
       continue;
     }
     items.add(
       _RankingInsightItem(
-        trackId: delta.id,
+        trackId: track.id,
         title: delta.title,
         subtitle: '${delta.artist} - ${delta.albumTitle}',
         value: delta.playDelta,

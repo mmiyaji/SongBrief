@@ -10,6 +10,8 @@ import '../../settings/music_data_preferences_storage.dart';
 
 const supplementalListeningHistoryPreferenceKey =
     'songbrief_supplemental_listening_history_v1';
+const recentAppleMusicPlaysPreferenceKey = 'songbrief_apple_music_recent_v1';
+const outsideLibraryPlaysPreferenceKey = 'songbrief_outside_library_plays_v1';
 
 final supplementalHistoryProvider =
     NotifierProvider<
@@ -70,8 +72,17 @@ class SupplementalHistoryController
   /// Merges remote evidence into the newest in-memory ledger and persists it.
   Future<void> mergeRemote(SupplementalListeningHistory remote) async {
     final merged = state.merge(remote);
+    final cleared = merged.clearedThrough != state.clearedThrough;
     if (merged.encode() != state.encode()) state = merged;
-    await _save();
+    await _save(removeLegacyCaches: cleared);
+  }
+
+  /// Persists a cutoff so older local and cloud records stay deleted.
+  Future<void> clearThrough(DateTime cutoff) async {
+    await restored;
+    if (_disposed) return;
+    state = state.clearThrough(cutoff);
+    await _save(removeLegacyCaches: true);
   }
 
   Future<void> _restore(Future<SharedPreferences?> fallback) async {
@@ -103,7 +114,7 @@ class SupplementalHistoryController
       var ledger = SupplementalListeningHistory.decode(
         preferences.getString(supplementalListeningHistoryPreferenceKey),
       );
-      final recent = preferences.getString('songbrief_apple_music_recent_v1');
+      final recent = preferences.getString(recentAppleMusicPlaysPreferenceKey);
       if (recent != null) {
         try {
           final rows = jsonDecode(recent);
@@ -126,9 +137,7 @@ class SupplementalHistoryController
           // One malformed legacy cache does not hide the persisted ledger.
         }
       }
-      final outside = preferences.getString(
-        'songbrief_outside_library_plays_v1',
-      );
+      final outside = preferences.getString(outsideLibraryPlaysPreferenceKey);
       if (outside != null) {
         try {
           final rows = jsonDecode(outside);
@@ -174,22 +183,39 @@ class SupplementalHistoryController
     }
   }
 
-  Future<void> _save() {
+  Future<void> _save({bool removeLegacyCaches = false}) {
     final preferences = _preferences;
-    if (preferences == null) return _writes;
+    if (preferences == null) {
+      if (removeLegacyCaches) {
+        return Future.error(
+          StateError('Listening record storage is unavailable.'),
+        );
+      }
+      return _writes;
+    }
     final encoded = state.encode();
     // Serialize writes so an older observation cannot overwrite a newer one.
-    _writes = _writes.then((_) async {
-      try {
-        await preferences.setString(
-          supplementalListeningHistoryPreferenceKey,
-          encoded,
-        );
-      } on Object {
-        // Keep the in-memory ledger when persistence fails.
+    final write = _writes.then((_) async {
+      if (!await preferences.setString(
+        supplementalListeningHistoryPreferenceKey,
+        encoded,
+      )) {
+        throw StateError('Could not save supplemental listening records.');
+      }
+      if (removeLegacyCaches) {
+        final removed = await Future.wait([
+          preferences.remove(recentAppleMusicPlaysPreferenceKey),
+          preferences.remove(outsideLibraryPlaysPreferenceKey),
+        ]);
+        if (removed.contains(false)) {
+          throw StateError('Could not clear the listening record caches.');
+        }
       }
     });
-    return _writes;
+    _writes = write.catchError((Object _) {
+      // Keep the in-memory ledger and let subsequent writes proceed.
+    });
+    return removeLegacyCaches ? write : _writes;
   }
 }
 

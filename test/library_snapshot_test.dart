@@ -4,6 +4,79 @@ import 'package:songbrief/src/domain/library_snapshot.dart';
 import 'package:songbrief/src/domain/library_track.dart';
 
 void main() {
+  test('decodes counters in id order and retains strongest duplicates', () {
+    Map<String, Object?> counter(String id, int plays, int skips) => {
+      'id': id,
+      'playCount': plays,
+      'skipCount': skips,
+    };
+    final snapshot = DailyLibrarySnapshot.fromJson({
+      'dateKey': '2026-07-01',
+      'tracks': [
+        counter('b', 2, 9),
+        counter('a', 1, 0),
+        counter('b', 3, 0),
+        counter('b', 3, 2),
+      ],
+    });
+
+    expect(snapshot.tracks.map((track) => track.id), ['a', 'b']);
+    expect(snapshot.tracks.last.playCount, 3);
+    expect(snapshot.tracks.last.skipCount, 2);
+    final sorted = DailyLibrarySnapshot.fromJson({
+      'dateKey': '2026-07-01',
+      'tracks': [counter('a', 1, 0), counter('b', 2, 0)],
+    });
+    expect(sorted.tracks.map((track) => track.id), ['a', 'b']);
+  });
+
+  test(
+    'compaction preserves winners for sorted and unordered legacy tracks',
+    () {
+      final inputs = <List<Map<String, Object?>>>[
+        [
+          {'id': '', 'title': 'first empty', 'playCount': 1},
+          {'title': 'stronger empty', 'playCount': 2},
+          {'id': ' a ', 'title': 'first tie', 'playCount': 3, 'skipCount': 1},
+          {'id': 'a', 'title': 'second tie', 'playCount': 3, 'skipCount': 1},
+          {'id': 'b', 'title': 'less skips', 'playCount': 4},
+          {'id': 'b', 'title': 'more skips', 'playCount': 4, 'skipCount': 2},
+          {'id': 'b', 'title': 'weaker later', 'playCount': 3, 'skipCount': 9},
+        ],
+        [
+          {'id': 'b', 'title': 'first b', 'playCount': 2},
+          {'id': ' b ', 'title': 'stronger b', 'playCount': 3},
+          {'id': 'a', 'title': 'a', 'playCount': 1},
+          {'id': 'b', 'title': 'equal b', 'playCount': 3},
+          {'id': '', 'title': 'empty', 'playCount': 0},
+        ],
+      ];
+      for (final input in inputs) {
+        final baseline = <String, TrackCounterSnapshot>{};
+        for (final raw in input) {
+          final track = TrackCounterSnapshot.fromJson(raw);
+          final old = baseline[track.id];
+          if (old == null ||
+              track.playCount > old.playCount ||
+              (track.playCount == old.playCount &&
+                  track.skipCount > old.skipCount)) {
+            baseline[track.id] = track;
+          }
+        }
+        final expected = baseline.values.toList()
+          ..sort((a, b) => a.id.compareTo(b.id));
+        final actual = DailyLibrarySnapshot.fromJson({
+          'dateKey': '2026-07-01',
+          'tracks': input,
+        });
+        expect(
+          actual.tracks.map((track) => track.toJson()).toList(),
+          expected.map((track) => track.toJson()).toList(),
+        );
+      }
+    },
+  );
+
   test('keeps one snapshot per day and replaces the same day', () {
     final first = DailyLibrarySnapshot.fromOverview(
       _overview(playCount: 3),
@@ -44,7 +117,96 @@ void main() {
     expect(delta?.trackDeltas.single.playDelta, 5);
   });
 
-  test('combines counter deltas for duplicate synced track ids', () {
+  test('totals use only positive deltas for shared track IDs', () {
+    final previous = _snapshotWithTracks(
+      date: DateTime(2026, 7, 1),
+      tracks: [
+        _counter(id: 'gaining', playCount: 4, skipCount: 7),
+        _counter(id: 'reset', playCount: 15, skipCount: 5),
+        _counter(id: 'duration', playCount: 1, listeningSeconds: 120),
+        _counter(id: 'removed', playCount: 60, skipCount: 30),
+      ],
+    );
+    final current = _snapshotWithTracks(
+      date: DateTime(2026, 7, 2),
+      tracks: [
+        _counter(id: 'gaining', playCount: 6, skipCount: 8),
+        _counter(id: 'reset', playCount: 0),
+        _counter(id: 'duration', playCount: 1, listeningSeconds: 150),
+        _counter(id: 'added', playCount: 120, skipCount: 50),
+      ],
+    );
+
+    final delta = SnapshotDelta.compare(previous: previous, current: current)!;
+
+    expect(delta.totalPlayDelta, 2);
+    expect(delta.totalSkipDelta, 1);
+    expect(delta.totalListeningSecondsDelta, 360);
+    expect(delta.trackDeltas.single.id, 'gaining');
+  });
+
+  test('duration corrections affect only newly observed plays', () {
+    for (final duration in [179, 181]) {
+      final before = _snapshotWithTracks(
+        date: DateTime(2026, 7, 1),
+        tracks: [_counter(id: 'same', playCount: 100, listeningSeconds: 18000)],
+      );
+      final after = _snapshotWithTracks(
+        date: DateTime(2026, 7, 2),
+        tracks: [
+          _counter(
+            id: 'same',
+            playCount: 101,
+            listeningSeconds: 101 * duration,
+          ),
+        ],
+      );
+      final delta = SnapshotDelta.compare(previous: before, current: after)!;
+      expect(delta.totalListeningSecondsDelta, duration);
+      expect(delta.trackDeltas.single.listeningSecondsDelta, duration);
+    }
+  });
+
+  test('aggregate-only snapshots cannot establish comparable activity', () {
+    final detailed = _snapshotWithTracks(
+      date: DateTime(2026, 7, 2),
+      tracks: [_counter(id: 'track', playCount: 5)],
+    );
+    final summary = DailyLibrarySnapshot.fromJson({
+      'dateKey': '2026-07-01',
+      'capturedAtMillis': DateTime(2026, 7, 1).millisecondsSinceEpoch,
+      'trackCount': 1,
+      'totalPlayCount': 3,
+    });
+
+    expect(SnapshotDelta.compare(previous: summary, current: detailed), isNull);
+    expect(SnapshotDelta.compare(previous: summary, current: summary), isNull);
+  });
+
+  test('period comparison uses the first available detailed baseline', () {
+    final summary = DailyLibrarySnapshot.fromJson({
+      'dateKey': '2026-07-01',
+      'capturedAtMillis': DateTime(2026, 7, 1).millisecondsSinceEpoch,
+      'trackCount': 1,
+      'totalPlayCount': 3,
+    });
+    final detailed = _snapshotWithTracks(
+      date: DateTime(2026, 7, 3),
+      tracks: [_counter(id: 'track', playCount: 5)],
+    );
+    final latest = _snapshotWithTracks(
+      date: DateTime(2026, 7, 4),
+      tracks: [_counter(id: 'track', playCount: 6)],
+    );
+    final history = SnapshotHistory(snapshots: [summary, detailed, latest]);
+
+    final delta = history.latestDeltaSince(DateTime(2026, 7, 2));
+
+    expect(delta?.previous, detailed);
+    expect(delta?.totalPlayDelta, 1);
+  });
+
+  test('counts replica ids of one synced song once', () {
     final previous = _snapshotWithTracks(
       date: DateTime(2026, 7, 11),
       tracks: [
@@ -64,7 +226,8 @@ void main() {
 
     expect(delta?.trackDeltas, hasLength(1));
     expect(delta?.trackDeltas.single.title, 'Synced Song');
-    expect(delta?.trackDeltas.single.playDelta, 2);
+    // Both IDs mirror one shared counter, whose maximum rose from 5 to 6.
+    expect(delta?.trackDeltas.single.playDelta, 1);
   });
 
   test('preserves album artist in compared and merged deltas', () {
@@ -86,7 +249,7 @@ void main() {
     final delta = SnapshotDelta.compare(previous: previous, current: current);
 
     expect(delta?.trackDeltas.single.albumArtist, 'Various Artists');
-    expect(delta?.trackDeltas.single.playDelta, 2);
+    expect(delta?.trackDeltas.single.playDelta, 1);
   });
 
   test('keeps same-title tracks on different albums separate', () {
@@ -225,9 +388,8 @@ void main() {
       ),
     ];
 
-    final delta = SnapshotHistory(
-      snapshots: snapshots,
-    ).latestDeltaSince(DateTime(2026, 7, 1));
+    final delta = SnapshotHistory(snapshots: snapshots)
+        .latestDeltaSince(DateTime(2026, 7, 1));
 
     expect(delta?.previous.dateKey, '2026-07-03');
     expect(delta?.totalPlayDelta, 5);
@@ -318,6 +480,8 @@ LibraryOverview _overview({required int playCount, int skipCount = 0}) {
 TrackCounterSnapshot _counter({
   required String id,
   required int playCount,
+  int skipCount = 0,
+  int? listeningSeconds,
   String albumTitle = 'Synced Album',
   String? albumArtist,
 }) {
@@ -328,8 +492,8 @@ TrackCounterSnapshot _counter({
     albumTitle: albumTitle,
     albumArtist: albumArtist,
     playCount: playCount,
-    skipCount: 0,
-    listeningSeconds: playCount * 180,
+    skipCount: skipCount,
+    listeningSeconds: listeningSeconds ?? playCount * 180,
   );
 }
 
@@ -344,7 +508,7 @@ DailyLibrarySnapshot _snapshotWithTracks({
     source: 'test',
     trackCount: tracks.length,
     totalPlayCount: tracks.fold(0, (sum, track) => sum + track.playCount),
-    totalSkipCount: 0,
+    totalSkipCount: tracks.fold(0, (sum, track) => sum + track.skipCount),
     totalListeningSeconds: tracks.fold(
       0,
       (sum, track) => sum + track.listeningSeconds,

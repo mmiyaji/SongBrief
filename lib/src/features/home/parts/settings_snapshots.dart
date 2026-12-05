@@ -1,20 +1,27 @@
 part of '../home_screen.dart';
 
-class _DataManagementSetting extends ConsumerWidget {
-  const _DataManagementSetting({required this.stats});
+class _ListeningRecordsSetting extends ConsumerWidget {
+  const _ListeningRecordsSetting({
+    required this.stats,
+    required this.historyPending,
+  });
 
   final MusicStatsState stats;
+  final bool historyPending;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(_cacheUsageRevisionProvider);
-    final cacheUsage = _currentCacheUsage();
     final snapshotRecordingEnabled = ref.watch(snapshotRecordingProvider);
+    final hasSupplementalRecords = ref.watch(
+      hasSavedSupplementalRecordsProvider,
+    );
     final history = stats.snapshotHistory;
     final oldestSnapshot = history.snapshots.isEmpty
         ? null
         : history.snapshots.first;
     final latestSnapshot = history.latest;
+    final lastSaved = latestSnapshot?.capturedAt;
+    final pendingValue = historyPending ? const _PendingHistoryValue() : null;
     final rangeLabel = oldestSnapshot == null || latestSnapshot == null
         ? _t(context, 'No records', '記録なし')
         : '${DateFormat.Md(_localeName(context)).format(oldestSnapshot.capturedAt)} - '
@@ -23,16 +30,137 @@ class _DataManagementSetting extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SnapshotRecordingSetting(enabled: snapshotRecordingEnabled),
-        const SizedBox(height: 10),
-        _SnapshotCloudSyncSetting(
-          enabled: ref.watch(snapshotCloudSyncProvider),
+        _SettingsGroup(
+          title: _t(
+            context,
+            'Recording preferences',
+            '記録設定',
+            zh: '记录设置',
+            ko: '기록 설정',
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _SnapshotRecordingSetting(
+                enabled: snapshotRecordingEnabled,
+                historyPending: historyPending,
+              ),
+              const SizedBox(height: 10),
+              _SupplementalHistorySetting(
+                enabled: ref.watch(supplementalHistoryIncludedProvider),
+              ),
+              const SizedBox(height: 10),
+              _SnapshotCloudSyncSetting(
+                enabled: ref.watch(snapshotCloudSyncProvider),
+                historyPending: historyPending,
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 16),
+        _SettingsGroup(
+          title: _t(
+            context,
+            'Saved records',
+            '保存済みの記録',
+            zh: '已保存的记录',
+            ko: '저장된 기록',
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _SettingsRow(
+                icon: Icons.schedule_rounded,
+                label: stats.overview.isDemo
+                    ? _t(
+                        context,
+                        'Latest sample record',
+                        '最新のサンプル記録',
+                        zh: '最新示例记录',
+                        ko: '최근 샘플 기록',
+                      )
+                    : _t(
+                        context,
+                        'Last saved',
+                        '最終保存日時',
+                        zh: '上次保存',
+                        ko: '마지막 저장',
+                      ),
+                value: lastSaved == null
+                    ? _t(context, 'No records', '記録なし', zh: '无记录', ko: '기록 없음')
+                    : _dateTimeFormat(context).format(lastSaved.toLocal()),
+                valuePlaceholder: pendingValue,
+              ),
+              _SettingsRow(
+                icon: Icons.calendar_month_outlined,
+                label: _labelsDemo(stats.overview)
+                    ? _t(
+                        context,
+                        'Sample records',
+                        'サンプル記録',
+                        zh: '示例记录',
+                        ko: '샘플 기록',
+                      )
+                    : _t(
+                        context,
+                        'Daily record history',
+                        '日々の記録の履歴',
+                        zh: '每日记录历史',
+                        ko: '일일 기록 내역',
+                      ),
+                value:
+                    '${_dayCountLabel(context, history.snapshotCount)} / $rangeLabel',
+                valuePlaceholder: pendingValue,
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  onPressed:
+                      historyPending ||
+                          stats.overview.isDemo ||
+                          (history.snapshotCount == 0 &&
+                              !hasSupplementalRecords)
+                      ? null
+                      : () => _showListeningRecordManagementSheet(
+                          context,
+                          ref,
+                          stats,
+                        ),
+                  icon: const Icon(Icons.tune_rounded),
+                  label: Text(
+                    _t(
+                      context,
+                      'Manage records',
+                      '記録を管理',
+                      zh: '管理记录',
+                      ko: '기록 관리',
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
         _SnapshotBackgroundRefreshSetting(
           recordingEnabled: snapshotRecordingEnabled,
         ),
-        const SizedBox(height: 10),
+      ],
+    );
+  }
+}
+
+class _CacheSetting extends ConsumerWidget {
+  const _CacheSetting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(_cacheUsageRevisionProvider);
+    final cacheUsage = _currentCacheUsage();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         _SettingsRow(
           icon: Icons.cleaning_services_outlined,
           label: _t(context, 'Temporary caches', '一時キャッシュ'),
@@ -49,37 +177,34 @@ class _DataManagementSetting extends ConsumerWidget {
             ),
           ),
         ),
-        const SizedBox(height: 10),
-        _SettingsRow(
-          icon: Icons.calendar_month_outlined,
-          label: _labelsDemo(stats.overview)
-              ? _t(context, 'Sample records', 'サンプル記録', zh: '示例记录', ko: '샘플 기록')
-              : _t(context, 'Listening record history', '聴取記録の履歴'),
-          value:
-              '${_dayCountLabel(context, history.snapshotCount)} / $rangeLabel',
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: OutlinedButton.icon(
-            onPressed: stats.overview.isDemo || history.snapshotCount == 0
-                ? null
-                : () =>
-                      _showListeningRecordManagementSheet(context, ref, stats),
-            icon: const Icon(Icons.tune_rounded),
-            label: Text(
-              _t(context, 'Manage records', '記録を管理', zh: '管理记录', ko: '기록 관리'),
-            ),
-          ),
-        ),
       ],
     );
   }
 }
 
+class _PendingHistoryValue extends StatelessWidget {
+  const _PendingHistoryValue();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: _listeningHistoryLoadingLabel(context),
+      child: const Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: _SkeletonBlock(width: 110, height: 14),
+      ),
+    );
+  }
+}
+
 class _SnapshotCloudSyncSetting extends ConsumerWidget {
-  const _SnapshotCloudSyncSetting({required this.enabled});
+  const _SnapshotCloudSyncSetting({
+    required this.enabled,
+    required this.historyPending,
+  });
 
   final bool enabled;
+  final bool historyPending;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -109,17 +234,23 @@ class _SnapshotCloudSyncSetting extends ConsumerWidget {
               ko: '기록은 이 기기에만 저장됩니다.',
             ),
       value: enabled,
-      onChanged: (value) {
-        ref.read(snapshotCloudSyncProvider.notifier).setEnabled(value);
-      },
+      onChanged: historyPending
+          ? null
+          : (value) {
+              ref.read(snapshotCloudSyncProvider.notifier).setEnabled(value);
+            },
     );
   }
 }
 
 class _SnapshotRecordingSetting extends ConsumerWidget {
-  const _SnapshotRecordingSetting({required this.enabled});
+  const _SnapshotRecordingSetting({
+    required this.enabled,
+    required this.historyPending,
+  });
 
   final bool enabled;
+  final bool historyPending;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -138,45 +269,53 @@ class _SnapshotRecordingSetting extends ConsumerWidget {
               '聴取記録を使った傾向・リキャップは非表示です。',
             ),
       value: enabled,
-      onChanged: (value) async {
-        final saved = await ref
-            .read(snapshotRecordingProvider.notifier)
-            .setEnabled(value);
-        if (!saved) {
-          if (context.mounted) {
-            _showDataManagementResult(
-              context,
-              _t(
-                context,
-                'Could not save the listening-record setting.',
-                '聴取記録の設定を保存できませんでした。',
-                zh: '无法保存收听记录设置。',
-                ko: '청취 기록 설정을 저장할 수 없습니다.',
-              ),
-            );
-          }
-          return;
-        }
-        try {
-          await ref
-              .read(musicStatsControllerProvider.notifier)
-              .rescheduleSnapshotRefresh();
-        } on Object {
-          if (context.mounted) {
-            _showDataManagementResult(
-              context,
-              _t(
-                context,
-                'Could not update the background recording request.',
-                'バックグラウンド記録の予約を更新できませんでした。',
-                zh: '无法更新后台记录请求。',
-                ko: '백그라운드 기록 요청을 업데이트할 수 없습니다.',
-              ),
-            );
-          }
-        }
-      },
+      onChanged: historyPending
+          ? null
+          : (value) => _saveRecordingPreference(context, ref, value),
     );
+  }
+
+  Future<void> _saveRecordingPreference(
+    BuildContext context,
+    WidgetRef ref,
+    bool value,
+  ) async {
+    final saved = await ref
+        .read(snapshotRecordingProvider.notifier)
+        .setEnabled(value);
+    if (!saved) {
+      if (context.mounted) {
+        _showDataManagementResult(
+          context,
+          _t(
+            context,
+            'Could not save the listening-record setting.',
+            '聴取記録の設定を保存できませんでした。',
+            zh: '无法保存收听记录设置。',
+            ko: '청취 기록 설정을 저장할 수 없습니다.',
+          ),
+        );
+      }
+      return;
+    }
+    try {
+      await ref
+          .read(musicStatsControllerProvider.notifier)
+          .rescheduleSnapshotRefresh();
+    } on Object {
+      if (context.mounted) {
+        _showDataManagementResult(
+          context,
+          _t(
+            context,
+            'Could not update the background recording request.',
+            'バックグラウンド記録の予約を更新できませんでした。',
+            zh: '无法更新后台记录请求。',
+            ko: '백그라운드 기록 요청을 업데이트할 수 없습니다.',
+          ),
+        );
+      }
+    }
   }
 }
 
@@ -189,12 +328,6 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final diagnostics = ref.watch(snapshotRefreshDiagnosticsProvider);
-    final currentDiagnostics = diagnostics.asData?.value;
-    final supported =
-        currentDiagnostics != null &&
-        currentDiagnostics.availability !=
-            SnapshotBackgroundRefreshAvailability.unsupported;
-    final detailedLoggingEnabled = ref.watch(snapshotDetailedLoggingProvider);
 
     return Material(
       key: const ValueKey('snapshot-background-refresh-setting'),
@@ -214,6 +347,9 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
         maintainState: false,
         tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
         childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        // Children default to centered, which centered Wrap-based buttons
+        // while Align-based buttons stayed right. Stretch so both agree.
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         backgroundColor: Colors.transparent,
         collapsedBackgroundColor: Colors.transparent,
         shape: const Border(),
@@ -339,130 +475,437 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Material(
-                color: Colors.transparent,
-                child: ExpansionTile(
-                  key: const PageStorageKey<String>(
-                    'snapshot-support-logs-expansion',
-                  ),
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-                  childrenPadding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
-                  shape: const Border(),
-                  collapsedShape: const Border(),
-                  leading: Icon(
-                    Icons.description_outlined,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  title: Text(
-                    _t(
-                      context,
-                      'Support logs',
-                      'サポート用ログ',
-                      zh: '支持日志',
-                      ko: '지원용 로그',
-                    ),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  children: [
-                    _SettingsSwitchCard(
-                      icon: Icons.article_outlined,
-                      title: _t(
-                        context,
-                        'Detailed logging',
-                        '詳細ログを記録',
-                        zh: '记录详细日志',
-                        ko: '상세 로그 기록',
-                      ),
-                      description: _t(
-                        context,
-                        'For troubleshooting. Song and library metadata are not included.',
-                        '問題調査用です。曲やライブラリのメタデータは含めません。',
-                        zh: '用于问题排查。不包含歌曲或资料库元数据。',
-                        ko: '문제 조사용입니다. 곡 또는 보관함 메타데이터는 포함하지 않습니다.',
-                      ),
-                      value: detailedLoggingEnabled,
-                      surfaceAlpha: 0.18,
-                      onChanged: diagnostics.isLoading || !supported
-                          ? null
-                          : (value) async {
-                              final saved = await ref
-                                  .read(
-                                    snapshotDetailedLoggingProvider.notifier,
-                                  )
-                                  .setEnabled(value);
-                              if (!saved) {
-                                if (context.mounted) {
-                                  _showDataManagementResult(
-                                    context,
-                                    _t(
-                                      context,
-                                      'Could not save the detailed-log setting.',
-                                      '詳細ログの設定を保存できませんでした。',
-                                      zh: '无法保存详细日志设置。',
-                                      ko: '상세 로그 설정을 저장할 수 없습니다.',
-                                    ),
-                                  );
-                                }
-                                return;
-                              }
-                              try {
-                                await ref
-                                    .read(musicStatsControllerProvider.notifier)
-                                    .ensureSnapshotRefreshScheduled();
-                              } on Object {
-                                ref.invalidate(
-                                  snapshotRefreshDiagnosticsProvider,
-                                );
-                              }
-                            },
-                    ),
-                    if (currentDiagnostics != null)
-                      _SettingsRow(
-                        icon: Icons.folder_outlined,
-                        label: _t(
-                          context,
-                          'Log storage',
-                          'ログ保存量',
-                          zh: '日志存储',
-                          ko: '로그 저장량',
-                        ),
-                        value: _snapshotRefreshLogStorageLabel(
-                          context,
-                          currentDiagnostics,
-                        ),
-                      ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton.tonalIcon(
-                        key: const ValueKey(
-                          'snapshot-refresh-log-download-button',
-                        ),
-                        onPressed: currentDiagnostics?.hasLogs == true
-                            ? () => _saveSnapshotRefreshLogs(context, ref)
-                            : null,
-                        icon: const Icon(Icons.download_rounded),
-                        label: Text(
-                          _t(
-                            context,
-                            'Save logs',
-                            'ログを保存',
-                            zh: '保存日志',
-                            ko: '로그 저장',
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
         ],
       ),
     );
+  }
+}
+
+/// Logs for troubleshooting with support. They cover background recording,
+/// startup and listening counts, so they live under App Info rather than
+/// inside one feature's settings.
+class _SupportLogsSetting extends ConsumerWidget {
+  const _SupportLogsSetting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final diagnostics = ref.watch(snapshotRefreshDiagnosticsProvider);
+    final currentDiagnostics = diagnostics.asData?.value;
+    final supported =
+        currentDiagnostics != null &&
+        currentDiagnostics.availability !=
+            SnapshotBackgroundRefreshAvailability.unsupported;
+    final detailedLoggingEnabled = ref.watch(snapshotDetailedLoggingProvider);
+
+    return Material(
+      key: const ValueKey('support-logs-setting'),
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.36),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        key: const PageStorageKey<String>('snapshot-support-logs-expansion'),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        leading: Icon(
+          Icons.description_outlined,
+          color: theme.colorScheme.primary,
+        ),
+        title: Text(
+          _t(context, 'Support logs', 'サポート用ログ', zh: '支持日志', ko: '지원용 로그'),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        children: [
+          _SettingsSwitchCard(
+            icon: Icons.article_outlined,
+            title: _t(
+              context,
+              'Detailed logging',
+              '詳細ログを記録',
+              zh: '记录详细日志',
+              ko: '상세 로그 기록',
+            ),
+            description: _t(
+              context,
+              'For troubleshooting. Song and library metadata are not included.',
+              '問題調査用です。曲やライブラリのメタデータは含めません。',
+              zh: '用于问题排查。不包含歌曲或资料库元数据。',
+              ko: '문제 조사용입니다. 곡 또는 보관함 메타데이터는 포함하지 않습니다.',
+            ),
+            value: detailedLoggingEnabled,
+            onChanged: diagnostics.isLoading || !supported
+                ? null
+                : (value) async {
+                    final saved = await ref
+                        .read(snapshotDetailedLoggingProvider.notifier)
+                        .setEnabled(value);
+                    if (!saved) {
+                      if (context.mounted) {
+                        _showDataManagementResult(
+                          context,
+                          _t(
+                            context,
+                            'Could not save the detailed-log setting.',
+                            '詳細ログの設定を保存できませんでした。',
+                            zh: '无法保存详细日志设置。',
+                            ko: '상세 로그 설정을 저장할 수 없습니다.',
+                          ),
+                        );
+                      }
+                      return;
+                    }
+                    try {
+                      await ref
+                          .read(musicStatsControllerProvider.notifier)
+                          .ensureSnapshotRefreshScheduled();
+                    } on Object {
+                      ref.invalidate(snapshotRefreshDiagnosticsProvider);
+                    }
+                  },
+          ),
+          if (currentDiagnostics != null)
+            _SettingsRow(
+              icon: Icons.folder_outlined,
+              label: _t(
+                context,
+                'Log storage',
+                'ログ保存量',
+                zh: '日志存储',
+                ko: '로그 저장량',
+              ),
+              value: _snapshotRefreshLogStorageLabel(
+                context,
+                currentDiagnostics,
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.tonalIcon(
+              key: const ValueKey('snapshot-refresh-log-download-button'),
+              onPressed: currentDiagnostics?.hasLogs == true
+                  ? () => _saveSnapshotRefreshLogs(context, ref)
+                  : null,
+              icon: const Icon(Icons.download_rounded),
+              label: Text(
+                _t(context, 'Save logs', 'ログを保存', zh: '保存日志', ko: '로그 저장'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _t(
+              context,
+              'Startup diagnostics are saved when detailed logging is on. They contain timing and counts, without song names.',
+              '起動診断は詳細ログがオンのときに保存されます。処理時間と件数を記録し、曲名は含みません。',
+              zh: '启用详细日志后保存启动诊断。记录耗时和数量，不包含歌曲名称。',
+              ko: '상세 로그가 켜져 있을 때 시작 진단을 저장합니다. 처리 시간과 건수를 기록하며 곡 이름은 포함하지 않습니다.',
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              key: const ValueKey('startup-diagnostics-export'),
+              onPressed: () => _saveStartupDiagnostics(context),
+              icon: const Icon(Icons.timer_outlined),
+              label: Text(
+                _t(
+                  context,
+                  'Save startup diagnostics',
+                  '起動診断ログを保存',
+                  zh: '保存启动诊断',
+                  ko: '시작 진단 저장',
+                ),
+              ),
+            ),
+          ),
+          if (privateDiagnosticsEnabled) const _PrivateDiagnosticButtons(),
+          const SizedBox(height: 12),
+          Text(
+            _t(
+              context,
+              'Listening diagnostics include song names, artist names, identifiers and listening times for recent records. Share only with someone you trust.',
+              '再生数の診断には直近の記録の曲名・アーティスト名・識別子・再生日時が含まれます。信頼できる相手にのみ共有してください。',
+              zh: '播放次数诊断包含近期记录的歌曲、艺人、标识符和播放时间。请仅与信任的人分享。',
+              ko: '재생 횟수 진단에는 최근 기록의 곡명, 아티스트, 식별자, 재생 시간이 포함됩니다. 신뢰하는 사람과만 공유하세요.',
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              key: const ValueKey('listening-diagnostics-export'),
+              onPressed:
+                  ref.watch(musicStatsControllerProvider).asData?.value == null
+                  ? null
+                  : () => _saveListeningDiagnostics(context, ref),
+              icon: const Icon(Icons.analytics_outlined),
+              label: Text(
+                _t(
+                  context,
+                  'Save listening diagnostics',
+                  '再生数診断を保存',
+                  zh: '保存播放诊断',
+                  ko: '재생 진단 저장',
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrivateDiagnosticButtons extends StatefulWidget {
+  const _PrivateDiagnosticButtons();
+
+  @override
+  State<_PrivateDiagnosticButtons> createState() =>
+      _PrivateDiagnosticButtonsState();
+}
+
+class _PrivateDiagnosticButtonsState extends State<_PrivateDiagnosticButtons> {
+  bool _busy = false;
+  static const _channel = MethodChannel('app.songbrief/music_library');
+
+  Future<void> _run({required bool cloud}) async {
+    setState(() => _busy = true);
+    String? archivePath;
+    try {
+      if (cloud) {
+        final data = await _channel.invokeMapMethod<String, Object?>(
+          'inspectCloudStorage',
+        );
+        archivePath = data?['archivePath'] as String?;
+        if (!mounted) return;
+        if (data == null) throw StateError('No CloudKit inspection result');
+        if (archivePath == null) {
+          await _shareFileForSaving(
+            context,
+            bytes: Uint8List.fromList(
+              utf8.encode(const JsonEncoder.withIndent('  ').convert(data)),
+            ),
+            fileName: _supportLogFileName('private-cloud-storage', 'json'),
+            mimeType: 'application/json',
+          );
+        } else {
+          final box = context.findRenderObject();
+          final origin = box is RenderBox && box.hasSize
+              ? box.localToGlobal(Offset.zero) & box.size
+              : null;
+          await SharePlus.instance.share(
+            ShareParams(
+              files: [XFile(archivePath, mimeType: 'application/x-ndjson')],
+              fileNameOverrides: [
+                _supportLogFileName('private-cloud-storage', 'jsonl'),
+              ],
+              sharePositionOrigin: origin,
+            ),
+          );
+        }
+      } else {
+        final originBox = context.findRenderObject();
+        final origin = originBox is RenderBox && originBox.hasSize
+            ? originBox.localToGlobal(Offset.zero) & originBox.size
+            : null;
+        archivePath = await _channel.invokeMethod<String>(
+          'exportPrivateSnapshotArchive',
+        );
+        if (!mounted) return;
+        if (archivePath == null) {
+          throw StateError('Snapshot archive could not be created');
+        }
+        final result = await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(archivePath, mimeType: 'application/x-ndjson')],
+            fileNameOverrides: [
+              _supportLogFileName('private-snapshots', 'jsonl'),
+            ],
+            sharePositionOrigin: origin,
+          ),
+        );
+        if (result.status == ShareResultStatus.unavailable) {
+          throw StateError('Sharing unavailable');
+        }
+      }
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              _t(
+                context,
+                'Could not save private diagnostics.',
+                '調査用診断を保存できませんでした。',
+                zh: '无法保存私人诊断。',
+                ko: '비공개 진단을 저장하지 못했습니다.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (archivePath != null) {
+        try {
+          await _channel.invokeMethod<void>('removePrivateSnapshotArchive', {
+            'path': archivePath,
+          });
+        } on Object {
+          /* Temporary files are also purged by iOS. */
+        }
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SizedBox(height: 12),
+      Text(
+        _t(
+          context,
+          'Private investigation only. Full records contain song names, identifiers and listening history. iCloud inspection reads stored records and may take several minutes.',
+          '個人調査専用。全記録には曲名・識別子・聴取履歴が含まれます。iCloud容量調査は保存済み記録を読み取るため数分かかる場合があります。',
+          zh: '仅供个人调查。完整记录包含歌曲、标识符和收听历史。iCloud 检查可能需要数分钟。',
+          ko: '개인 조사 전용입니다. 전체 기록에는 곡명, 식별자와 청취 기록이 포함됩니다. iCloud 조사는 몇 분 걸릴 수 있습니다.',
+        ),
+      ),
+      if (_busy) const LinearProgressIndicator(),
+      Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          OutlinedButton(
+            onPressed: _busy ? null : () => _run(cloud: false),
+            child: Text(
+              _t(
+                context,
+                'Save all records',
+                '全記録を保存',
+                zh: '保存全部记录',
+                ko: '전체 기록 저장',
+              ),
+            ),
+          ),
+          OutlinedButton(
+            onPressed: _busy ? null : () => _run(cloud: true),
+            child: Text(
+              _t(
+                context,
+                'Inspect iCloud storage',
+                'iCloud容量を調査',
+                zh: '检查 iCloud 存储',
+                ko: 'iCloud 저장 공간 조사',
+              ),
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+Future<void> _saveStartupDiagnostics(BuildContext context) async {
+  try {
+    final content = await exportStartupDiagnostics();
+    if (!context.mounted) return;
+    if (content.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            _t(
+              context,
+              'No startup diagnostics yet. Enable detailed logging and restart the app.',
+              '起動診断ログはまだありません。詳細ログをオンにしてアプリを再起動してください。',
+              zh: '尚无启动诊断。请开启详细日志并重新启动应用。',
+              ko: '시작 진단이 없습니다. 상세 로그를 켜고 앱을 다시 시작하세요.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    await _shareFileForSaving(
+      context,
+      bytes: Uint8List.fromList(utf8.encode(content)),
+      fileName: _supportLogFileName('startup-diagnostics', 'jsonl'),
+      mimeType: 'application/x-ndjson',
+    );
+  } on Object {
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            _t(
+              context,
+              'Could not save startup diagnostics.',
+              '起動診断ログを保存できませんでした。',
+              zh: '无法保存启动诊断。',
+              ko: '시작 진단을 저장하지 못했습니다.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+}
+
+Future<void> _saveListeningDiagnostics(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final stats = ref.read(musicStatsControllerProvider).asData?.value;
+  if (stats == null) return;
+  try {
+    final content = buildListeningDiagnostics(
+      history: stats.snapshotHistory,
+      rawEvents: ref.read(supplementalHistoryProvider).calendarEvents,
+      countedEvents: ref.read(countedSupplementalEventsProvider),
+      includePrivateDetails: privateDiagnosticsEnabled,
+      libraryTracks: privateDiagnosticsEnabled
+          ? stats.overview.tracks
+          : const [],
+      completeLedger: privateDiagnosticsEnabled
+          ? ref.read(supplementalHistoryProvider).encode()
+          : null,
+    );
+    if (!context.mounted) return;
+    await _shareFileForSaving(
+      context,
+      bytes: Uint8List.fromList(utf8.encode(content)),
+      fileName: _supportLogFileName('listening-diagnostics', 'json'),
+      mimeType: 'application/json',
+    );
+  } on Object {
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            _t(
+              context,
+              'Could not save listening diagnostics.',
+              '再生数診断を保存できませんでした。',
+              zh: '无法保存播放诊断。',
+              ko: '재생 진단을 저장하지 못했습니다.',
+            ),
+          ),
+        ),
+      );
+    }
   }
 }
 
@@ -888,12 +1331,11 @@ Future<void> _saveSnapshotRefreshLogs(
       ref.invalidate(snapshotRefreshDiagnosticsProvider);
       return;
     }
-    final timestamp = DateFormat('yyyyMMdd-HHmm').format(DateTime.now());
-    final fileName = 'songbrief-background-log-$timestamp';
+    final fileName = _supportLogFileName('background-log', 'jsonl');
     final saved = await _shareFileForSaving(
       context,
       bytes: Uint8List.fromList(utf8.encode(content)),
-      fileName: '$fileName.jsonl',
+      fileName: fileName,
       mimeType: 'text/plain',
     );
     if (!context.mounted) {
@@ -905,10 +1347,10 @@ Future<void> _saveSnapshotRefreshLogs(
           saved
               ? _t(
                   context,
-                  'Saved $fileName.jsonl.',
-                  '$fileName.jsonl を保存しました。',
-                  zh: '已保存 $fileName.jsonl。',
-                  ko: '$fileName.jsonl 저장됨.',
+                  'Saved $fileName.',
+                  '$fileName を保存しました。',
+                  zh: '已保存 $fileName。',
+                  ko: '$fileName 저장됨.',
                 )
               : _t(
                   context,
@@ -938,4 +1380,11 @@ Future<void> _saveSnapshotRefreshLogs(
       ),
     );
   }
+}
+
+/// Support exports are saved repeatedly and compared across devices, so each
+/// file gets its local save time (to the second) instead of a fixed name.
+String _supportLogFileName(String kind, String extension) {
+  final timestamp = DateFormat('yyyyMMdd-HHmmss').format(DateTime.now());
+  return 'songbrief-$kind-$timestamp.$extension';
 }

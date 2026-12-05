@@ -1,4 +1,6 @@
 import BackgroundTasks
+import CryptoKit
+import CoreFoundation
 import Foundation
 import Flutter
 import MediaPlayer
@@ -601,6 +603,18 @@ enum SnapshotFileStore {
   private static let snapshotIndexFileName = "_snapshot_index_v1.json"
   private static let snapshotIndexVersion = 1
   private static let operationLock = NSRecursiveLock()
+  private struct HistoryReadCache {
+    let revision: String
+    let indexData: Data
+    let directory: URL
+    let indexModified: Date
+    let indexSize: Int
+    let summaries: [[String: Any]]
+    let dateKeys: [String]
+  }
+  // Protected by operationLock; a changed on-disk index invalidates the cache.
+  private static var historyReadCache: HistoryReadCache?
+  private static let historyBatchByteLimit = 8 * 1024 * 1024
 
   static func readSnapshot(dateKey: String) -> [String: Any]? {
     operationLock.lock()
@@ -638,6 +652,71 @@ enum SnapshotFileStore {
     return files.filter(isSnapshotFile).count
   }
 
+  /// File metadata only; never reads or exports the contents of a record.
+  static func storageStatistics() -> [String: Int] {
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    guard let directory = snapshotsDirectory(create: false),
+          let files = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.fileSizeKey]
+          ) else { return ["fileCount": 0, "totalBytes": 0] }
+    let snapshots = files.filter(isSnapshotFile)
+    let bytes = snapshots.reduce(0) { total, url in
+      total + ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
+    return ["fileCount": snapshots.count, "totalBytes": bytes]
+  }
+
+  /// User-initiated private export: preserve every original file byte without
+  /// parsing, rewriting or deleting any snapshot. Each line is zlib + base64.
+  static func exportPrivateSnapshotArchive() -> String? {
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    guard let directory = snapshotsDirectory(create: false),
+          let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter(isSnapshotFile).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) else {
+      return nil
+    }
+    let target = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "songbrief-private-snapshots-\(UUID().uuidString).jsonl"
+    )
+    guard FileManager.default.createFile(atPath: target.path, contents: nil),
+          let handle = try? FileHandle(forWritingTo: target) else { return nil }
+    defer { try? handle.close() }
+    do {
+      for url in urls {
+        let bytes = try Data(contentsOf: url)
+        let compressed = try (bytes as NSData).compressed(using: .zlib) as Data
+        let row: [String: Any] = [
+          "formatVersion": 1, "dateKey": url.deletingPathExtension().lastPathComponent,
+          "encoding": "zlib+base64", "originalBytes": bytes.count,
+          "payload": compressed.base64EncodedString(),
+        ]
+        var line = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys])
+        line.append(0x0A)
+        try handle.write(contentsOf: line)
+      }
+      try FileManager.default.setAttributes(
+        [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+        ofItemAtPath: target.path
+      )
+      return target.path
+    } catch {
+      try? FileManager.default.removeItem(at: target)
+      return nil
+    }
+  }
+
+  static func removePrivateSnapshotArchive(_ path: String) {
+    let url = URL(fileURLWithPath: path).standardizedFileURL
+    let temporary = FileManager.default.temporaryDirectory.standardizedFileURL
+    guard url.deletingLastPathComponent() == temporary,
+          (url.lastPathComponent.hasPrefix("songbrief-private-snapshots-") ||
+           url.lastPathComponent.hasPrefix("songbrief-private-cloud-")),
+          url.pathExtension == "jsonl" else { return }
+    try? FileManager.default.removeItem(at: url)
+  }
+
   /// Date keys of stored snapshots, from file names only (no JSON reads).
   static func snapshotDateKeys() -> [String] {
     operationLock.lock()
@@ -662,26 +741,175 @@ enum SnapshotFileStore {
     return readSnapshots(in: directory)
   }
 
-  static func readSnapshotsForFlutter(detailedLimit: Int) -> [[String: Any]] {
+  static func readSnapshotsForFlutter(detailedLimit: Int, profile: Bool = false) -> [[String: Any]] {
+    let started = Date()
     operationLock.lock()
     defer { operationLock.unlock() }
+    if profile {
+      SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: [
+        "stage": "history_native_lock", "durationMillis": Int(Date().timeIntervalSince(started) * 1000),
+      ], updateSummary: false)
+    }
+    defer {
+      if profile {
+        SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: [
+          "stage": "history_native_total", "durationMillis": Int(Date().timeIntervalSince(started) * 1000),
+        ], updateSummary: false)
+      }
+    }
     guard let directory = snapshotsDirectory(create: false) else {
       return []
     }
-    let snapshots = readSnapshots(in: directory)
-    let summaryCount = max(0, snapshots.count - max(0, detailedLimit))
-    return snapshots.enumerated().map { index, snapshot in
-      index < summaryCount ? summarySnapshot(snapshot) : snapshot
+    let limit = max(0, detailedLimit)
+    func readFullHistory() -> [[String: Any]] {
+      let snapshots = readSnapshots(in: directory, normalizeTracks: false)
+      let summaryCount = max(0, snapshots.count - limit)
+      return snapshots.enumerated().map { index, snapshot in
+        index < summaryCount ? summarySnapshot(snapshot) : snapshot
+      }
     }
+    guard let indexed = readFreshIndexSnapshots(in: directory) else {
+      if profile { SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: ["stage": "history_index_fallback"], updateSummary: false) }
+      return readFullHistory()
+    }
+    if profile { SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: ["stage": "history_index_ready", "durationMillis": Int(Date().timeIntervalSince(started) * 1000), "itemCount": indexed.count], updateSummary: false) }
+
+    let detailedStart = max(0, indexed.count - limit)
+    let detailed = indexed[detailedStart...].compactMap { summary -> [String: Any]? in
+      guard let dateKey = summary["dateKey"] as? String,
+            let snapshot = readSnapshot(
+              from: directory.appendingPathComponent("\(dateKey).json"),
+              normalizeTracks: false
+            ),
+            snapshot["dateKey"] as? String == dateKey else {
+        return nil
+      }
+      return snapshot
+    }
+    // A malformed or concurrently changed detail file invalidates the fast path.
+    guard detailed.count == indexed.count - detailedStart else {
+      return readFullHistory()
+    }
+    return Array(indexed[..<detailedStart]) + detailed
   }
 
-  static func write(snapshot: [String: Any]) -> Bool {
+  /// Streams the indexed JSON payloads without decoding hundreds of thousands
+  /// of counters into Swift objects for the platform codec. A stale index or
+  /// unreadable file requests the existing fully validated fallback path.
+  static func readSnapshotHistoryJSON(detailedLimit: Int, offset: Int, batchSize: Int,
+                                      expectedRevision: String?, directoryOverride: URL? = nil) -> Data? {
+    operationLock.lock()
+    var succeeded = false
+    defer {
+      if !succeeded { historyReadCache = nil }
+      operationLock.unlock()
+    }
+    guard let directory = directoryOverride ?? snapshotsDirectory(create: false) else {
+      guard offset == 0, expectedRevision == nil else { return nil }
+      succeeded = true
+      return Data("{\"revision\":\"empty\",\"next\":null,\"dates\":[],\"snapshots\":[]}".utf8)
+    }
+    let indexURL = directory.appendingPathComponent(snapshotIndexFileName)
+    guard let indexValues = try? indexURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+          let indexModified = indexValues.contentModificationDate,
+          let indexSize = indexValues.fileSize else { return nil }
+    let cache: HistoryReadCache
+    if let expectedRevision {
+      guard let previous = historyReadCache, previous.revision == expectedRevision,
+            previous.directory == directory.standardizedFileURL,
+            previous.indexModified == indexModified, previous.indexSize == indexSize else { return nil }
+      cache = previous
+    } else {
+      guard offset == 0, let indexed = readFreshIndexSnapshots(in: directory),
+            let indexData = try? Data(contentsOf: indexURL),
+            let index = try? JSONSerialization.jsonObject(with: indexData) as? [String: Any],
+            let states = index["files"] as? [[String: Any]], states.count == indexed.count else { return nil }
+      let dateKeys = indexed.compactMap { $0["dateKey"] as? String }
+      guard dateKeys.count == indexed.count else { return nil }
+      // An oversized detail would force the old path. Detect it up front so
+      // earlier batches are not decoded needlessly before falling back.
+      let detailedStart = max(0, indexed.count - max(0, detailedLimit))
+      for state in states[detailedStart...] {
+        guard let size = (state["sizeBytes"] as? NSNumber)?.intValue,
+              size <= historyBatchByteLimit else { return nil }
+      }
+      let revision = SHA256.hash(data: indexData).map { String(format: "%02x", $0) }.joined()
+      cache = HistoryReadCache(revision: revision, indexData: indexData,
+                               directory: directory.standardizedFileURL,
+                               indexModified: indexModified, indexSize: indexSize,
+                               summaries: indexed, dateKeys: dateKeys)
+      historyReadCache = cache
+      // If a caller disappears without completing or explicitly releasing,
+      // expire the bounded index cache instead of retaining it indefinitely.
+      DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120) {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+        if historyReadCache?.revision == revision,
+           historyReadCache?.directory == directory.standardizedFileURL {
+          historyReadCache = nil
+        }
+      }
+    }
+    guard offset >= 0, offset <= cache.summaries.count else { return nil }
+    let detailedStart = max(0, cache.summaries.count - max(0, detailedLimit))
+    let maximumEnd = min(cache.summaries.count, offset + max(1, min(batchSize, 16)))
+    var payloads: [Data] = []
+    var totalBytes = 0
+    for index in offset..<maximumEnd {
+      let data: Data
+      if index < detailedStart {
+        let summary = cache.summaries[index]
+        guard JSONSerialization.isValidJSONObject(summary),
+              let encoded = try? JSONSerialization.data(withJSONObject: summary) else { return nil }
+        data = encoded
+      } else {
+        let url = directory.appendingPathComponent("\(cache.dateKeys[index]).json")
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size <= historyBatchByteLimit else { return nil }
+        if !payloads.isEmpty && totalBytes + size > historyBatchByteLimit { break }
+        guard let contents = try? Data(contentsOf: url) else { return nil }
+        data = contents
+      }
+      if !payloads.isEmpty && totalBytes + data.count > historyBatchByteLimit { break }
+      guard data.count <= historyBatchByteLimit else { return nil }
+      payloads.append(data)
+      totalBytes += data.count
+    }
+    let end = offset + payloads.count
+    if end == cache.summaries.count {
+      // A single final full check catches an external file change without an
+      // index update while keeping metadata work linear in the number of files.
+      guard readFreshIndexSnapshots(in: directory) != nil,
+            (try? Data(contentsOf: indexURL)) == cache.indexData else { return nil }
+      historyReadCache = nil
+    }
+    guard let dates = try? JSONSerialization.data(withJSONObject: Array(cache.dateKeys[offset..<end])) else { return nil }
+    let next = end < cache.summaries.count ? String(end) : "null"
+    var result = Data("{\"revision\":\"\(cache.revision)\",\"next\":\(next),\"dates\":".utf8)
+    result.append(dates)
+    result.append(Data(",\"snapshots\":[".utf8))
+    for (index, data) in payloads.enumerated() {
+      if index != 0 { result.append(44) }
+      result.append(data)
+    }
+    result.append(Data("]}".utf8))
+    succeeded = true
+    return result
+  }
+
+  static func releaseSnapshotHistoryReadCache() {
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    historyReadCache = nil
+  }
+
+  static func write(snapshot: [String: Any], directoryOverride: URL? = nil) -> Bool {
     operationLock.lock()
     defer { operationLock.unlock() }
     guard
       let dateKey = snapshot["dateKey"] as? String,
       isValidDateKey(dateKey),
-      let directory = snapshotsDirectory(create: true)
+      let directory = directoryOverride ?? snapshotsDirectory(create: true)
     else {
       return false
     }
@@ -699,6 +927,9 @@ enum SnapshotFileStore {
         preferredFilterSignature: SongBriefSnapshotRefresh.activeFilterSignature
       )
     } else {
+      // A malformed or unreadable existing file may contain the only copy of
+      // history. Leave its bytes untouched instead of replacing it.
+      guard !FileManager.default.fileExists(atPath: url.path) else { return false }
       normalized = incoming
     }
     guard
@@ -708,13 +939,23 @@ enum SnapshotFileStore {
       return false
     }
 
+    let indexed = readFreshIndexSnapshots(in: directory)
     do {
       try data.write(to: url, options: [.atomic])
-      updateIndex(afterWriting: normalized, in: directory)
+      updateIndex(afterWriting: normalized, previousIndex: indexed, in: directory)
       return true
     } catch {
       return false
     }
+  }
+
+  private static func strictInteger(_ value: Any?) -> Int64? {
+    guard let number = value as? NSNumber,
+          CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+    let double = number.doubleValue
+    guard double.isFinite, double.rounded(.towardZero) == double,
+          double >= Double(Int64.min), double < Double(Int64.max) else { return nil }
+    return number.int64Value
   }
 
   static func deleteSnapshots(olderThan cutoffDateKey: String?) -> Bool {
@@ -742,38 +983,60 @@ enum SnapshotFileStore {
   }
 
   /// Apply cloud deletion markers without removing a later capture on the same day.
+  /// Nil means that the timestamp is unavailable and the policy cannot be
+  /// applied without risking deletion of a newer record.
+  static func policyDeletionDecision(dateKey: String, capturedAt: Int64?,
+                                     cutoffDateKey: String?, cutoffMillis: Int64?) -> Bool? {
+    let removedByDate = cutoffDateKey.map { dateKey < $0 } ?? false
+    if removedByDate { return true }
+    guard let cutoffMillis else { return false }
+    guard let capturedAt else { return nil }
+    return capturedAt <= cutoffMillis
+  }
+
   /// Unlike the explicit clear-history API above, two nil cutoffs delete nothing.
+  /// A directory override isolates the operation from the live store's deletion policy.
   static func deleteSnapshots(
     olderThan cutoffDateKey: String?,
-    capturedAtOrBefore cutoffMillis: Int64?
+    capturedAtOrBefore cutoffMillis: Int64?,
+    directoryOverride: URL? = nil
   ) -> Bool {
     operationLock.lock()
     defer { operationLock.unlock() }
-    appliedDeletionPolicy = appliedDeletionPolicy.merged(
-      with: SnapshotDeletionPolicy(
-        deletedBeforeDateKey: cutoffDateKey,
-        deleteAllThroughMillis: cutoffMillis
+    if directoryOverride == nil {
+      appliedDeletionPolicy = appliedDeletionPolicy.merged(
+        with: SnapshotDeletionPolicy(
+          deletedBeforeDateKey: cutoffDateKey,
+          deleteAllThroughMillis: cutoffMillis
+        )
       )
-    )
+    }
     guard cutoffDateKey != nil || cutoffMillis != nil,
-          let directory = snapshotsDirectory(create: false) else {
+          let directory = directoryOverride ?? snapshotsDirectory(create: false) else {
       return true
     }
     do {
       let files = try FileManager.default.contentsOfDirectory(
         at: directory, includingPropertiesForKeys: nil
       )
+      var toDelete: [URL] = []
       for url in files where isSnapshotFile(url) {
         let dateKey = url.deletingPathExtension().lastPathComponent
-        let capturedAt = (readSnapshot(from: url)?["capturedAtMillis"] as? NSNumber)?.int64Value
-        let removedByDate = cutoffDateKey.map { dateKey < $0 } ?? false
-        let removedByTime = cutoffMillis.map { cutoff in
-          capturedAt.map { $0 <= cutoff } ?? true
-        } ?? false
-        if removedByDate || removedByTime {
-          try FileManager.default.removeItem(at: url)
+        let rawCapturedAt = cutoffMillis.flatMap { _ in
+          strictInteger(readSnapshot(from: url, normalizeTracks: false)?["capturedAtMillis"])
         }
+        let capturedAt = rawCapturedAt.flatMap { $0 > 0 ? $0 : nil }
+        // An unreadable timestamp is not evidence that a deletion cutoff
+        // includes this record. Fail before removing any files.
+        guard let remove = policyDeletionDecision(dateKey: dateKey, capturedAt: capturedAt,
+                                                   cutoffDateKey: cutoffDateKey,
+                                                   cutoffMillis: cutoffMillis) else { return false }
+        if remove { toDelete.append(url) }
       }
+      // Reapplying a marker can leave the files unchanged. Keep a fresh
+      // index so an in-flight paged history read can keep using its revision.
+      if toDelete.isEmpty, readFreshIndexSnapshots(in: directory) != nil { return true }
+      for url in toDelete { try FileManager.default.removeItem(at: url) }
       return rebuildIndex(in: directory)
     } catch {
       _ = rebuildIndex(in: directory)
@@ -781,13 +1044,16 @@ enum SnapshotFileStore {
     }
   }
 
-  private static func readSnapshot(from url: URL) -> [String: Any]? {
+  private static func readSnapshot(
+    from url: URL,
+    normalizeTracks: Bool = true
+  ) -> [String: Any]? {
     guard isSnapshotFile(url),
           let data = try? Data(contentsOf: url),
           let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       return nil
     }
-    return SnapshotMerge.normalized(decoded)
+    return normalizeTracks ? SnapshotMerge.normalized(decoded) : decoded
   }
 
   private static func snapshotsDirectory(create: Bool) -> URL? {
@@ -813,11 +1079,18 @@ enum SnapshotFileStore {
     return directory
   }
 
-  private static func updateIndex(afterWriting snapshot: [String: Any], in directory: URL) {
+  private static func updateIndex(
+    afterWriting snapshot: [String: Any],
+    previousIndex: [[String: Any]]?,
+    in directory: URL
+  ) {
     guard let dateKey = snapshot["dateKey"] as? String else {
       return
     }
-    var snapshots = readIndexSnapshots(in: directory) ?? readSnapshots(in: directory)
+    guard var snapshots = previousIndex else {
+      _ = rebuildIndex(in: directory)
+      return
+    }
     snapshots.removeAll { ($0["dateKey"] as? String) == dateKey }
     snapshots.append(summarySnapshot(snapshot))
     snapshots.sort {
@@ -828,7 +1101,7 @@ enum SnapshotFileStore {
   }
 
   private static func rebuildIndex(in directory: URL) -> Bool {
-    let snapshots = readSnapshots(in: directory)
+    let snapshots = readSnapshots(in: directory, normalizeTracks: false)
     if snapshots.isEmpty {
       let indexURL = directory.appendingPathComponent(snapshotIndexFileName)
       guard FileManager.default.fileExists(atPath: indexURL.path) else {
@@ -844,14 +1117,19 @@ enum SnapshotFileStore {
     return writeIndex(snapshots: snapshots, in: directory)
   }
 
-  private static func readSnapshots(in directory: URL) -> [[String: Any]] {
+  private static func readSnapshots(
+    in directory: URL,
+    normalizeTracks: Bool = true
+  ) -> [[String: Any]] {
     guard let files = try? FileManager.default.contentsOfDirectory(
       at: directory,
       includingPropertiesForKeys: nil
     ) else {
       return []
     }
-    return files.compactMap { readSnapshot(from: $0) }.sorted { lhs, rhs in
+    return files.compactMap {
+      readSnapshot(from: $0, normalizeTracks: normalizeTracks)
+    }.sorted { lhs, rhs in
       (lhs["dateKey"] as? String ?? "") < (rhs["dateKey"] as? String ?? "")
     }
   }
@@ -860,10 +1138,11 @@ enum SnapshotFileStore {
     snapshots: [[String: Any]],
     in directory: URL
   ) -> Bool {
+    guard let files = snapshotFileStates(in: directory) else { return false }
     let payload: [String: Any] = [
       "version": snapshotIndexVersion,
       "updatedAtMillis": Int(Date().timeIntervalSince1970 * 1000),
-      "files": snapshotFileStates(in: directory),
+      "files": files,
       "snapshots": snapshots.map(summarySnapshot),
     ]
     guard JSONSerialization.isValidJSONObject(payload),
@@ -879,36 +1158,28 @@ enum SnapshotFileStore {
     }
   }
 
-  private static func readIndexSnapshots(in directory: URL) -> [[String: Any]]? {
-    let url = directory.appendingPathComponent(snapshotIndexFileName)
-    guard let data = try? Data(contentsOf: url),
-          let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let snapshots = decoded["snapshots"] as? [[String: Any]] else {
-      return nil
-    }
-    return snapshots
-  }
-
-  private static func snapshotFileStates(in directory: URL) -> [[String: Any]] {
+  private static func snapshotFileStates(in directory: URL) -> [[String: Any]]? {
     guard let files = try? FileManager.default.contentsOfDirectory(
       at: directory,
-      includingPropertiesForKeys: [.contentModificationDateKey]
+      includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]
     ) else {
-      return []
+      return nil
     }
-    return files.compactMap { url -> [String: Any]? in
-      guard isSnapshotFile(url) else {
+    var states: [[String: Any]] = []
+    for url in files where isSnapshotFile(url) {
+      let dateKey = url.deletingPathExtension().lastPathComponent
+      guard let values = try? url.resourceValues(
+        forKeys: [.contentModificationDateKey, .fileSizeKey]
+      ), let modified = values.contentModificationDate, let size = values.fileSize else {
         return nil
       }
-      let dateKey = url.deletingPathExtension().lastPathComponent
-      let modified = (try? url.resourceValues(
-        forKeys: [.contentModificationDateKey]
-      ).contentModificationDate) ?? Date(timeIntervalSince1970: 0)
-      return [
+      states.append([
         "dateKey": dateKey,
         "modifiedMillis": Int(modified.timeIntervalSince1970 * 1000),
-      ]
-    }.sorted {
+        "sizeBytes": size,
+      ])
+    }
+    return states.sorted {
       ($0["dateKey"] as? String ?? "") < ($1["dateKey"] as? String ?? "")
     }
   }
@@ -917,6 +1188,40 @@ enum SnapshotFileStore {
     var summary = snapshot
     summary.removeValue(forKey: "tracks")
     return summary
+  }
+
+  /// Returns index summaries only when every snapshot file still matches the
+  /// metadata recorded when the index was written.
+  private static func readFreshIndexSnapshots(in directory: URL) -> [[String: Any]]? {
+    let indexURL = directory.appendingPathComponent(snapshotIndexFileName)
+    guard let data = try? Data(contentsOf: indexURL),
+          let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          (payload["version"] as? NSNumber)?.intValue == snapshotIndexVersion,
+          let indexedStates = payload["files"] as? [[String: Any]],
+          let snapshots = payload["snapshots"] as? [[String: Any]],
+          indexedStates.count == snapshots.count else {
+      return nil
+    }
+
+    guard let currentStates = snapshotFileStates(in: directory),
+          currentStates.count == indexedStates.count else { return nil }
+    for (old, current) in zip(indexedStates, currentStates) {
+      guard old["dateKey"] as? String == current["dateKey"] as? String,
+            (old["modifiedMillis"] as? NSNumber)?.int64Value
+              == (current["modifiedMillis"] as? NSNumber)?.int64Value,
+            (old["sizeBytes"] as? NSNumber)?.int64Value
+              == (current["sizeBytes"] as? NSNumber)?.int64Value else {
+        return nil
+      }
+    }
+    for (state, summary) in zip(currentStates, snapshots) {
+      guard let dateKey = state["dateKey"] as? String,
+            isValidDateKey(dateKey), summary["dateKey"] as? String == dateKey,
+            summary["tracks"] == nil else {
+        return nil
+      }
+    }
+    return snapshots
   }
 
   private static func isSnapshotFile(_ url: URL) -> Bool {
@@ -970,6 +1275,8 @@ enum SnapshotRefreshLogStore {
     "success",
     "trackCount",
     "uploaded",
+    "status", "stage", "payloadBytes", "storedBytes", "itemCount",
+    "downloaded", "deleted", "errorKind",
   ]
 
   static let retentionDays = 14
@@ -978,34 +1285,36 @@ enum SnapshotRefreshLogStore {
     UserDefaults.standard.bool(forKey: detailedLoggingEnabledPreferenceKey)
   }
 
-  static func record(event: String, details: [String: Any] = [:]) {
+  static func record(event: String, details: [String: Any] = [:], updateSummary: Bool = true) {
     operationLock.lock()
     defer { operationLock.unlock() }
 
     let now = Date()
     let defaults = UserDefaults.standard
-    defaults.set(event, forKey: lastEventPreferenceKey)
-    defaults.set(
-      Int(now.timeIntervalSince1970 * 1000),
-      forKey: lastEventAtPreferenceKey
-    )
-    if event == "task_started" {
+    if updateSummary {
+      defaults.set(event, forKey: lastEventPreferenceKey)
       defaults.set(
         Int(now.timeIntervalSince1970 * 1000),
-        forKey: lastTaskStartedAtPreferenceKey
+        forKey: lastEventAtPreferenceKey
       )
-    } else if event == "capture_succeeded" {
-      defaults.set(
-        Int(now.timeIntervalSince1970 * 1000),
-        forKey: lastSuccessfulCaptureAtPreferenceKey
+      if event == "task_started" {
+        defaults.set(
+          Int(now.timeIntervalSince1970 * 1000),
+          forKey: lastTaskStartedAtPreferenceKey
+        )
+      } else if event == "capture_succeeded" {
+        defaults.set(
+          Int(now.timeIntervalSince1970 * 1000),
+          forKey: lastSuccessfulCaptureAtPreferenceKey
+        )
+      }
+      appendRecentEvent(
+        event,
+        details: details,
+        at: now,
+        defaults: defaults
       )
     }
-    appendRecentEvent(
-      event,
-      details: details,
-      at: now,
-      defaults: defaults
-    )
 
     if let existingDirectory = logsDirectory(create: false) {
       pruneLogs(in: existingDirectory, now: now)

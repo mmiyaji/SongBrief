@@ -61,6 +61,82 @@ void main() {
         isCloudItem: false,
       );
 
+  test('distinct plays on two devices are each counted once', () {
+    TrackCounterSnapshot counter(String id, String title, int count) =>
+        TrackCounterSnapshot(
+          id: id,
+          title: title,
+          artist: 'Artist',
+          albumTitle: 'Album',
+          playCount: count,
+          skipCount: 0,
+          listeningSeconds: count * 180,
+        );
+    DailyLibrarySnapshot day(DateTime at, List<TrackCounterSnapshot> tracks) =>
+        DailyLibrarySnapshot(
+          dateKey: snapshotDateKey(at),
+          capturedAt: at,
+          source: 'test',
+          trackCount: 2,
+          totalPlayCount: 0,
+          totalSkipCount: 0,
+          totalListeningSeconds: 0,
+          tracks: tracks,
+        );
+    LibraryTrack song(String id, String title) => LibraryTrack(
+      id: id,
+      title: title,
+      artist: 'Artist',
+      albumTitle: 'Album',
+      duration: const Duration(minutes: 3),
+      playCount: 0,
+      skipCount: 0,
+      isCloudItem: false,
+    );
+    final previous = day(DateTime(2026, 10, 29, 23), [
+      counter('a-first', 'First', 10),
+      counter('b-first', 'First', 10),
+      counter('a-second', 'Second', 20),
+      counter('b-second', 'Second', 20),
+    ]);
+    final current = day(DateTime(2026, 10, 30, 12), [
+      counter('a-first', 'First', 11),
+      counter('b-first', 'First', 10),
+      counter('a-second', 'Second', 20),
+      counter('b-second', 'Second', 21),
+    ]);
+    final history = SnapshotHistory(snapshots: [previous, current]);
+    expect(
+      listeningActivityDelta(
+        previous: previous,
+        current: current,
+      )!.totalPlayDelta,
+      2,
+    );
+    // Each device maps the shared events to its own library IDs, even when
+    // the corresponding native increment was recorded under the other ID.
+    for (final prefix in ['a', 'b']) {
+      final events = [
+        SupplementalListeningEvent(
+          track: song('$prefix-first', 'First'),
+          playedAt: DateTime(2026, 10, 30, 10),
+        ),
+        SupplementalListeningEvent(
+          track: song('$prefix-second', 'Second'),
+          playedAt: DateTime(2026, 10, 30, 11),
+        ),
+      ];
+      expect(
+        uncoveredListeningEvents(
+          history: history,
+          events: events,
+          dailyOnly: true,
+        ),
+        isEmpty,
+      );
+    }
+  });
+
   test('exact evidence wins over an observation of the same event', () {
     final observation = SupplementalListeningEvent(
       track: track(),
@@ -257,7 +333,7 @@ void main() {
     );
   });
 
-  test('track gain cannot cover events when total native delta is zero', () {
+  test('a reset does not cancel a play on another track', () {
     DailyLibrarySnapshot paired(DateTime at, int songCount, int otherCount) {
       final song = TrackCounterSnapshot(
         id: 'native',
@@ -302,7 +378,7 @@ void main() {
         events: [event],
         dailyOnly: true,
       ),
-      [event],
+      isEmpty,
     );
   });
 
@@ -316,16 +392,18 @@ void main() {
       track: track(id: 'service'),
       playedAt: DateTime(2026, 10, 29, 17),
     );
-    final projection = projectListeningEvents(
-      history: history,
-      events: [event],
-      dailyOnly: true,
-    );
-    expect(projection.uncoveredEvents, isEmpty);
-    expect(projection.relocations, hasLength(1));
-    expect(projection.relocations.single.event, same(event));
-    expect(projection.relocations.single.nativeCapturedAt, currentAt);
-    expect(projection.relocations.single.nativeTrackId, 'native');
+    for (final dailyOnly in [true, false]) {
+      final projection = projectListeningEvents(
+        history: history,
+        events: [event],
+        dailyOnly: dailyOnly,
+      );
+      expect(projection.uncoveredEvents, isEmpty);
+      expect(projection.relocations, hasLength(1));
+      expect(projection.relocations.single.event, same(event));
+      expect(projection.relocations.single.nativeCapturedAt, currentAt);
+      expect(projection.relocations.single.nativeTrackId, 'native');
+    }
   });
 
   test('delta cache reuses object-pair results and isolates new snapshots', () {

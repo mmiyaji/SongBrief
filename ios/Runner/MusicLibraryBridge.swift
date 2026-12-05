@@ -96,10 +96,44 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
       runSnapshotStoreOperation(result: result) {
         SongBriefSnapshotRefresh.exportDiagnosticsLog()
       }
+    case "snapshotStorageStatistics":
+      runSnapshotStoreOperation(result: result) {
+        SnapshotFileStore.storageStatistics()
+      }
+    case "exportPrivateSnapshotArchive":
+      runSnapshotStoreOperation(result: result) {
+        SnapshotFileStore.exportPrivateSnapshotArchive()
+      }
+    case "removePrivateSnapshotArchive":
+      if let args = call.arguments as? [String: Any], let path = args["path"] as? String {
+        SnapshotFileStore.removePrivateSnapshotArchive(path)
+      }
+      result(nil)
     case "syncSnapshotHistory":
       SnapshotCloudSync.sync { payload in
         result(payload)
       }
+    case "inspectCloudStorage":
+      SnapshotCloudSync.inspectCloudStorage { payload in
+        DispatchQueue.main.async { result(payload) }
+      }
+    case "recordHistoryDiagnostic":
+      let args = call.arguments as? [String: Any] ?? [:]
+      let allowed = ["history_channel_wait", "history_dart_decode"]
+      if let stage = args["stage"] as? String, allowed.contains(stage),
+         let millis = args["durationMillis"] as? NSNumber {
+        SnapshotRefreshLogStore.record(event: "startup_diagnostic",
+          details: ["stage": stage, "durationMillis": max(0, millis.intValue)],
+          updateSummary: false)
+      }
+      result(nil)
+    case "recordSupplementalSyncFailure":
+      SnapshotRefreshLogStore.record(
+        event: "icloud_diagnostic",
+        details: ["stage": "supplemental_local_processing_error"],
+        updateSummary: false
+      )
+      result(nil)
     case "fetchSupplementalListeningHistory":
       SnapshotCloudSync.fetchSupplementalListeningHistory { payload in result(payload) }
     case "saveSupplementalListeningHistory":
@@ -117,18 +151,61 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
       let summary = arguments?["summary"] as? [String: Any]
       SongBriefWidgetDataStore.update(summary: summary)
       result(nil)
+    case "refreshHomeWidgetPrivacy":
+      runSnapshotStoreOperation(result: result) {
+        SongBriefWidgetDataStore.refreshPrivacy()
+        return nil
+      }
     case "deleteCloudSnapshots":
       let arguments = call.arguments as? [String: Any]
       let cutoffDateKey = arguments?["olderThanDateKey"] as? String
       SnapshotCloudSync.deleteCloudSnapshots(olderThan: cutoffDateKey) { payload in
         result(payload)
       }
+    case "releaseLocalSnapshotHistoryBytes":
+      runSnapshotStoreOperation(result: result) {
+        SnapshotFileStore.releaseSnapshotHistoryReadCache()
+        return nil
+      }
+    case "loadLocalSnapshotHistoryBytes":
+      let arguments = call.arguments as? [String: Any]
+      let requestedLimit = (arguments?["detailedLimit"] as? NSNumber)?.intValue ?? 400
+      let detailedLimit = max(0, min(requestedLimit, 500))
+      let profile = arguments?["privateProfile"] as? Bool ?? false
+      let offset = (arguments?["offset"] as? NSNumber)?.intValue ?? 0
+      let batchSize = (arguments?["batchSize"] as? NSNumber)?.intValue ?? 4
+      let revision = arguments?["revision"] as? String
+      let queuedAt = Date()
+      runSnapshotStoreOperation(result: result, replyOnWorker: true) {
+        let started = Date()
+        let data = SnapshotFileStore.readSnapshotHistoryJSON(
+          detailedLimit: detailedLimit, offset: offset, batchSize: batchSize,
+          expectedRevision: revision
+        )
+        if profile {
+          SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: [
+            "stage": "history_native_queue", "durationMillis": Int(started.timeIntervalSince(queuedAt) * 1000),
+          ], updateSummary: false)
+          SnapshotRefreshLogStore.record(event: "startup_diagnostic", details: [
+            "stage": "history_native_first_batch", "durationMillis": Int(Date().timeIntervalSince(started) * 1000),
+          ], updateSummary: false)
+        }
+        guard let data else { return nil }
+        return FlutterStandardTypedData(bytes: data)
+      }
     case "loadLocalSnapshotHistory":
       let arguments = call.arguments as? [String: Any]
       let requestedLimit = (arguments?["detailedLimit"] as? NSNumber)?.intValue ?? 400
       let detailedLimit = max(0, min(requestedLimit, 500))
-      runSnapshotStoreOperation(result: result) {
-        SnapshotFileStore.readSnapshotsForFlutter(detailedLimit: detailedLimit)
+      let profile = arguments?["privateProfile"] as? Bool ?? false
+      let queuedAt = Date()
+      runSnapshotStoreOperation(result: result, replyOnWorker: true) {
+        if profile {
+          SnapshotRefreshLogStore.record(event: "startup_diagnostic",
+            details: ["stage": "history_native_queue", "durationMillis": Int(Date().timeIntervalSince(queuedAt) * 1000)],
+            updateSummary: false)
+        }
+        return SnapshotFileStore.readSnapshotsForFlutter(detailedLimit: detailedLimit, profile: profile)
       }
     case "writeLocalSnapshot":
       guard let arguments = call.arguments as? [String: Any],
@@ -156,10 +233,15 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
 
   private func runSnapshotStoreOperation(
     result: @escaping FlutterResult,
+    replyOnWorker: Bool = false,
     operation: @escaping () -> Any?
   ) {
     snapshotStoreQueue.async {
       let payload = operation()
+      if replyOnWorker {
+        result(payload)
+        return
+      }
       DispatchQueue.main.async {
         result(payload)
       }
@@ -283,9 +365,7 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
         )
       }
 
-      DispatchQueue.main.async {
-        result(tracks)
-      }
+      result(tracks)
     }
   }
 

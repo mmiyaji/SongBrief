@@ -518,10 +518,10 @@ String _snapshotDeletionActionSubtitle(
   if (action == _SnapshotDeletionAction.deleteAll) {
     return _t(
       context,
-      'Delete ${number.format(estimate.deleteCount)} saved records, about ${_byteSizeLabel(estimate.deletedBytes)}.',
-      '${number.format(estimate.deleteCount)}件の保存済み記録（約${_byteSizeLabel(estimate.deletedBytes)}）を削除します。',
-      zh: '删除 ${number.format(estimate.deleteCount)} 条已保存记录，约 ${_byteSizeLabel(estimate.deletedBytes)}。',
-      ko: '저장된 기록 ${number.format(estimate.deleteCount)}개, 약 ${_byteSizeLabel(estimate.deletedBytes)}를 삭제합니다.',
+      'Delete all daily records and saved plays from outside your library.',
+      '日々の記録と、保存したライブラリ外の再生履歴をすべて削除します。',
+      zh: '删除全部每日记录和已保存的媒体库外播放记录。',
+      ko: '일일 기록과 저장된 보관함 외 재생 기록을 모두 삭제합니다.',
     );
   }
 
@@ -666,10 +666,10 @@ Future<void> _showListeningRecordManagementSheet(
               Text(
                 _t(
                   context,
-                  'Choose how much listening history to keep. App settings and purchase status are kept.',
-                  '残す聴取記録の期間を選びます。設定と購入状態は保持します。',
-                  zh: '选择要保留的收听记录范围。应用设置和购买状态会保留。',
-                  ko: '보관할 청취 기록 기간을 선택합니다. 앱 설정과 구매 상태는 유지됩니다.',
+                  'Choose how long to keep daily records, or delete all saved listening records from SongBrief.',
+                  '日々の記録を残す期間を選ぶか、SongBriefに保存した聴取記録をすべて削除できます。',
+                  zh: '选择每日记录的保留期限，或删除 SongBrief 中的全部收听记录。',
+                  ko: '일일 기록의 보관 기간을 선택하거나 SongBrief에 저장된 모든 청취 기록을 삭제할 수 있습니다.',
                 ),
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -738,7 +738,7 @@ Future<void> _showListeningRecordManagementSheet(
     return;
   }
   if (request == _SnapshotDeletionAction.deleteAll) {
-    await _clearSnapshotHistory(context, ref, stats);
+    await _clearSnapshotHistory(context, ref);
     return;
   }
   await _deleteOldSnapshots(context, ref, stats, request.retention!);
@@ -807,13 +807,8 @@ Future<void> _deleteOldSnapshots(
   }
 }
 
-Future<void> _clearSnapshotHistory(
-  BuildContext context,
-  WidgetRef ref,
-  MusicStatsState stats,
-) async {
+Future<void> _clearSnapshotHistory(BuildContext context, WidgetRef ref) async {
   try {
-    final before = stats.snapshotHistory.snapshotCount;
     await ref
         .read(musicStatsControllerProvider.notifier)
         .clearSnapshotHistory();
@@ -824,10 +819,10 @@ Future<void> _clearSnapshotHistory(
       context,
       _t(
         context,
-        'Deleted $before listening records.',
-        '$before件の聴取記録を削除しました。',
-        zh: '已删除 $before 条收听记录。',
-        ko: '청취 기록 $before개를 삭제했습니다.',
+        'Deleted saved listening records from this device.',
+        'この端末に保存した聴取記録を削除しました。',
+        zh: '已删除此设备上保存的收听记录。',
+        ko: '이 기기에 저장된 청취 기록을 삭제했습니다.',
       ),
     );
   } on Object {
@@ -841,7 +836,6 @@ Future<void> _clearSnapshotHistory(
 }
 
 void _showDataManagementResult(BuildContext context, String message) {
-  ScaffoldMessenger.maybeOf(
-    context,
-  )?.showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.maybeOf(context)
+      ?.showSnackBar(SnackBar(content: Text(message)));
 }

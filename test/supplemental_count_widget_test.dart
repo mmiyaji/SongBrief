@@ -50,12 +50,8 @@ void main() {
       );
       expect(find.text('2 tracks ・ 2 artists ・ 2 albums'), findsOneWidget);
       expect(
-        find.textContaining('Includes at least 3 plays confirmed from history'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('1 outside-library track has unknown play times'),
-        findsOneWidget,
+        find.byKey(const ValueKey('supplemental-count-caption')),
+        findsNothing,
       );
       expect(find.text('20.0%'), findsOneWidget);
       expect(
@@ -88,8 +84,8 @@ void main() {
     (tester) async {
       final container = await pumpCounts(tester, HomeSection.rankings);
       expect(
-        find.textContaining('Includes at least 3 plays confirmed from history'),
-        findsOneWidget,
+        find.byKey(const ValueKey('supplemental-count-caption')),
+        findsNothing,
       );
       expect(find.text('Outside Song'), findsOneWidget);
       expect(find.text('Period movers'), findsNothing);
@@ -125,17 +121,15 @@ void main() {
     expect(semantics.properties.label, isNot(contains('3 plays')));
   });
 
-  testWidgets(
-    'no unknown timestamp caption when all supplemental dates are known',
-    (tester) async {
-      await pumpCounts(tester, HomeSection.overview, dated: true);
-      expect(
-        find.textContaining('Includes at least 3 plays confirmed from history'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('unknown play times'), findsNothing);
-    },
-  );
+  testWidgets('overview omits the caption for dated supplemental plays', (
+    tester,
+  ) async {
+    await pumpCounts(tester, HomeSection.overview, dated: true);
+    expect(
+      find.byKey(const ValueKey('supplemental-count-caption')),
+      findsNothing,
+    );
+  });
 }
 
 Future<ProviderContainer> pumpCounts(

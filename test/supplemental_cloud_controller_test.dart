@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,92 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'a 1.2.8 sync after deletion cannot restore plays on a fresh install',
+    () async {
+      final cutoff = DateTime.utc(2026, 1, 2);
+      final legacy = _history('deleted', DateTime.utc(2026, 1, 1)).encode();
+      final store = _SharedCloud()..payload = legacy;
+      final client = _SharedClient(store);
+      final inFlightLegacyRead = await client.fetch();
+      final deleting = await _container(client);
+      final ledger = deleting.read(supplementalHistoryProvider.notifier);
+      await ledger.clearThrough(cutoff);
+      ledger.ingest([_track('new', DateTime.utc(2026, 1, 3))]);
+      expect(
+        await deleting
+            .read(supplementalHistoryCloudControllerProvider.notifier)
+            .syncCloud(),
+        SupplementalHistoryCloudStatus.success,
+      );
+      deleting.dispose();
+
+      // An old write already in flight loses the CloudKit revision race.
+      expect(
+        (await client.save(
+          payload: legacy,
+          revision: inFlightLegacyRead.revision,
+        )).status,
+        SupplementalHistoryCloudStatus.conflict,
+      );
+      // On refetch, 1.2.8 only accepts version 1, ignoring any extra fields.
+      final reread = await client.fetch();
+      if (jsonDecode(reread.payload!)['version'] == 1) {
+        await client.save(payload: legacy, revision: reread.revision);
+      }
+      await (await SharedPreferences.getInstance()).clear();
+      final fresh = await _container(client);
+      addTearDown(fresh.dispose);
+      expect(
+        await fresh
+            .read(supplementalHistoryCloudControllerProvider.notifier)
+            .syncCloud(),
+        SupplementalHistoryCloudStatus.success,
+      );
+      final restored = fresh.read(supplementalHistoryProvider);
+      expect(restored.clearedThrough, cutoff);
+      expect(restored.tracks.map((track) => track.id), ['new']);
+    },
+  );
+
+  test('syncs a deletion cutoff without restoring older cloud plays', () async {
+    final oldDate = DateTime.utc(2026, 1, 1);
+    final cutoff = DateTime.utc(2026, 1, 2);
+    final newDate = DateTime.utc(2026, 1, 3);
+    final client = _FakeClient(
+      _history(
+        'remote-old',
+        oldDate,
+      ).ingest([_track('remote-new', newDate)]).encode(),
+    );
+    final container = await _container(client);
+    addTearDown(container.dispose);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(recentAppleMusicPlaysPreferenceKey, '[]');
+    await prefs.setString(outsideLibraryPlaysPreferenceKey, '[]');
+    final ledger = container.read(supplementalHistoryProvider.notifier);
+    ledger.ingest([_track('local-old', oldDate)]);
+    await ledger.clearThrough(cutoff);
+    expect(prefs.getString(recentAppleMusicPlaysPreferenceKey), isNull);
+    expect(prefs.getString(outsideLibraryPlaysPreferenceKey), isNull);
+
+    final cloud = container.read(
+      supplementalHistoryCloudControllerProvider.notifier,
+    );
+    expect(await cloud.syncCloud(), SupplementalHistoryCloudStatus.success);
+    final uploaded = SupplementalListeningHistory.decode(client.saved);
+    expect(uploaded.clearedThrough, cutoff);
+    expect(uploaded.tracks.map((track) => track.id), ['remote-new']);
+
+    final staleDevice = _history('local-old', oldDate);
+    expect(staleDevice.merge(uploaded).tracks.single.id, 'remote-new');
+    ledger.ingest([_track('reimported', cutoff)]);
+    expect(
+      container.read(supplementalHistoryProvider).tracks.single.id,
+      'remote-new',
+    );
+  });
 
   test('merges local and cloud evidence and uploads the union', () async {
     final remote = _history('remote', DateTime.utc(2026, 1, 2));
@@ -38,6 +125,30 @@ void main() {
     });
     expect(SupplementalListeningHistory.decode(client.saved).totalPlayCount, 2);
   });
+
+  test(
+    'migrates legacy cloud history without losing current or local records',
+    () async {
+      final client = _FakeClient(
+        _history('current', DateTime.utc(2026, 1, 2)).encode(),
+      )..legacyPayload = _history('legacy', DateTime.utc(2026, 1, 3)).encode();
+      final container = await _container(client);
+      addTearDown(container.dispose);
+      container.read(supplementalHistoryProvider.notifier).ingest([
+        _track('local', DateTime.utc(2026, 1, 1)),
+      ]);
+      final status = await container
+          .read(supplementalHistoryCloudControllerProvider.notifier)
+          .syncCloud();
+      expect(status, SupplementalHistoryCloudStatus.success);
+      expect(
+        SupplementalListeningHistory.decode(client.saved).tracks
+            .map((t) => t.id)
+            .toSet(),
+        {'current', 'legacy', 'local'},
+      );
+    },
+  );
 
   test('conflicts refetch and merge before retrying the save', () async {
     final client = _FakeClient(
@@ -69,6 +180,7 @@ void main() {
         fetchStatus: SupplementalHistoryCloudStatus.unavailable,
       ),
       _FakeClient('{"version":1,"entries":[{"track":{}}]}'),
+      _FakeClient('{"version":2,"entries":[]}'),
     ]) {
       final container = await _container(client);
       container.read(supplementalHistoryProvider.notifier).ingest([
@@ -362,6 +474,7 @@ class _FakeClient implements SupplementalHistoryCloudClient {
   });
 
   String? payload;
+  String? legacyPayload;
   final SupplementalHistoryCloudStatus fetchStatus;
   int fetchCount = 0;
   int saveCount = 0;
@@ -378,6 +491,7 @@ class _FakeClient implements SupplementalHistoryCloudClient {
     return SupplementalHistoryCloudResult(
       status: fetchStatus,
       payload: payload,
+      legacyPayload: legacyPayload,
       revision: 'r$fetchCount',
     );
   }

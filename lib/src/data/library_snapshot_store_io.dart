@@ -229,19 +229,15 @@ class FileSnapshotStore implements SnapshotStore {
   ) async {
     final summaries = await _readSnapshotRefs(refs, includeTracks: false);
     final validDateKeys = summaries.map((snapshot) => snapshot.dateKey).toSet();
-    final invalidRefs = refs.where(
-      (ref) => !validDateKeys.contains(ref.dateKey),
-    );
-    await _deleteSnapshotFiles(invalidRefs);
-    final currentRefs = invalidRefs.isEmpty
-        ? refs
-        : await _snapshotFileRefs(directory);
-    final currentDateKeys = currentRefs.map((ref) => ref.dateKey).toSet();
-    final currentSummaries = summaries
-        .where((snapshot) => currentDateKeys.contains(snapshot.dateKey))
-        .toList(growable: false);
-    await _writeSnapshotIndex(directory, currentSummaries, currentRefs);
-    return currentSummaries;
+    if (refs.any((ref) => !validDateKeys.contains(ref.dateKey))) {
+      // Preserve unreadable files: they may contain the only copy of history.
+      throw FileSystemException(
+        'Snapshot history contains unreadable files',
+        directory.path,
+      );
+    }
+    await _writeSnapshotIndex(directory, summaries, refs);
+    return summaries;
   }
 
   Future<List<DailyLibrarySnapshot>> _readSnapshotRefs(
@@ -278,12 +274,15 @@ class FileSnapshotStore implements SnapshotStore {
       final decoded = await compute(_decodeSnapshotFiles, [
         {'raw': await target.readAsString(), 'includeTracks': true},
       ]);
-      if (decoded.isEmpty) {
-        return incoming;
+      if (decoded.length != 1 || decoded.single.dateKey != incoming.dateKey) {
+        throw FileSystemException(
+          'Existing snapshot is unreadable',
+          target.path,
+        );
       }
       return _mergeSnapshotsForWrite(decoded.single, incoming);
     } on FileSystemException {
-      return incoming;
+      rethrow;
     }
   }
 
@@ -295,9 +294,9 @@ class FileSnapshotStore implements SnapshotStore {
     final index = await _readSnapshotIndex(directory);
     if (index != null &&
         _snapshotRefsCanAcceptWrite(index.files, refs, snapshot.dateKey)) {
-      final summaries = SnapshotHistory(
-        snapshots: index.snapshots,
-      ).withSnapshot(_summaryOnly(snapshot)).snapshots;
+      final summaries = SnapshotHistory(snapshots: index.snapshots)
+          .withSnapshot(_summaryOnly(snapshot))
+          .snapshots;
       await _writeSnapshotIndex(directory, summaries, refs);
       return;
     }
@@ -453,18 +452,6 @@ class FileSnapshotStore implements SnapshotStore {
       }
     } on FileSystemException {
       return;
-    }
-  }
-
-  Future<void> _deleteSnapshotFiles(Iterable<_SnapshotFileRef> refs) async {
-    for (final ref in refs) {
-      try {
-        if (await ref.file.exists()) {
-          await ref.file.delete();
-        }
-      } on FileSystemException {
-        continue;
-      }
     }
   }
 
@@ -685,10 +672,9 @@ List<TrackCounterSnapshot> _mergeTrackCounters(
       genre: track.genre ?? previous.genre,
       playCount: math.max(previous.playCount, track.playCount),
       skipCount: math.max(previous.skipCount, track.skipCount),
-      listeningSeconds: math.max(
-        previous.listeningSeconds,
-        track.listeningSeconds,
-      ),
+      listeningSeconds: previous.playCount > track.playCount
+          ? previous.listeningSeconds
+          : track.listeningSeconds,
       lastPlayedAt: _latestDate(previous.lastPlayedAt, track.lastPlayedAt),
     );
   }

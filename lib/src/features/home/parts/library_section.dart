@@ -5,11 +5,13 @@ class _LibrarySection extends StatefulWidget {
     required this.overview,
     this.songsOverview,
     this.supplementalTrackIds = const <String>{},
+    this.loading = false,
   });
 
   final LibraryOverview overview;
   final LibraryOverview? songsOverview;
   final Set<String> supplementalTrackIds;
+  final bool loading;
 
   @override
   State<_LibrarySection> createState() => _LibrarySectionState();
@@ -98,63 +100,53 @@ class _LibrarySectionState extends State<_LibrarySection> {
   Widget build(BuildContext context) {
     final overview = widget.overview;
     final songsOverview = widget.songsOverview ?? overview;
-    if (!overview.hasTracks && !songsOverview.hasTracks) {
+    final loading = widget.loading;
+    if (!loading && !overview.hasTracks && !songsOverview.hasTracks) {
       return const _EmptyLibraryPanel();
     }
 
-    final songTracks = songsOverview.filteredTracks(_query);
-    final sortedTracks = _libraryTracksForSort(
-      songsOverview,
-      songTracks,
-      _sort,
-    );
-    final filteredTracks = overview.filteredTracks(_query);
-    final groups = _mode == _LibraryBrowseMode.songs
-        ? const <_LibraryGroupEntry>[]
-        : _libraryGroupsForMode(context, _mode, filteredTracks, _sort);
-    final totalCount = _mode == _LibraryBrowseMode.songs
-        ? sortedTracks.length
-        : groups.length;
-    final shownCount = _clampInt(_visibleCount, 0, totalCount);
-    final visibleTracks = sortedTracks.take(shownCount).toList(growable: false);
-    final visibleGroups = groups.take(shownCount).toList(growable: false);
+    final browsingSongs = _mode == _LibraryBrowseMode.songs;
+    final sortedTracks = !loading && browsingSongs
+        ? _libraryTracksForSort(
+            songsOverview,
+            songsOverview.filteredTracks(_query),
+            _sort,
+          )
+        : const <LibraryTrack>[];
+    final groups = !loading && !browsingSongs
+        ? _libraryGroupsForMode(
+            context,
+            _mode,
+            overview.filteredTracks(_query),
+            _sort,
+          )
+        : const <_LibraryGroupEntry>[];
+    final totalCount = browsingSongs ? sortedTracks.length : groups.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _LibraryStatsPanel(overview: overview),
         const SizedBox(height: 14),
-        if (widget.supplementalTrackIds.isNotEmpty) ...[
-          Text(
-            _t(
-              context,
-              '${overview.totalTracks} library tracks · ${widget.supplementalTrackIds.length} outside-library history tracks. Songs include this history; categories use library tracks.',
-              '登録曲${overview.totalTracks}曲・ライブラリ外の履歴${widget.supplementalTrackIds.length}曲。曲一覧には履歴も表示します。分類は登録曲が対象です。',
-              zh: '${overview.totalTracks} 首资料库歌曲 · ${widget.supplementalTrackIds.length} 首资料库外历史歌曲。歌曲列表包含这些记录；分类仅使用资料库歌曲。',
-              ko: '보관함 곡 ${overview.totalTracks}개 · 보관함 외 기록 곡 ${widget.supplementalTrackIds.length}개. 곡 목록에는 이 기록이 포함되며 분류는 보관함 곡을 기준으로 합니다.',
-            ),
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
         _LibrarySearchPanel(
           controller: _searchController,
           query: _query,
           mode: _mode,
           sort: _sort,
-          resultCount: totalCount,
+          resultCount: loading ? null : totalCount,
           onQueryChanged: _setQuery,
           onClearQuery: _clearQuery,
           onModeChanged: _setMode,
           onSortChanged: _setSort,
         ),
         const SizedBox(height: 14),
-        if (_mode == _LibraryBrowseMode.songs)
+        if (loading && browsingSongs)
+          const _LibraryTrackPanel.loading()
+        else if (loading)
+          _LibraryGroupPanel.loading(mode: _mode)
+        else if (browsingSongs)
           _LibraryTrackPanel(
-            tracks: visibleTracks,
+            tracks: sortedTracks.take(_visibleCount).toList(growable: false),
             supplementalTrackIds: widget.supplementalTrackIds,
             totalCount: totalCount,
             nextCount: _loadMoreCount,
@@ -163,13 +155,15 @@ class _LibrarySectionState extends State<_LibrarySection> {
         else
           _LibraryGroupPanel(
             mode: _mode,
-            groups: visibleGroups,
+            groups: groups.take(_visibleCount).toList(growable: false),
             totalCount: totalCount,
             nextCount: _loadMoreCount,
             onLoadMore: _loadMore,
           ),
-        const SizedBox(height: 14),
-        AdBannerSlot(placement: _t(context, 'Library', 'ライブラリ')),
+        if (!loading) ...[
+          const SizedBox(height: 14),
+          AdBannerSlot(placement: _t(context, 'Library', 'ライブラリ')),
+        ],
       ],
     );
   }
@@ -192,7 +186,7 @@ class _LibrarySearchPanel extends StatelessWidget {
   final String query;
   final _LibraryBrowseMode mode;
   final _LibrarySortMode sort;
-  final int resultCount;
+  final int? resultCount;
   final ValueChanged<String> onQueryChanged;
   final VoidCallback onClearQuery;
   final ValueChanged<_LibraryBrowseMode> onModeChanged;
@@ -202,36 +196,42 @@ class _LibrarySearchPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final number = _numberFormat(context);
-    return GlassSurface(
+    final resultCount = this.resultCount;
+    final loading = resultCount == null;
+    return GlassSurface.section(
       padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x5EFFFFFF),
-      borderOpacity: 0.42,
-      shadowOpacity: 0.04,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _PanelHeading(
             icon: Icons.search_rounded,
             title: _t(context, 'Library browser', 'ライブラリ'),
-            subtitle: _t(
-              context,
-              '${number.format(resultCount)} ${_libraryBrowseModeLabel(context, mode).toLowerCase()} matched',
-              '${number.format(resultCount)}件の${_libraryBrowseModeLabel(context, mode)}',
-              zh: '${number.format(resultCount)} 个${_libraryBrowseModeLabel(context, mode)}匹配',
-              ko: '${number.format(resultCount)}개 ${_libraryBrowseModeLabel(context, mode)} 일치',
-            ),
+            subtitlePlaceholder: loading
+                ? const _SkeletonBlock(width: 90, height: 14)
+                : null,
+            subtitle: loading
+                ? ''
+                : _t(
+                    context,
+                    '${number.format(resultCount)} ${_libraryBrowseModeLabel(context, mode).toLowerCase()} matched',
+                    '${number.format(resultCount)}件の${_libraryBrowseModeLabel(context, mode)}',
+                    zh: '${number.format(resultCount)} 个${_libraryBrowseModeLabel(context, mode)}匹配',
+                    ko: '${number.format(resultCount)}개 ${_libraryBrowseModeLabel(context, mode)} 일치',
+                  ),
           ),
           const SizedBox(height: 14),
           TextField(
             controller: controller,
+            enabled: !loading,
             onChanged: onQueryChanged,
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
               hintText: _t(
                 context,
-                'Search songs, artists, albums, genres, or playlists',
-                '曲、アーティスト、アルバム、ジャンル、プレイリストを検索',
+                'Search library',
+                'ライブラリを検索',
+                zh: '搜索资料库',
+                ko: '보관함 검색',
               ),
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: query.isEmpty
@@ -266,30 +266,55 @@ class _LibrarySearchPanel extends StatelessWidget {
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
-              Widget modeControl({required double minWidth}) {
+              final compact = constraints.maxWidth < 500;
+              final textScale = MediaQuery.textScalerOf(context).scale(14);
+              Widget modeControl({required double width}) {
+                final fits = width >= 330 && textScale <= 14;
+                final control = SegmentedButton<_LibraryBrowseMode>(
+                  expandedInsets: fits ? EdgeInsets.zero : null,
+                  showSelectedIcon: false,
+                  style: SegmentedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                  ),
+                  segments: [
+                    for (final value in _LibraryBrowseMode.values)
+                      ButtonSegment(
+                        value: value,
+                        label: Text(
+                          compact
+                              ? switch (value) {
+                                  _LibraryBrowseMode.artists => _t(
+                                    context,
+                                    'Artists',
+                                    '歌手',
+                                    zh: '艺人',
+                                    ko: '아티스트',
+                                  ),
+                                  _LibraryBrowseMode.playlists => _t(
+                                    context,
+                                    'Lists',
+                                    'リスト',
+                                    zh: '列表',
+                                    ko: '목록',
+                                  ),
+                                  _ => _libraryBrowseModeLabel(context, value),
+                                }
+                              : _libraryBrowseModeLabel(context, value),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                  ],
+                  selected: {mode},
+                  onSelectionChanged: loading
+                      ? null
+                      : (selection) => onModeChanged(selection.first),
+                );
+                if (fits) return control;
                 return SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.hardEdge,
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(minWidth: minWidth),
-                    child: SegmentedButton<_LibraryBrowseMode>(
-                      showSelectedIcon: false,
-                      segments: _LibraryBrowseMode.values
-                          .map(
-                            (value) => ButtonSegment<_LibraryBrowseMode>(
-                              value: value,
-                              icon: Icon(value.icon, size: 18),
-                              label: Text(
-                                _libraryBrowseModeLabel(context, value),
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      selected: {mode},
-                      onSelectionChanged: (selection) {
-                        onModeChanged(selection.first);
-                      },
-                    ),
+                    constraints: BoxConstraints(minWidth: width),
+                    child: control,
                   ),
                 );
               }
@@ -318,11 +343,13 @@ class _LibrarySearchPanel extends StatelessWidget {
                       ),
                     )
                     .toList(),
-                onChanged: (value) {
-                  if (value != null) {
-                    onSortChanged(value);
-                  }
-                },
+                onChanged: loading
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          onSortChanged(value);
+                        }
+                      },
               );
 
               final shouldStackControls = constraints.maxWidth < 940;
@@ -334,7 +361,7 @@ class _LibrarySearchPanel extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    modeControl(minWidth: constraints.maxWidth),
+                    modeControl(width: constraints.maxWidth),
                     const SizedBox(height: 12),
                     Align(
                       alignment: Alignment.centerRight,
@@ -348,7 +375,7 @@ class _LibrarySearchPanel extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: modeControl(minWidth: constraints.maxWidth - 234),
+                    child: modeControl(width: constraints.maxWidth - 234),
                   ),
                   const SizedBox(width: 14),
                   SizedBox(width: 220, child: sortControl),
@@ -371,34 +398,40 @@ class _LibraryTrackPanel extends StatelessWidget {
     required this.onLoadMore,
   });
 
+  const _LibraryTrackPanel.loading()
+    : tracks = const [],
+      supplementalTrackIds = const {},
+      totalCount = null,
+      nextCount = 0,
+      onLoadMore = null;
+
   final List<LibraryTrack> tracks;
   final Set<String> supplementalTrackIds;
-  final int totalCount;
+  final int? totalCount;
   final int nextCount;
-  final VoidCallback onLoadMore;
+  final VoidCallback? onLoadMore;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return GlassSurface(
+    final totalCount = this.totalCount;
+    return GlassSurface.section(
       padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x5EFFFFFF),
-      borderOpacity: 0.42,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _PanelHeading(
             icon: Icons.queue_music_rounded,
             title: _t(context, 'Songs', '曲'),
-            subtitle: _t(
-              context,
-              'Searchable track details with play controls',
-              '検索可能な曲詳細と再生コントロール',
-            ),
           ),
           const SizedBox(height: 12),
-          if (totalCount == 0)
+          if (totalCount == null)
+            _LoadingSkeleton(
+              label: _libraryLoadingLabel(context),
+              showStatus: true,
+              child: const _SkeletonRows(),
+            )
+          else if (totalCount == 0)
             Text(
               _t(
                 context,
@@ -423,7 +456,7 @@ class _LibraryTrackPanel extends StatelessWidget {
                 shownCount: tracks.length,
                 totalCount: totalCount,
                 nextCount: nextCount,
-                onPressed: onLoadMore,
+                onPressed: onLoadMore!,
               ),
             ],
           ],
@@ -583,20 +616,24 @@ class _LibraryGroupPanel extends StatelessWidget {
     required this.onLoadMore,
   });
 
+  const _LibraryGroupPanel.loading({required this.mode})
+    : groups = const [],
+      totalCount = null,
+      nextCount = 0,
+      onLoadMore = null;
+
   final _LibraryBrowseMode mode;
   final List<_LibraryGroupEntry> groups;
-  final int totalCount;
+  final int? totalCount;
   final int nextCount;
-  final VoidCallback onLoadMore;
+  final VoidCallback? onLoadMore;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return GlassSurface(
+    final totalCount = this.totalCount;
+    return GlassSurface.section(
       padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x5EFFFFFF),
-      borderOpacity: 0.42,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -610,7 +647,13 @@ class _LibraryGroupPanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          if (totalCount == 0)
+          if (totalCount == null)
+            _LoadingSkeleton(
+              label: _libraryLoadingLabel(context),
+              showStatus: true,
+              child: const _SkeletonRows(),
+            )
+          else if (totalCount == 0)
             Text(
               _t(
                 context,
@@ -632,7 +675,7 @@ class _LibraryGroupPanel extends StatelessWidget {
                 shownCount: groups.length,
                 totalCount: totalCount,
                 nextCount: nextCount,
-                onPressed: onLoadMore,
+                onPressed: onLoadMore!,
               ),
             ],
           ],
@@ -816,10 +859,8 @@ class _LibraryStatsPanel extends StatelessWidget {
       ),
     ];
 
-    return GlassSurface(
+    return GlassSurface.section(
       padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x62FFFFFF),
       child: LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth < 560) {
@@ -949,10 +990,8 @@ class _EntryPanelState extends State<_EntryPanel> {
     final visibleEntries = widget.entries
         .take(_visibleCount)
         .toList(growable: false);
-    return GlassSurface(
+    return GlassSurface.section(
       padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x5EFFFFFF),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

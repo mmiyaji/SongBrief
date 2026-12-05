@@ -16,8 +16,213 @@ import 'package:songbrief/src/settings/music_data_preferences_storage.dart';
 import 'package:songbrief/src/settings/supplemental_history_preferences.dart';
 
 void main() {
+  testWidgets('top gains open songs counted under another device ID', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final playTime = now.subtract(const Duration(minutes: 5));
+    LibraryTrack song(String id, String title, int plays) => _track(
+      id,
+      title == 'Gain one' ? 1 : 2,
+      plays: plays,
+      title: title,
+      playedAt: plays > 10 ? playTime : yesterday,
+    );
+    // This device owns the 'own-' IDs. The second song was played on the
+    // other device and so far only rose under that device's ID.
+    final overview = LibraryOverview.fromTracks([
+      song('own-1', 'Gain one', 11),
+      song('own-2', 'Gain two', 10),
+    ], isDemo: false);
+    final history = SnapshotHistory(
+      snapshots: [
+        DailyLibrarySnapshot.fromOverview(
+          LibraryOverview.fromTracks([
+            song('own-1', 'Gain one', 10),
+            song('other-1', 'Gain one', 10),
+            song('own-2', 'Gain two', 10),
+            song('other-2', 'Gain two', 10),
+          ], isDemo: false),
+          capturedAt: yesterday.add(const Duration(hours: 12)),
+        ),
+        DailyLibrarySnapshot.fromOverview(
+          LibraryOverview.fromTracks([
+            song('own-1', 'Gain one', 11),
+            song('other-1', 'Gain one', 10),
+            song('own-2', 'Gain two', 10),
+            song('other-2', 'Gain two', 11),
+          ], isDemo: false),
+          capturedAt: now,
+        ),
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+        trackArtworkProvider.overrideWith((ref, id) async => null),
+        homeSectionProvider.overrideWith(() => _OverviewHomeSection()),
+        appLanguageProvider.overrideWith(() => _EnglishLanguage()),
+        musicStatsControllerProvider.overrideWith(
+          () => _FixedStats(_stats(overview, history)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const SongBriefApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final heading = find.text('Top gains since previous record');
+    await tester.ensureVisible(heading);
+    await tester.pumpAndSettle();
+    Finder row(String title) => find.descendant(
+      of: find.ancestor(of: heading, matching: find.byType(Column)).first,
+      matching: find.text(title),
+    );
+    expect(row('Gain one'), findsOneWidget);
+    expect(row('Gain two'), findsOneWidget);
+    for (final title in ['Gain one', 'Gain two']) {
+      expect(
+        find.ancestor(of: row(title), matching: find.byType(InkWell)),
+        findsWidgets,
+        reason: '$title should open its library track',
+      );
+    }
+    expect(
+      tester.getTopLeft(row('Gain one')).dx,
+      tester.getTopLeft(row('Gain two')).dx,
+    );
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('trend does not count or flag a late mirrored update', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final playTime = yesterday.add(const Duration(hours: 10));
+    final older = yesterday.subtract(const Duration(days: 2));
+    final lead = _track('device-a', 42, plays: 11, playedAt: playTime);
+    final lagBefore = _track('device-b', 42, plays: 10, playedAt: older);
+    final lagAfter = _track('device-b', 42, plays: 11, playedAt: playTime);
+    final overview = LibraryOverview.fromTracks([
+      lead,
+      lagAfter,
+    ], isDemo: false);
+    final history = SnapshotHistory(
+      snapshots: [
+        DailyLibrarySnapshot.fromOverview(
+          LibraryOverview.fromTracks([lead, lagBefore], isDemo: false),
+          capturedAt: yesterday.add(const Duration(hours: 12)),
+        ),
+        DailyLibrarySnapshot.fromOverview(overview, capturedAt: now),
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+        trackArtworkProvider.overrideWith((ref, id) async => null),
+        homeSectionProvider.overrideWith(() => _OverviewHomeSection()),
+        appLanguageProvider.overrideWith(() => _EnglishLanguage()),
+        musicStatsControllerProvider.overrideWith(
+          () => _FixedStats(_stats(overview, history)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const SongBriefApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('+1*'), findsNothing);
+    expect(find.text('Some plays may be counted twice.'), findsNothing);
+  });
+  testWidgets('relocation of a mirrored play shows no duplicate notice', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final playTime = yesterday.add(const Duration(hours: 10));
+    final lead = _track('device-a', 42, plays: 11, playedAt: playTime);
+    final lagBefore = _track(
+      'device-b',
+      42,
+      plays: 10,
+      playedAt: yesterday.subtract(const Duration(days: 2)),
+    );
+    final lagAfter = _track('device-b', 42, plays: 11, playedAt: playTime);
+    final overview = LibraryOverview.fromTracks([
+      lead,
+      lagAfter,
+    ], isDemo: false);
+    final history = SnapshotHistory(
+      snapshots: [
+        DailyLibrarySnapshot.fromOverview(
+          LibraryOverview.fromTracks([lead, lagBefore], isDemo: false),
+          capturedAt: yesterday.add(const Duration(hours: 12)),
+        ),
+        DailyLibrarySnapshot.fromOverview(overview, capturedAt: now),
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+        trackArtworkProvider.overrideWith((ref, id) async => null),
+        homeSectionProvider.overrideWith(() => _OverviewHomeSection()),
+        appLanguageProvider.overrideWith(() => _EnglishLanguage()),
+        musicStatsControllerProvider.overrideWith(
+          () => _FixedStats(_stats(overview, history)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(supplementalHistoryProvider.notifier).ingest([
+      _track(
+        'device-b',
+        42,
+        plays: 1,
+        playedAt: yesterday.add(const Duration(hours: 23, minutes: 55)),
+      ),
+    ]);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const SongBriefApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Some plays may be counted twice.'), findsNothing);
+    expect(find.text('+1*'), findsNothing);
+    expect(find.text('+0*'), findsNothing);
+  });
+
   testWidgets(
-    'native-match supplemental event stays additive until caught up',
+    'trend assigns a confirmed cross-midnight play to its actual day',
     (tester) async {
       tester.view.physicalSize = const Size(900, 1500);
       tester.view.devicePixelRatio = 1;
@@ -27,6 +232,78 @@ void main() {
       final preferences = await SharedPreferences.getInstance();
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
+      final yesterday = today.subtract(const Duration(days: 1));
+      final track = _track('native-42', 42, plays: 9);
+      final overview = LibraryOverview.fromTracks([track], isDemo: false);
+      final history = SnapshotHistory(
+        snapshots: [
+          DailyLibrarySnapshot.fromOverview(
+            LibraryOverview.fromTracks([
+              track.copyWith(playCount: 8),
+            ], isDemo: false),
+            capturedAt: yesterday.add(const Duration(hours: 12)),
+          ),
+          DailyLibrarySnapshot.fromOverview(overview, capturedAt: now),
+        ],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+          trackArtworkProvider.overrideWith((ref, id) async => null),
+          homeSectionProvider.overrideWith(() => _OverviewHomeSection()),
+          appLanguageProvider.overrideWith(() => _EnglishLanguage()),
+          musicStatsControllerProvider.overrideWith(
+            () => _FixedStats(_stats(overview, history)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(supplementalHistoryProvider.notifier).ingest([
+        _track(
+          'history-row',
+          42,
+          plays: 1,
+          playedAt: yesterday.add(const Duration(hours: 23, minutes: 55)),
+        ),
+      ]);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const SongBriefApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final yesterdayLabel = '${yesterday.month}/${yesterday.day}';
+      final todayLabel = '${today.month}/${today.day}';
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('snapshot-trend-$yesterdayLabel')),
+          matching: find.text('+1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('snapshot-trend-$todayLabel')),
+          matching: find.text('+0'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'native-match supplemental event stays additive until caught up',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 1500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final date = DateTime.now();
+      final today = DateTime(date.year, date.month, date.day);
+      final now = DateTime(date.year, date.month, date.day, 12);
       final native = _track('native-42', 42, plays: 8);
       final overview = LibraryOverview.fromTracks([native], isDemo: false);
       final history = _history(native, 8, today, now);
@@ -170,9 +447,10 @@ LibraryTrack _track(
   int catalogId, {
   required int plays,
   DateTime? playedAt,
+  String title = 'Native song',
 }) => LibraryTrack(
   id: id,
-  title: 'Native song',
+  title: title,
   artist: 'Activity artist',
   albumTitle: 'Activity album',
   appleMusicStoreId: catalogId.toString(),

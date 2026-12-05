@@ -55,4 +55,47 @@ void main() {
     catalog.replace([_track('new', storeId: '456')]);
     expect(catalog.match(_track('external', storeId: '123')), isNull);
   });
+
+  test('playback match does not override a supplied catalog ID', () {
+    final album = _track('native-album', storeId: '456', title: 'Same Song');
+    final catalog = LibraryTrackCatalog()..replace([album]);
+    final single = LibraryTrack(
+      id: 'catalog-123',
+      title: 'Same Song',
+      artist: album.artist,
+      albumTitle: album.albumTitle,
+      appleMusicStoreId: '123',
+      duration: album.duration,
+      playCount: 0,
+      skipCount: 0,
+      isCloudItem: true,
+    );
+    expect(catalog.matchPlaybackTrack(single), isNull);
+  });
+
+  test('playback metadata fallback requires one matching known album', () {
+    final album = _track('native-album', title: 'Same Song');
+    final single = LibraryTrack(
+      id: 'native-single',
+      title: album.title,
+      artist: album.artist,
+      albumTitle: 'Single',
+      duration: album.duration,
+      playCount: 0,
+      skipCount: 0,
+      isCloudItem: false,
+    );
+    final catalog = LibraryTrackCatalog()..replace([album, single]);
+    final catalogTrack = LibraryTrack(
+      id: 'catalog-track',
+      title: album.title,
+      artist: album.artist,
+      albumTitle: album.albumTitle,
+      duration: album.duration,
+      playCount: 0,
+      skipCount: 0,
+      isCloudItem: true,
+    );
+    expect(catalog.matchPlaybackTrack(catalogTrack), same(album));
+  });
 }
