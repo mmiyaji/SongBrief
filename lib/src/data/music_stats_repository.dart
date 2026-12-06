@@ -138,7 +138,9 @@ class MusicStatsRepository {
 
   Future<List<LibraryTrack>> fetchRecentlyPlayedTracks() async {
     final client = _client;
-    if (!_hasMusicDataRuntime || client is! RecentlyPlayedMusicLibraryClient) {
+    // Apple Music's recent history supplements the library. On Android the
+    // recorded plays already are the library, so they must not be counted twice.
+    if (!_isIosMusicRuntime || client is! RecentlyPlayedMusicLibraryClient) {
       return const [];
     }
     return (await (client as RecentlyPlayedMusicLibraryClient)

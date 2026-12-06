@@ -15,6 +15,11 @@ data class ListeningTrack(
     val album: String,
     val durationMillis: Long,
 ) {
+    /** True for the same song, including when one report lacks the album name. */
+    fun isSameSong(other: ListeningTrack): Boolean =
+        id == other.id || title == other.title && artist == other.artist &&
+            (album.isEmpty() || other.album.isEmpty())
+
     companion object {
         fun from(player: String, metadata: MediaMetadata?): ListeningTrack? {
             metadata ?: return null
