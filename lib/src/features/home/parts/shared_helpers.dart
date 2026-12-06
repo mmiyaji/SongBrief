@@ -503,6 +503,8 @@ class _EmptyLibraryPanel extends ConsumerWidget {
                               context,
                               'No plays recorded yet.',
                               '再生記録はまだありません。',
+                              zh: '还没有播放记录。',
+                              ko: '아직 재생 기록이 없습니다.',
                             )
                           : _t(
                               context,
@@ -522,6 +524,8 @@ class _EmptyLibraryPanel extends ConsumerWidget {
                               context,
                               'After allowing notification access, play music in Apple Music, Spotify, or YouTube Music. SongBrief counts a play after 30 seconds or half the track, whichever comes first, when you pause or change tracks.',
                               '通知へのアクセスを許可し、Apple Music、Spotify、YouTube Musicで曲を再生してください。30秒または曲の半分の短い方に達した再生を、一時停止や曲の切り替え時に記録します。',
+                              zh: '允许访问通知后，请在 Apple Music、Spotify 或 YouTube Music 中播放音乐。播放达到 30 秒或歌曲时长的一半（以较短者为准）后，SongBrief 会在你暂停或切换歌曲时记录一次播放。',
+                              ko: '알림 접근을 허용한 후 Apple Music, Spotify 또는 YouTube Music에서 음악을 재생하세요. 30초 또는 곡 길이의 절반 중 짧은 쪽에 도달하면 일시정지하거나 곡을 바꿀 때 재생으로 기록합니다.',
                             )
                           : _t(
                               context,

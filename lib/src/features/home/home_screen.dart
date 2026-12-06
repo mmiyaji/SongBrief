@@ -883,8 +883,8 @@ class _MiniPlayerBar extends ConsumerWidget {
                         ? 'Show track details'
                         : 'Show current track details',
                     usesAndroidListening ? '曲の詳細を表示' : '再生中の曲の詳細を表示',
-                    zh: '显示当前歌曲详情',
-                    ko: '현재 곡 상세 보기',
+                    zh: usesAndroidListening ? '显示歌曲详情' : '显示当前歌曲详情',
+                    ko: usesAndroidListening ? '곡 상세 보기' : '현재 곡 상세 보기',
                   ),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
@@ -1576,6 +1576,8 @@ class _AuthorizationPanel extends ConsumerWidget {
             context,
             'Allow notification access to record playback from Apple Music, Spotify, and YouTube Music in the background. SongBrief stores music playback data on this device and does not read notification text.',
             '通知へのアクセスを許可すると、Apple Music、Spotify、YouTube Musicの再生をバックグラウンドで記録します。再生データはこの端末に保存し、通知本文は読み取りません。',
+            zh: '允许访问通知后，SongBrief 会在后台记录 Apple Music、Spotify 和 YouTube Music 的播放。播放数据保存在此设备上，不会读取通知内容。',
+            ko: '알림 접근을 허용하면 Apple Music, Spotify, YouTube Music의 재생을 백그라운드에서 기록합니다. 재생 데이터는 이 기기에 저장되며 알림 내용은 읽지 않습니다.',
           )
         : switch (status) {
             MusicLibraryAuthorizationStatus.notDetermined => _t(
@@ -1676,8 +1678,8 @@ Future<void> _openMusicSettings(BuildContext context, WidgetRef ref) async {
           context,
           'Could not open system settings.',
           '端末の設定を開けませんでした。',
-          zh: '无法打开 iOS 设置。',
-          ko: 'iOS 설정을 열 수 없습니다.',
+          zh: '无法打开系统设置。',
+          ko: '시스템 설정을 열 수 없습니다.',
         ),
       ),
     ),
@@ -1701,7 +1703,13 @@ class _DemoBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              _t(context, 'Showing temporary demo data.', '一時的なデモデータを表示しています。'),
+              _t(
+                context,
+                'Showing temporary demo data.',
+                '一時的なデモデータを表示しています。',
+                zh: '正在显示临时演示数据。',
+                ko: '임시 데모 데이터를 표시하고 있습니다.',
+              ),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w600,

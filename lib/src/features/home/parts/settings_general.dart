@@ -400,6 +400,8 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
                         context,
                         'Playback recorded on this device',
                         'この端末の再生記録',
+                        zh: '此设备上的播放记录',
+                        ko: '이 기기의 재생 기록',
                       )
                     : _t(context, 'iOS Music library', 'iOSミュージックライブラリ'),
               ),
@@ -422,7 +424,13 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
                   child: TextButton(
                     onPressed: () => _openMusicSettings(context, ref),
                     child: Text(
-                      _t(context, 'Notification access settings', '通知へのアクセス設定'),
+                      _t(
+                        context,
+                        'Notification access settings',
+                        '通知へのアクセス設定',
+                        zh: '通知访问权限设置',
+                        ko: '알림 접근 설정',
+                      ),
                     ),
                   ),
                 ),
