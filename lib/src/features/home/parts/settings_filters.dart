@@ -89,11 +89,19 @@ class _LibraryFilterSetting extends ConsumerWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          _t(
-            context,
-            'Matching songs are hidden from SongBrief rankings, library, exports, and future records. Your Apple Music library is not changed.',
-            '一致する曲をSongBriefのランキング、ライブラリ、エクスポート、今後の聴取記録から除外します。Apple Musicの内容は変更しません。',
-          ),
+          usesAndroidListening
+              ? _t(
+                  context,
+                  'Exclude matching tracks from SongBrief rankings, library, exports, and future daily summaries.',
+                  '一致する曲をSongBriefのランキング、ライブラリ、書き出し、今後の日次集計から除外します。',
+                  zh: '从 SongBrief 的排行、曲库、导出和今后的每日汇总中排除匹配的歌曲。',
+                  ko: '일치하는 곡을 SongBrief 순위, 보관함, 내보내기, 향후 일일 요약에서 제외합니다.',
+                )
+              : _t(
+                  context,
+                  'Matching songs are hidden from SongBrief rankings, library, exports, and future records. Your Apple Music library is not changed.',
+                  '一致する曲をSongBriefのランキング、ライブラリ、エクスポート、今後の聴取記録から除外します。Apple Musicの内容は変更しません。',
+                ),
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
             fontWeight: FontWeight.w600,
@@ -288,11 +296,19 @@ class _LibraryFilterManagerSheet extends ConsumerWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            _t(
-                              context,
-                              'Edit exclusion rules without changing your Apple Music library.',
-                              'Apple Musicの内容は変更せず、SongBrief上の除外ルールだけを編集します。',
-                            ),
+                            usesAndroidListening
+                                ? _t(
+                                    context,
+                                    'Edit SongBrief exclusion rules.',
+                                    'SongBriefの除外ルールを編集します。',
+                                    zh: '编辑 SongBrief 的排除规则。',
+                                    ko: 'SongBrief 제외 규칙을 편집합니다.',
+                                  )
+                                : _t(
+                                    context,
+                                    'Edit exclusion rules without changing your Apple Music library.',
+                                    'Apple Musicの内容は変更せず、SongBrief上の除外ルールだけを編集します。',
+                                  ),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                               fontWeight: FontWeight.w600,

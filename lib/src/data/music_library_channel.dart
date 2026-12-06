@@ -1,9 +1,13 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../domain/library_track.dart';
 import '../domain/music_library_authorization.dart';
 import 'background_platform_call.dart';
+
+bool get usesAndroidListening => !kIsWeb && Platform.isAndroid;
 
 abstract class MusicLibraryClient {
   Future<MusicLibraryAuthorizationStatus> authorizationStatus();

@@ -45,15 +45,17 @@ class _ListeningRecordsSetting extends ConsumerWidget {
                 enabled: snapshotRecordingEnabled,
                 historyPending: historyPending,
               ),
-              const SizedBox(height: 10),
-              _SupplementalHistorySetting(
-                enabled: ref.watch(supplementalHistoryIncludedProvider),
-              ),
-              const SizedBox(height: 10),
-              _SnapshotCloudSyncSetting(
-                enabled: ref.watch(snapshotCloudSyncProvider),
-                historyPending: historyPending,
-              ),
+              if (!usesAndroidListening) ...[
+                const SizedBox(height: 10),
+                _SupplementalHistorySetting(
+                  enabled: ref.watch(supplementalHistoryIncludedProvider),
+                ),
+                const SizedBox(height: 10),
+                _SnapshotCloudSyncSetting(
+                  enabled: ref.watch(snapshotCloudSyncProvider),
+                  historyPending: historyPending,
+                ),
+              ],
             ],
           ),
         ),
@@ -142,9 +144,29 @@ class _ListeningRecordsSetting extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 16),
-        _SnapshotBackgroundRefreshSetting(
-          recordingEnabled: snapshotRecordingEnabled,
-        ),
+        if (usesAndroidListening)
+          _SettingsGroup(
+            title: _t(
+              context,
+              'Background recording',
+              'バックグラウンド記録',
+              zh: '后台记录',
+              ko: '백그라운드 기록',
+            ),
+            child: Text(
+              _t(
+                context,
+                'Notification access lets SongBrief record plays while the app is closed. Daily summaries update when you open or refresh SongBrief.',
+                '通知へのアクセスを許可すると、アプリを閉じていても再生を記録します。日々の集計はSongBriefを開いたときや更新したときに反映されます。',
+                zh: '允许访问通知后，SongBrief 可在应用关闭时记录播放。打开或刷新 SongBrief 时更新每日汇总。',
+                ko: '알림 접근을 허용하면 앱을 닫아도 재생을 기록합니다. 일일 요약은 SongBrief를 열거나 새로고침할 때 업데이트됩니다.',
+              ),
+            ),
+          )
+        else
+          _SnapshotBackgroundRefreshSetting(
+            recordingEnabled: snapshotRecordingEnabled,
+          ),
       ],
     );
   }
@@ -777,10 +799,16 @@ class _PrivateDiagnosticButtonsState extends State<_PrivateDiagnosticButtons> {
       Text(
         _t(
           context,
-          'Private investigation only. Full records contain song names, identifiers and listening history. iCloud inspection reads stored records and may take several minutes.',
-          '個人調査専用。全記録には曲名・識別子・聴取履歴が含まれます。iCloud容量調査は保存済み記録を読み取るため数分かかる場合があります。',
-          zh: '仅供个人调查。完整记录包含歌曲、标识符和收听历史。iCloud 检查可能需要数分钟。',
-          ko: '개인 조사 전용입니다. 전체 기록에는 곡명, 식별자와 청취 기록이 포함됩니다. iCloud 조사는 몇 분 걸릴 수 있습니다.',
+          usesAndroidListening
+              ? 'Private investigation only. Full records contain song names, identifiers and listening history.'
+              : 'Private investigation only. Full records contain song names, identifiers and listening history. iCloud inspection reads stored records and may take several minutes.',
+          usesAndroidListening ? '個人調査専用。全記録には曲名・識別子・聴取履歴が含まれます。' : '個人調査専用。全記録には曲名・識別子・聴取履歴が含まれます。iCloud容量調査は保存済み記録を読み取るため数分かかる場合があります。',
+          zh: usesAndroidListening
+              ? '仅供个人调查。完整记录包含歌曲、标识符和收听历史。'
+              : '仅供个人调查。完整记录包含歌曲、标识符和收听历史。iCloud 检查可能需要数分钟。',
+          ko: usesAndroidListening
+              ? '개인 조사 전용입니다. 전체 기록에는 곡명, 식별자와 청취 기록이 포함됩니다.'
+              : '개인 조사 전용입니다. 전체 기록에는 곡명, 식별자와 청취 기록이 포함됩니다. iCloud 조사는 몇 분 걸릴 수 있습니다.',
         ),
       ),
       if (_busy) const LinearProgressIndicator(),
@@ -801,18 +829,19 @@ class _PrivateDiagnosticButtonsState extends State<_PrivateDiagnosticButtons> {
               ),
             ),
           ),
-          OutlinedButton(
-            onPressed: _busy ? null : () => _run(cloud: true),
-            child: Text(
-              _t(
-                context,
-                'Inspect iCloud storage',
-                'iCloud容量を調査',
-                zh: '检查 iCloud 存储',
-                ko: 'iCloud 저장 공간 조사',
+          if (!usesAndroidListening)
+            OutlinedButton(
+              onPressed: _busy ? null : () => _run(cloud: true),
+              child: Text(
+                _t(
+                  context,
+                  'Inspect iCloud storage',
+                  'iCloud容量を調査',
+                  zh: '检查 iCloud 存储',
+                  ko: 'iCloud 저장 공간 조사',
+                ),
               ),
             ),
-          ),
         ],
       ),
     ],

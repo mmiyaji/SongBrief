@@ -259,6 +259,32 @@ String _musicAccessStatusTooltipLabel(
 ) {
   final statusLabel = isDemo
       ? _t(context, 'Demo mode', 'デモモード', zh: '演示模式', ko: '데모 모드')
+      : usesAndroidListening
+      ? switch (status) {
+          MusicLibraryAuthorizationStatus.authorized => _t(
+            context,
+            'Notification access allowed',
+            '通知へのアクセスを許可済み',
+            zh: '已允许访问通知',
+            ko: '알림 접근 허용됨',
+          ),
+          MusicLibraryAuthorizationStatus.notDetermined ||
+          MusicLibraryAuthorizationStatus.denied => _t(
+            context,
+            'Notification access is off',
+            '通知へのアクセスはオフ',
+            zh: '通知访问权限已关闭',
+            ko: '알림 접근 꺼짐',
+          ),
+          MusicLibraryAuthorizationStatus.restricted ||
+          MusicLibraryAuthorizationStatus.unsupported => _t(
+            context,
+            'Notification access unavailable',
+            '通知へのアクセスを利用できません',
+            zh: '无法访问通知',
+            ko: '알림 접근을 사용할 수 없음',
+          ),
+        }
       : switch (status) {
           MusicLibraryAuthorizationStatus.notDetermined => _t(
             context,
@@ -521,7 +547,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ref.read(playbackControllerProvider.notifier).syncWithPlayer();
     final now = DateTime.now();
     final lastRefresh = _lastResumeRefreshAt;
-    if (lastRefresh != null &&
+    if (!usesAndroidListening &&
+        lastRefresh != null &&
         now.difference(lastRefresh) < const Duration(minutes: 1)) {
       return;
     }
@@ -852,8 +879,10 @@ class _MiniPlayerBar extends ConsumerWidget {
                 child: Tooltip(
                   message: _t(
                     context,
-                    'Show current track details',
-                    '再生中の曲の詳細を表示',
+                    usesAndroidListening
+                        ? 'Show track details'
+                        : 'Show current track details',
+                    usesAndroidListening ? '曲の詳細を表示' : '再生中の曲の詳細を表示',
                     zh: '显示当前歌曲详情',
                     ko: '현재 곡 상세 보기',
                   ),
@@ -889,32 +918,34 @@ class _MiniPlayerBar extends ConsumerWidget {
                 ),
               ),
             ),
-            IconButton(
-              onPressed: busy
-                  ? null
-                  : () {
-                      ref
-                          .read(playbackControllerProvider.notifier)
-                          .toggleTrack(track.id);
-                    },
-              tooltip: isPlaying
-                  ? _t(context, 'Pause', '一時停止')
-                  : _t(context, 'Play', '再生'),
-              icon: Icon(
-                isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            if (!usesAndroidListening) ...[
+              IconButton(
+                onPressed: busy
+                    ? null
+                    : () {
+                        ref
+                            .read(playbackControllerProvider.notifier)
+                            .toggleTrack(track.id);
+                      },
+                tooltip: isPlaying
+                    ? _t(context, 'Pause', '一時停止')
+                    : _t(context, 'Play', '再生'),
+                icon: Icon(
+                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                ),
               ),
-            ),
-            IconButton(
-              onPressed: busy
-                  ? null
-                  : () {
-                      ref
-                          .read(playbackControllerProvider.notifier)
-                          .skipToNext();
-                    },
-              tooltip: _t(context, 'Next', '次へ'),
-              icon: const Icon(Icons.skip_next_rounded),
-            ),
+              IconButton(
+                onPressed: busy
+                    ? null
+                    : () {
+                        ref
+                            .read(playbackControllerProvider.notifier)
+                            .skipToNext();
+                      },
+                tooltip: _t(context, 'Next', '次へ'),
+                icon: const Icon(Icons.skip_next_rounded),
+              ),
+            ],
           ],
         ),
       ),
@@ -1465,7 +1496,7 @@ class _MusicAccessStatusPillState extends State<_MusicAccessStatusPill> {
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: GlassSurface(
-                padding: const EdgeInsets.all(10),
+                padding: EdgeInsets.all(usesAndroidListening ? 13 : 10),
                 radius: 18,
                 tint: const Color(0x55FFFFFF),
                 shadowOpacity: 0.02,
@@ -1481,7 +1512,10 @@ class _MusicAccessStatusPillState extends State<_MusicAccessStatusPill> {
 
 IconData _musicAccessStatusIcon(MusicLibraryAuthorizationStatus status) {
   return switch (status) {
-    MusicLibraryAuthorizationStatus.authorized => Icons.apple_rounded,
+    MusicLibraryAuthorizationStatus.authorized =>
+      usesAndroidListening
+          ? Icons.notifications_active_outlined
+          : Icons.apple_rounded,
     MusicLibraryAuthorizationStatus.notDetermined => Icons.music_note_outlined,
     MusicLibraryAuthorizationStatus.denied ||
     MusicLibraryAuthorizationStatus.restricted => Icons.lock_outline_rounded,
@@ -1537,34 +1571,40 @@ class _AuthorizationPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final message = switch (status) {
-      MusicLibraryAuthorizationStatus.notDetermined => _t(
-        context,
-        'SongBrief uses Music access to read play counts and skip counts.',
-        'SongBriefは再生回数とスキップ回数を読み取るためにミュージックアクセスを使用します。',
-      ),
-      MusicLibraryAuthorizationStatus.denied => _t(
-        context,
-        'Music access is off. Allow access in iOS Settings to scan your library.',
-        'ミュージックアクセスはオフです。ライブラリを読み込むにはiOS設定でアクセスを許可してください。',
-        zh: '音乐访问已关闭。请在 iOS 设置中允许访问以扫描音乐资料库。',
-        ko: '음악 접근이 꺼져 있습니다. 보관함을 스캔하려면 iOS 설정에서 접근을 허용하세요.',
-      ),
-      MusicLibraryAuthorizationStatus.restricted => _t(
-        context,
-        'Music access is restricted on this device.',
-        'この端末ではミュージックアクセスが制限されています。',
-        zh: '此设备上的音乐访问受到限制。',
-        ko: '이 기기에서는 음악 접근이 제한되어 있습니다.',
-      ),
-      _ => _t(
-        context,
-        'Music access is unavailable on this device.',
-        'この端末ではミュージックアクセスを利用できません。',
-        zh: '此设备无法使用音乐访问。',
-        ko: '이 기기에서는 음악 접근을 사용할 수 없습니다.',
-      ),
-    };
+    final message = usesAndroidListening
+        ? _t(
+            context,
+            'Allow notification access to record playback from Apple Music, Spotify, and YouTube Music in the background. SongBrief stores music playback data on this device and does not read notification text.',
+            '通知へのアクセスを許可すると、Apple Music、Spotify、YouTube Musicの再生をバックグラウンドで記録します。再生データはこの端末に保存し、通知本文は読み取りません。',
+          )
+        : switch (status) {
+            MusicLibraryAuthorizationStatus.notDetermined => _t(
+              context,
+              'SongBrief uses Music access to read play counts and skip counts.',
+              'SongBriefは再生回数とスキップ回数を読み取るためにミュージックアクセスを使用します。',
+            ),
+            MusicLibraryAuthorizationStatus.denied => _t(
+              context,
+              'Music access is off. Allow access in iOS Settings to scan your library.',
+              'ミュージックアクセスはオフです。ライブラリを読み込むにはiOS設定でアクセスを許可してください。',
+              zh: '音乐访问已关闭。请在 iOS 设置中允许访问以扫描音乐资料库。',
+              ko: '음악 접근이 꺼져 있습니다. 보관함을 스캔하려면 iOS 설정에서 접근을 허용하세요.',
+            ),
+            MusicLibraryAuthorizationStatus.restricted => _t(
+              context,
+              'Music access is restricted on this device.',
+              'この端末ではミュージックアクセスが制限されています。',
+              zh: '此设备上的音乐访问受到限制。',
+              ko: '이 기기에서는 음악 접근이 제한되어 있습니다.',
+            ),
+            _ => _t(
+              context,
+              'Music access is unavailable on this device.',
+              'この端末ではミュージックアクセスを利用できません。',
+              zh: '此设备无法使用音乐访问。',
+              ko: '이 기기에서는 음악 접근을 사용할 수 없습니다.',
+            ),
+          };
 
     return GlassSurface(
       tint: const Color(0x5CFFFFFF),
@@ -1634,8 +1674,8 @@ Future<void> _openMusicSettings(BuildContext context, WidgetRef ref) async {
       content: Text(
         _t(
           context,
-          'Could not open iOS Settings.',
-          'iOS設定を開けませんでした。',
+          'Could not open system settings.',
+          '端末の設定を開けませんでした。',
           zh: '无法打开 iOS 设置。',
           ko: 'iOS 설정을 열 수 없습니다.',
         ),
@@ -1661,11 +1701,7 @@ class _DemoBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              _t(
-                context,
-                'Demo data shown until iOS Music access is available.',
-                'iOSミュージックへのアクセスが利用可能になるまでデモデータを表示しています。',
-              ),
+              _t(context, 'Showing temporary demo data.', '一時的なデモデータを表示しています。'),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w600,

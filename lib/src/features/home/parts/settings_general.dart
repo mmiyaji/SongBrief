@@ -102,6 +102,15 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
             '${_languageLabel(context, ref.watch(appLanguageProvider))}';
       case _SettingsCategory.history:
         final recording = ref.watch(snapshotRecordingProvider) ? on : off;
+        if (usesAndroidListening) {
+          return _t(
+            context,
+            'Recording $recording · On this device',
+            '記録$recording・この端末に保存',
+            zh: '记录$recording · 保存在此设备',
+            ko: '기록 $recording · 이 기기에 저장',
+          );
+        }
         final cloud = ref.watch(snapshotCloudSyncProvider) ? on : off;
         return _t(
           context,
@@ -353,13 +362,21 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _SettingsGroup(
-          title: _t(
-            context,
-            'Music Access',
-            'ミュージックアクセス',
-            zh: '访问与更新',
-            ko: '접근 및 업데이트',
-          ),
+          title: usesAndroidListening
+              ? _t(
+                  context,
+                  'Notification access',
+                  '通知へのアクセス',
+                  zh: '通知访问权限',
+                  ko: '알림 접근',
+                )
+              : _t(
+                  context,
+                  'Music Access',
+                  'ミュージックアクセス',
+                  zh: '访问与更新',
+                  ko: '접근 및 업데이트',
+                ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -378,6 +395,12 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
                 label: _t(context, 'Data source', 'データソース'),
                 value: demo
                     ? _t(context, 'Sample library', 'サンプルライブラリ')
+                    : usesAndroidListening
+                    ? _t(
+                        context,
+                        'Playback recorded on this device',
+                        'この端末の再生記録',
+                      )
                     : _t(context, 'iOS Music library', 'iOSミュージックライブラリ'),
               ),
               _SettingsRow(
@@ -393,6 +416,16 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
                     ? _t(context, 'Unavailable', '不明', zh: '未知', ko: '알 수 없음')
                     : _dateTimeFormat(context).format(lastRefresh),
               ),
+              if (usesAndroidListening)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    onPressed: () => _openMusicSettings(context, ref),
+                    child: Text(
+                      _t(context, 'Notification access settings', '通知へのアクセス設定'),
+                    ),
+                  ),
+                ),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: FilledButton.icon(
@@ -633,19 +666,20 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
           runSpacing: 10,
           alignment: WrapAlignment.end,
           children: [
-            OutlinedButton.icon(
-              onPressed: () => _openExternalUrl(context, _appStoreReviewUrl),
-              icon: const Icon(Icons.star_outline_rounded),
-              label: Text(
-                _t(
-                  context,
-                  'Rate on the App Store',
-                  'App Store で評価する',
-                  zh: '在 App Store 评分',
-                  ko: 'App Store에서 평가하기',
+            if (!usesAndroidListening)
+              OutlinedButton.icon(
+                onPressed: () => _openExternalUrl(context, _appStoreReviewUrl),
+                icon: const Icon(Icons.star_outline_rounded),
+                label: Text(
+                  _t(
+                    context,
+                    'Rate on the App Store',
+                    'App Store で評価する',
+                    zh: '在 App Store 评分',
+                    ko: 'App Store에서 평가하기',
+                  ),
                 ),
               ),
-            ),
             OutlinedButton.icon(
               onPressed: () {
                 showLicensePage(

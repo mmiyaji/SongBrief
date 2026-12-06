@@ -70,9 +70,15 @@ class _TasteAndCollectionPanel extends ConsumerWidget {
         final cards = [
           _RediscoveryCard(
             tracks: rediscoveryTracks,
-            onPlay: (track) => ref
-                .read(playbackControllerProvider.notifier)
-                .playTrack(track.id),
+            onPlay: (track) {
+              if (usesAndroidListening) {
+                _showTrackDetailSheet(context, track);
+              } else {
+                ref
+                    .read(playbackControllerProvider.notifier)
+                    .playTrack(track.id);
+              }
+            },
           ),
           _DiversityScoreCard(score: diversity),
           _AlbumCompletionCard(albums: albums),
@@ -672,14 +678,17 @@ class _RecapPeriodSummaryTile extends StatelessWidget {
             const SizedBox(height: 8),
             _RecapLine(
               icon: Icons.schedule_rounded,
-              label: _t(context, 'Listening time', '聴取時間'),
-              value: _hoursLabel(recap.listeningSecondsDelta),
+              label: _listeningTimeLabel(
+                context,
+                _t(context, 'Listening time', '聴取時間'),
+              ),
+              value: _listeningHoursValue(context, recap.listeningSecondsDelta),
             ),
             const SizedBox(height: 8),
             _RecapLine(
               icon: Icons.skip_next_rounded,
               label: _t(context, 'Skips', 'スキップ'),
-              value: number.format(recap.skipDelta),
+              value: _skipMeasurement(context, number.format(recap.skipDelta)),
             ),
           ],
         ),
@@ -832,7 +841,9 @@ class _RediscoveryTrackRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  Icons.play_arrow_rounded,
+                  usesAndroidListening
+                      ? Icons.info_outline_rounded
+                      : Icons.play_arrow_rounded,
                   color: theme.colorScheme.primary,
                 ),
               ),

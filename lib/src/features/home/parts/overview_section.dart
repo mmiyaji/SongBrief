@@ -260,7 +260,10 @@ class _OverviewPanel extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final signalTiles = _OverviewSignals(
-            hours: _hoursLabel(overview.totalListeningSeconds),
+            hours: _listeningHoursValue(
+              context,
+              overview.totalListeningSeconds,
+            ),
             skips: number.format(nativeOverview.totalSkipCount),
             skipRate: '${skipRate.toStringAsFixed(1)}%',
           );
@@ -401,18 +404,18 @@ class _OverviewSignals extends StatelessWidget {
     final tiles = [
       _SignalTile(
         icon: Icons.schedule,
-        label: _t(context, 'Hours', '時間'),
+        label: _listeningTimeLabel(context, _t(context, 'Hours', '時間')),
         value: hours,
       ),
       _SignalTile(
         icon: Icons.fast_forward,
         label: _t(context, 'Skips', 'スキップ'),
-        value: skips,
+        value: _skipMeasurement(context, skips),
       ),
       _SignalTile(
         icon: Icons.speed,
         label: _t(context, 'Skip rate', 'スキップ率'),
-        value: skipRate,
+        value: _skipMeasurement(context, skipRate),
       ),
     ];
 
@@ -507,7 +510,8 @@ class _SnapshotStatusPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final syncState = ref.watch(listeningHistorySyncStateProvider);
-    final cloudSyncEnabled = ref.watch(snapshotCloudSyncProvider);
+    final cloudSyncEnabled =
+        !usesAndroidListening && ref.watch(snapshotCloudSyncProvider);
     final onSync = isDemo || syncState.isSyncing
         ? null
         : () => ref
@@ -549,7 +553,15 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                       if (!historyPending) ...[
                         const SizedBox(height: 3),
                         Text(
-                          isDemo
+                          usesAndroidListening
+                              ? _t(
+                                  context,
+                                  'Daily summaries appear after a play is recorded and SongBrief is refreshed.',
+                                  '再生が記録され、SongBriefを更新すると日次集計が表示されます。',
+                                  zh: '记录播放并刷新 SongBrief 后会显示每日汇总。',
+                                  ko: '재생을 기록하고 SongBrief를 새로고침하면 일일 요약이 표시됩니다.',
+                                )
+                              : isDemo
                               ? _t(
                                   context,
                                   'Available after iOS Music access is granted.',
@@ -678,9 +690,12 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                 ),
                 _SnapshotMetric(
                   label: _t(context, 'New skips', 'スキップ回数'),
-                  value: delta == null && history.previous != null
-                      ? '—'
-                      : '+${number.format(delta?.totalSkipDelta ?? 0)}',
+                  value: _skipMeasurement(
+                    context,
+                    delta == null && history.previous != null
+                        ? '—'
+                        : '+${number.format(delta?.totalSkipDelta ?? 0)}',
+                  ),
                 ),
               ];
 
@@ -769,7 +784,15 @@ class _SnapshotSyncStatusLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final result = state.result;
-    final syncLabel = !cloudSyncEnabled
+    final syncLabel = usesAndroidListening
+        ? _t(
+            context,
+            'Saved on this device',
+            'この端末に保存',
+            zh: '保存在此设备',
+            ko: '이 기기에 저장됨',
+          )
+        : !cloudSyncEnabled
         ? _t(context, 'iCloud sync off', 'iCloud同期オフ')
         : state.isSyncing
         ? _t(context, 'Syncing with iCloud', 'iCloudと同期中')
@@ -790,6 +813,8 @@ class _SnapshotSyncStatusLine extends StatelessWidget {
         Icon(
           warning
               ? Icons.history_toggle_off_rounded
+              : usesAndroidListening
+              ? Icons.storage_outlined
               : cloudSyncEnabled
               ? Icons.cloud_outlined
               : Icons.cloud_off_outlined,
@@ -1281,13 +1306,16 @@ class _SummaryGrid extends StatelessWidget {
       ),
       _SummaryValue(
         icon: Icons.schedule,
-        label: _t(context, 'Hours', '時間'),
-        value: _hoursLabel(overview.totalListeningSeconds),
+        label: _listeningTimeLabel(context, _t(context, 'Hours', '時間')),
+        value: _listeningHoursValue(context, overview.totalListeningSeconds),
         onTap: overview.tracks.isEmpty
             ? null
             : () => _showTrackGroupSheet(
                 context,
-                title: _t(context, 'Listening time', '再生時間'),
+                title: _listeningTimeLabel(
+                  context,
+                  _t(context, 'Listening time', '再生時間'),
+                ),
                 subtitle: _t(
                   context,
                   'Songs sorted by total listening time',

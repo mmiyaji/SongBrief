@@ -1171,6 +1171,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     String trackId, {
     required String analyticsAction,
   }) async {
+    if (usesAndroidListening) return;
     final previous = state;
     state = PlaybackState(
       activeTrackId: trackId,
@@ -1212,6 +1213,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> play() async {
+    if (usesAndroidListening) return;
     final previous = state;
     state = previous.copyWith(isBusy: true);
     try {
@@ -1231,6 +1233,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> pause() async {
+    if (usesAndroidListening) return;
     final previous = state;
     state = previous.copyWith(isBusy: true);
     try {
@@ -1268,6 +1271,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     bool keepPlaying = true,
     required String analyticsAction,
   }) async {
+    if (usesAndroidListening) return;
     final previous = state;
     state = previous.copyWith(isBusy: true);
     try {

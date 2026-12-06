@@ -336,6 +336,11 @@ class _LibrarySearchPanel extends StatelessWidget {
                   ),
                 ),
                 items: _LibrarySortMode.values
+                    .where(
+                      (value) =>
+                          !usesAndroidListening ||
+                          value != _LibrarySortMode.skips,
+                    )
                     .map(
                       (value) => DropdownMenuItem<_LibrarySortMode>(
                         value: value,
@@ -545,7 +550,10 @@ class _LibraryTrackRow extends ConsumerWidget {
                           ),
                           _MiniStatLabel(
                             icon: Icons.fast_forward_rounded,
-                            value: number.format(track.skipCount),
+                            value: _skipMeasurement(
+                              context,
+                              number.format(track.skipCount),
+                            ),
                           ),
                         ],
                         _MiniStatLabel(
@@ -583,7 +591,7 @@ class _LibraryTrackRow extends ConsumerWidget {
                   ),
                   icon: const Icon(Icons.open_in_new_rounded),
                 )
-              else
+              else if (!usesAndroidListening)
                 IconButton.filledTonal(
                   onPressed: busy
                       ? null

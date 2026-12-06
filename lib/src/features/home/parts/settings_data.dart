@@ -390,7 +390,15 @@ String _snapshotDeletionActionTitle(
   _SnapshotDeletionAction action,
 ) {
   if (action == _SnapshotDeletionAction.deleteAll) {
-    return _t(context, 'Delete all records', 'すべての記録を削除');
+    return usesAndroidListening
+        ? _t(
+            context,
+            'Delete all daily summaries',
+            'すべての日次集計を削除',
+            zh: '删除所有每日汇总',
+            ko: '모든 일일 요약 삭제',
+          )
+        : _t(context, 'Delete all records', 'すべての記録を削除');
   }
   return _snapshotRetentionLabel(context, action.retention!);
 }
@@ -516,6 +524,15 @@ String _snapshotDeletionActionSubtitle(
 ) {
   final number = _numberFormat(context);
   if (action == _SnapshotDeletionAction.deleteAll) {
+    if (usesAndroidListening) {
+      return _t(
+        context,
+        'Delete daily summaries used for trends and recaps. Individual play counts are stored separately.',
+        '推移や振り返りに使う日次集計を削除します。曲ごとの再生回数は別に保存されています。',
+        zh: '删除用于趋势和回顾的每日汇总。各歌曲的播放次数单独保存。',
+        ko: '추세와 요약에 사용하는 일일 요약을 삭제합니다. 곡별 재생 횟수는 별도로 저장됩니다.',
+      );
+    }
     return _t(
       context,
       'Delete all daily records and saved plays from outside your library.',
@@ -664,13 +681,21 @@ Future<void> _showListeningRecordManagementSheet(
             icon: Icons.calendar_month_outlined,
             children: [
               Text(
-                _t(
-                  context,
-                  'Choose how long to keep daily records, or delete all saved listening records from SongBrief.',
-                  '日々の記録を残す期間を選ぶか、SongBriefに保存した聴取記録をすべて削除できます。',
-                  zh: '选择每日记录的保留期限，或删除 SongBrief 中的全部收听记录。',
-                  ko: '일일 기록의 보관 기간을 선택하거나 SongBrief에 저장된 모든 청취 기록을 삭제할 수 있습니다.',
-                ),
+                usesAndroidListening
+                    ? _t(
+                        context,
+                        'Choose how long to keep daily summaries or delete them all.',
+                        '日次集計の保存期間を選ぶか、日次集計をすべて削除します。',
+                        zh: '选择每日汇总的保存期限，或删除全部汇总。',
+                        ko: '일일 요약의 보관 기간을 선택하거나 모두 삭제합니다.',
+                      )
+                    : _t(
+                        context,
+                        'Choose how long to keep daily records, or delete all saved listening records from SongBrief.',
+                        '日々の記録を残す期間を選ぶか、SongBriefに保存した聴取記録をすべて削除できます。',
+                        zh: '选择每日记录的保留期限，或删除 SongBrief 中的全部收听记录。',
+                        ko: '일일 기록의 보관 기간을 선택하거나 SongBrief에 저장된 모든 청취 기록을 삭제할 수 있습니다.',
+                      ),
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.w600,
@@ -819,10 +844,14 @@ Future<void> _clearSnapshotHistory(BuildContext context, WidgetRef ref) async {
       context,
       _t(
         context,
-        'Deleted saved listening records from this device.',
-        'この端末に保存した聴取記録を削除しました。',
-        zh: '已删除此设备上保存的收听记录。',
-        ko: '이 기기에 저장된 청취 기록을 삭제했습니다.',
+        usesAndroidListening
+            ? 'Deleted the daily summaries from this device.'
+            : 'Deleted saved listening records from this device.',
+        usesAndroidListening ? 'この端末の日次集計を削除しました。' : 'この端末に保存した聴取記録を削除しました。',
+        zh: usesAndroidListening ? '已删除此设备上的每日汇总。' : '已删除此设备上保存的收听记录。',
+        ko: usesAndroidListening
+            ? '이 기기의 일일 요약을 삭제했습니다.'
+            : '이 기기에 저장된 청취 기록을 삭제했습니다.',
       ),
     );
   } on Object {

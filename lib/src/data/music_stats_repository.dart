@@ -138,7 +138,7 @@ class MusicStatsRepository {
 
   Future<List<LibraryTrack>> fetchRecentlyPlayedTracks() async {
     final client = _client;
-    if (!_isIosMusicRuntime || client is! RecentlyPlayedMusicLibraryClient) {
+    if (!_hasMusicDataRuntime || client is! RecentlyPlayedMusicLibraryClient) {
       return const [];
     }
     return (await (client as RecentlyPlayedMusicLibraryClient)
@@ -180,7 +180,7 @@ class MusicStatsRepository {
     LibraryLoadProgressCallback? onProgress,
     void Function(MusicStatsState state)? onOverviewReady,
   }) async {
-    if (!_isIosMusicRuntime) {
+    if (!_hasMusicDataRuntime) {
       return _buildDemoState(MusicLibraryAuthorizationStatus.unsupported);
     }
 
@@ -248,7 +248,7 @@ class MusicStatsRepository {
 
     if (tracks.isEmpty) stages.remove(LibraryLoadStage.savingSnapshot);
     if (snapshotRecordingEnabled) {
-      await _client.scheduleSnapshotRefresh();
+      await ensureSnapshotRefreshScheduled();
     }
     trackCount = tracks.length;
     report(LibraryLoadStage.buildingOverview);
@@ -317,7 +317,7 @@ class MusicStatsRepository {
   }
 
   Future<bool> openAppSettings() {
-    if (!_isIosMusicRuntime) {
+    if (!_hasMusicDataRuntime) {
       return Future.value(false);
     }
     return _client.openAppSettings();
@@ -376,7 +376,7 @@ class MusicStatsRepository {
     if (!snapshotRecordingEnabled) {
       return _snapshotRepository.loadHistory();
     }
-    if (!_isIosMusicRuntime || overview.isDemo) {
+    if (!_hasMusicDataRuntime || overview.isDemo) {
       return Future.value(SnapshotHistory.empty);
     }
     return _snapshotRepository.recordSnapshot(
@@ -787,6 +787,8 @@ class SnapshotCloudDeletionException implements Exception {
   @override
   String toString() => 'Snapshot cloud deletion failed: ${status.name}';
 }
+
+bool get _hasMusicDataRuntime => _isIosMusicRuntime || usesAndroidListening;
 
 bool get _isIosMusicRuntime {
   return !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;

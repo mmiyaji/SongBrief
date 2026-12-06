@@ -6,8 +6,8 @@ trends.
 
 The iOS app reads Music library metadata through a Swift
 `MPMediaLibrary`/`MPMediaQuery` bridge and renders the experience in Flutter.
-Non-iOS platforms use sample data so the dashboard can be developed and reviewed
-without an iPhone attached.
+Android records observed playback after notification access is granted.
+Desktop and web use sample data so the dashboard can be reviewed without a phone.
 
 ## Release Status
 
@@ -82,6 +82,21 @@ library play counts, skip counts, and last played dates. The native bridge uses
 
 This does not reconstruct every historical play event. It reads the counters
 that iOS exposes and can later store snapshots to calculate day-by-day deltas.
+
+## Android Notes
+
+Grant notification access in Android settings to track playback from Apple Music,
+Spotify, and YouTube Music. Android can deliver media-session callbacks while
+SongBrief is in the background, including when the screen is off. The listener
+uses these callbacks without polling, wake locks, or a foreground service.
+Notification text is not read.
+
+A play counts after 30 seconds of observed playback or half the reported track
+duration, whichever comes first. It is stored locally when a pause, stop, or
+track change is observed. Records begin after access is granted. Force-stopping
+SongBrief or device-specific background restrictions can interrupt recording.
+The existing dashboard uses these cumulative counts for rankings and saves
+daily snapshots when it is refreshed. Android does not track skip counts.
 
 ## Daily Snapshot Notes
 

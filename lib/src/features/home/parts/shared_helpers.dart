@@ -498,26 +498,38 @@ class _EmptyLibraryPanel extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _t(
-                        context,
-                        'No Apple Music songs are available yet.',
-                        'Apple Musicの曲をまだ利用できません。',
-                        zh: '还没有可用的 Apple Music 歌曲。',
-                        ko: '아직 사용할 수 있는 Apple Music 곡이 없습니다.',
-                      ),
+                      usesAndroidListening
+                          ? _t(
+                              context,
+                              'No plays recorded yet.',
+                              '再生記録はまだありません。',
+                            )
+                          : _t(
+                              context,
+                              'No Apple Music songs are available yet.',
+                              'Apple Musicの曲をまだ利用できません。',
+                              zh: '还没有可用的 Apple Music 歌曲。',
+                              ko: '아직 사용할 수 있는 Apple Music 곡이 없습니다.',
+                            ),
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w900,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      _t(
-                        context,
-                        'Music access or songs in your Music library are needed for real data. Until then, you can preview SongBrief with temporary demo data.',
-                        '実データの表示には、ミュージックアクセスまたはミュージックライブラリ内の曲が必要です。それまでは、一時的なデモデータでSongBriefを試せます。',
-                        zh: '显示真实数据需要音乐访问权限或音乐资料库中的歌曲。在此之前，你可以使用临时演示数据预览 SongBrief。',
-                        ko: '실제 데이터를 표시하려면 음악 접근 권한 또는 음악 보관함의 곡이 필요합니다. 그전까지는 임시 데모 데이터로 SongBrief를 미리 볼 수 있습니다.',
-                      ),
+                      usesAndroidListening
+                          ? _t(
+                              context,
+                              'After allowing notification access, play music in Apple Music, Spotify, or YouTube Music. SongBrief counts a play after 30 seconds or half the track, whichever comes first, when you pause or change tracks.',
+                              '通知へのアクセスを許可し、Apple Music、Spotify、YouTube Musicで曲を再生してください。30秒または曲の半分の短い方に達した再生を、一時停止や曲の切り替え時に記録します。',
+                            )
+                          : _t(
+                              context,
+                              'Music access or songs in your Music library are needed for real data. Until then, you can preview SongBrief with temporary demo data.',
+                              '実データの表示には、ミュージックアクセスまたはミュージックライブラリ内の曲が必要です。それまでは、一時的なデモデータでSongBriefを試せます。',
+                              zh: '显示真实数据需要音乐访问权限或音乐资料库中的歌曲。在此之前，你可以使用临时演示数据预览 SongBrief。',
+                              ko: '실제 데이터를 표시하려면 음악 접근 권한 또는 음악 보관함의 곡이 필요합니다. 그전까지는 임시 데모 데이터로 SongBrief를 미리 볼 수 있습니다.',
+                            ),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w600,
@@ -1856,17 +1868,18 @@ List<_SmartListDefinition> _smartListsFor(
       emptyLabel: _t(context, 'No dormant favorites', '該当する曲はありません'),
       tracks: sleepingFavorites,
     ),
-    _SmartListDefinition(
-      icon: Icons.trending_down_rounded,
-      title: _t(context, 'High skip rate', 'スキップ率が高い曲'),
-      subtitle: _t(
-        context,
-        'Songs with repeated skips versus plays',
-        '再生に対してスキップが目立つ曲',
+    if (!usesAndroidListening)
+      _SmartListDefinition(
+        icon: Icons.trending_down_rounded,
+        title: _t(context, 'High skip rate', 'スキップ率が高い曲'),
+        subtitle: _t(
+          context,
+          'Songs with repeated skips versus plays',
+          '再生に対してスキップが目立つ曲',
+        ),
+        emptyLabel: _t(context, 'No high-skip songs', '該当する曲はありません'),
+        tracks: highSkipRate,
       ),
-      emptyLabel: _t(context, 'No high-skip songs', '該当する曲はありません'),
-      tracks: highSkipRate,
-    ),
     _SmartListDefinition(
       icon: Icons.radio_button_unchecked_rounded,
       title: _t(context, 'Underplayed', '未再生・低再生'),
@@ -2277,6 +2290,29 @@ class _GroupSummaryValue {
 }
 
 const _fallbackAppVersionLabel = '1.0.1+2';
+
+String _skipMeasurement(BuildContext context, String value) =>
+    usesAndroidListening
+    ? _t(context, 'Not tracked', '未計測', zh: '未记录', ko: '측정 안 함')
+    : value;
+
+String _listeningTimeLabel(BuildContext context, String label) =>
+    usesAndroidListening
+    ? _t(
+        context,
+        'Estimated listening time',
+        '推計聴取時間',
+        zh: '预计收听时间',
+        ko: '추정 청취 시간',
+      )
+    : label;
+
+String _listeningHoursValue(BuildContext context, int listeningSeconds) {
+  final hours = _hoursLabel(listeningSeconds);
+  return usesAndroidListening
+      ? _t(context, '$hours h', '$hours時間', zh: '$hours 小时', ko: '$hours시간')
+      : hours;
+}
 
 String _hoursLabel(int listeningSeconds) {
   final hours = listeningSeconds / 3600;

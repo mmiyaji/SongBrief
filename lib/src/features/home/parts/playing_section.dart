@@ -459,7 +459,7 @@ class _HeroTrackPanel extends ConsumerWidget {
     final links = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _OpenInAppleMusicButton(track: track),
+        if (!usesAndroidListening) _OpenInAppleMusicButton(track: track),
         _SearchWebButton(
           query: _trackWebSearchQuery(track),
           subject: track.title,
@@ -473,7 +473,8 @@ class _HeroTrackPanel extends ConsumerWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           if (overlay) {
-            final controlsOverArtwork = constraints.maxWidth >= 250;
+            final controlsOverArtwork =
+                !usesAndroidListening && constraints.maxWidth >= 250;
             return Column(
               key: const ValueKey('phone-playing-overlay'),
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -569,7 +570,7 @@ class _HeroTrackPanel extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                if (!controlsOverArtwork) controls,
+                if (!usesAndroidListening && !controlsOverArtwork) controls,
                 links,
                 const SizedBox(height: 12),
                 statStrip,
@@ -606,7 +607,7 @@ class _HeroTrackPanel extends ConsumerWidget {
                         ...metadata(largeTitle: wide),
                         if (controlsBesideArt) ...[
                           const SizedBox(height: 8),
-                          controls,
+                          if (!usesAndroidListening) controls,
                           links,
                         ],
                       ],
@@ -616,7 +617,7 @@ class _HeroTrackPanel extends ConsumerWidget {
               ),
               if (!controlsBesideArt) ...[
                 const SizedBox(height: 8),
-                controls,
+                if (!usesAndroidListening) controls,
                 links,
               ],
               const SizedBox(height: 12),
@@ -671,7 +672,10 @@ class _HeroStatStrip extends ConsumerWidget {
             child: _HeroStat(
               icon: Icons.fast_forward_rounded,
               label: _t(context, 'Skips', 'スキップ'),
-              value: _skipCountLabel(context, track.skipCount),
+              value: _skipMeasurement(
+                context,
+                _skipCountLabel(context, track.skipCount),
+              ),
               color: theme.colorScheme.onSurface,
               onTap: () => _focusTrackInRanking(context, ref, track),
             ),
@@ -1462,38 +1466,40 @@ class _TrackActionSheet extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: playback.isBusy
-                ? null
-                : () {
-                    Navigator.of(context).pop();
-                    ref
-                        .read(playbackControllerProvider.notifier)
-                        .toggleTrack(track.id);
-                  },
-            icon: Icon(
-              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+          if (!usesAndroidListening) ...[
+            FilledButton.icon(
+              onPressed: playback.isBusy
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      ref
+                          .read(playbackControllerProvider.notifier)
+                          .toggleTrack(track.id);
+                    },
+              icon: Icon(
+                isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              ),
+              label: Text(
+                isPlaying
+                    ? _t(context, 'Pause', '一時停止')
+                    : _t(context, 'Play', '再生'),
+              ),
             ),
-            label: Text(
-              isPlaying
-                  ? _t(context, 'Pause', '一時停止')
-                  : _t(context, 'Play', '再生'),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: playback.isBusy
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      ref
+                          .read(playbackControllerProvider.notifier)
+                          .restartTrack(track.id);
+                    },
+              icon: const Icon(Icons.replay_rounded),
+              label: Text(_playFromBeginningLabel(context)),
             ),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: playback.isBusy
-                ? null
-                : () {
-                    Navigator.of(context).pop();
-                    ref
-                        .read(playbackControllerProvider.notifier)
-                        .restartTrack(track.id);
-                  },
-            icon: const Icon(Icons.replay_rounded),
-            label: Text(_playFromBeginningLabel(context)),
-          ),
-          const SizedBox(height: 10),
+            const SizedBox(height: 10),
+          ],
           OutlinedButton.icon(
             onPressed: () {
               Navigator.of(context).pop();
@@ -1611,9 +1617,9 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
                 ),
               ),
               const SizedBox(height: 18),
-              _PlaybackControls(track: track),
+              if (!usesAndroidListening) _PlaybackControls(track: track),
               const SizedBox(height: 10),
-              _OpenInAppleMusicButton(track: track),
+              if (!usesAndroidListening) _OpenInAppleMusicButton(track: track),
               _SearchWebButton(
                 query: _trackWebSearchQuery(track),
                 subject: track.title,
@@ -1960,12 +1966,15 @@ class _TrackGroupSummary extends StatelessWidget {
                 ko: '건너뛰기 (보관함)',
               )
             : _t(context, 'Skips', 'スキップ'),
-        value: _numberFormat(context).format(totalSkipCount),
+        value: _skipMeasurement(
+          context,
+          _numberFormat(context).format(totalSkipCount),
+        ),
       ),
       _GroupSummaryValue(
         icon: Icons.schedule_rounded,
-        label: _t(context, 'Hours', '時間'),
-        value: _hoursLabel(totalListeningSeconds),
+        label: _listeningTimeLabel(context, _t(context, 'Hours', '時間')),
+        value: _listeningHoursValue(context, totalListeningSeconds),
       ),
       _GroupSummaryValue(
         icon: Icons.leaderboard_rounded,
@@ -2372,9 +2381,9 @@ class _NowTrackCopy extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 18),
-        _PlaybackControls(track: track),
+        if (!usesAndroidListening) _PlaybackControls(track: track),
         const SizedBox(height: 10),
-        _OpenInAppleMusicButton(track: track),
+        if (!usesAndroidListening) _OpenInAppleMusicButton(track: track),
         _SearchWebButton(
           query: _trackWebSearchQuery(track),
           subject: track.title,
@@ -2710,7 +2719,10 @@ class _TrackDetailsPanel extends ConsumerWidget {
               _TrackStatCard(
                 icon: Icons.fast_forward_outlined,
                 label: _t(context, 'Skips', 'スキップ'),
-                value: _skipCountLabel(context, track.skipCount),
+                value: _skipMeasurement(
+                  context,
+                  _skipCountLabel(context, track.skipCount),
+                ),
                 onTap: () => _focusTrackInRanking(
                   context,
                   ref,
