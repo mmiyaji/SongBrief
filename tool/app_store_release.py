@@ -12,9 +12,17 @@ from urllib.request import Request, urlopen
 import jwt
 
 WHATS_NEW = {
-    "ja": "一部の同期環境で、同じ再生が重複してカウントされる問題を修正しました。\nアプリの動作の安定性を向上しました。",
-    "en-US": "Fixed an issue that could count the same play more than once in some sync setups.\nImproved app stability.",
+    "1.2.10": {
+        "ja": "一部の同期環境で、同じ再生が重複してカウントされる問題を修正しました。\nアプリの動作の安定性を向上しました。",
+        "en-US": "Fixed an issue that could count the same play more than once in some sync setups.\nImproved app stability.",
+    },
+    "1.2.11": {
+        "ja": "複数の端末で同期した再生が重複して数えられたり、同じ名前の別の曲の再生が数えられなかったりする問題を修正しました。\n起動時の画面の切り替えを改善しました。",
+        "en-US": "Fixed play counts that could be duplicated across synced devices or missed for separate tracks with the same title.\nImproved the transition from the launch screen to the app.",
+    },
 }
+
+MANUAL_RELEASE = "MANUAL"
 
 
 class AppStoreAPI:
@@ -84,6 +92,9 @@ def version_summary(api, version):
 
 
 def prepare_release(api, versions, version_name, build_number):
+    notes = WHATS_NEW.get(version_name)
+    if not notes:
+        raise RuntimeError("Release notes are not configured for this version.")
     if not build_number:
         raise RuntimeError("An explicit RELEASE_BUILD_NUMBER is required.")
     builds = api.request("builds", **{
@@ -101,9 +112,11 @@ def prepare_release(api, versions, version_name, build_number):
         raise RuntimeError("The selected build must be valid and unexpired.")
     target = next((item for item in versions if item["attributes"]["versionString"] == version_name), None)
     if target and target["attributes"]["appStoreState"] in (
-        "WAITING_FOR_REVIEW", "IN_REVIEW", "PENDING_APPLE_RELEASE", "READY_FOR_SALE",
+        "WAITING_FOR_REVIEW", "IN_REVIEW", "PENDING_APPLE_RELEASE", "PENDING_DEVELOPER_RELEASE", "READY_FOR_SALE",
     ):
         summary = version_summary(api, target)
+        if summary["state"] != "READY_FOR_SALE" and summary["releaseType"] != MANUAL_RELEASE:
+            raise RuntimeError("The existing submission is not configured for manual release.")
         if summary["build"] != build_number:
             raise RuntimeError("The existing submitted version uses a different build.")
         return target, summary
@@ -119,36 +132,36 @@ def prepare_release(api, versions, version_name, build_number):
         target = api.request("appStoreVersions", method="POST", data={"data": {
             "type": "appStoreVersions",
             "attributes": {"platform": "IOS", "versionString": version_name,
-                           "releaseType": "AFTER_APPROVAL",
+                           "releaseType": MANUAL_RELEASE,
                            "copyright": previous["attributes"]["copyright"]},
             "relationships": {"app": {"data": {"type": "apps", "id": api.app_id}}},
         }})["data"]
     version_id = target["id"]
     api.request(f"appStoreVersions/{version_id}", method="PATCH", data={"data": {
         "type": "appStoreVersions", "id": version_id,
-        "attributes": {"releaseType": "AFTER_APPROVAL"},
+        "attributes": {"releaseType": MANUAL_RELEASE},
     }})
     api.request(f"appStoreVersions/{version_id}/relationships/build", method="PATCH", data={
         "data": {"type": "builds", "id": build["id"]},
     })
     locales = api.request(f"appStoreVersions/{version_id}/appStoreVersionLocalizations", limit=200)["data"]
-    if {locale["attributes"]["locale"] for locale in locales} != set(WHATS_NEW):
+    if {locale["attributes"]["locale"] for locale in locales} != set(notes):
         raise RuntimeError("Localized metadata must contain the existing Japanese and English locales.")
     for locale in locales:
         api.request(f"appStoreVersionLocalizations/{locale['id']}", method="PATCH", data={"data": {
             "type": "appStoreVersionLocalizations", "id": locale["id"],
-            "attributes": {"whatsNew": WHATS_NEW[locale["attributes"]["locale"]]},
+            "attributes": {"whatsNew": notes[locale["attributes"]["locale"]]},
         }})
     target = api.request(f"appStoreVersions/{version_id}")["data"]
     summary = version_summary(api, target)
-    if summary["build"] != build_number or summary["releaseType"] != "AFTER_APPROVAL":
-        raise RuntimeError("Build or automatic release setting could not be verified.")
+    if summary["build"] != build_number or summary["releaseType"] != MANUAL_RELEASE:
+        raise RuntimeError("Build or manual release setting could not be verified.")
     if not summary["hasReviewContact"]:
         raise RuntimeError("Review contact details were not inherited; preparation is incomplete.")
     for locale in summary["localizations"]:
         if not locale["hasDescription"] or not locale["screenshotSets"]:
             raise RuntimeError("Existing description/screenshots were not inherited.")
-        if locale["whatsNew"] != WHATS_NEW[locale["locale"]]:
+        if locale["whatsNew"] != notes[locale["locale"]]:
             raise RuntimeError("Release notes could not be verified.")
     return target, summary
 
@@ -156,7 +169,7 @@ def prepare_release(api, versions, version_name, build_number):
 def submit_release(api, target):
     version_id = target["id"]
     if target["attributes"]["appStoreState"] in (
-        "WAITING_FOR_REVIEW", "IN_REVIEW", "PENDING_APPLE_RELEASE", "READY_FOR_SALE",
+        "WAITING_FOR_REVIEW", "IN_REVIEW", "PENDING_APPLE_RELEASE", "PENDING_DEVELOPER_RELEASE", "READY_FOR_SALE",
     ):
         return {"alreadySubmitted": True, "versionState": target["attributes"]["appStoreState"]}
     submissions = api.request(f"apps/{api.app_id}/reviewSubmissions", limit=200)["data"]
@@ -204,7 +217,7 @@ def main():
     api = AppStoreAPI()
     version_name = next(
         line.split(":", 1)[1].strip().split("+")[0]
-        for line in Path("pubspec.yaml").read_text().splitlines()
+        for line in Path("pubspec.yaml").read_text(encoding="utf-8").splitlines()
         if line.startswith("version:")
     )
     versions = api.request(f"apps/{api.app_id}/appStoreVersions", **{
@@ -217,7 +230,7 @@ def main():
         if action == "submit":
             screenshot_manifest = Path("store_assets") / f"v{version_name}" / "upload-manifest.json"
             if screenshot_manifest.exists() and target["attributes"]["appStoreState"] not in (
-                "WAITING_FOR_REVIEW", "IN_REVIEW", "PENDING_APPLE_RELEASE", "READY_FOR_SALE",
+                "WAITING_FOR_REVIEW", "IN_REVIEW", "PENDING_APPLE_RELEASE", "PENDING_DEVELOPER_RELEASE", "READY_FOR_SALE",
             ):
                 from app_store_screenshots import read_manifest, verify_uploaded
                 manifest = read_manifest(screenshot_manifest)

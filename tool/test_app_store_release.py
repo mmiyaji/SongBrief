@@ -1,6 +1,6 @@
 import unittest
 
-from app_store_release import prepare_release, submit_release
+from app_store_release import MANUAL_RELEASE, WHATS_NEW, prepare_release, submit_release
 
 
 class FakeAPI:
@@ -27,17 +27,65 @@ class ReleaseGuardTests(unittest.TestCase):
             ("GET", "builds/build/preReleaseVersion"): {"attributes": {"version": "1.0.2", "platform": "IOS"}},
         })
         with self.assertRaisesRegex(RuntimeError, "matching"):
-            prepare_release(api, [], "1.0.3", "123")
+            prepare_release(api, [], "1.2.11", "123")
         self.assertEqual(api.writes, [])
 
     def test_invalid_build_is_not_attached(self):
         api = FakeAPI({
             ("GET", "builds"): [{"id": "build", "attributes": {"processingState": "PROCESSING"}}],
-            ("GET", "builds/build/preReleaseVersion"): {"attributes": {"version": "1.0.3", "platform": "IOS"}},
+            ("GET", "builds/build/preReleaseVersion"): {"attributes": {"version": "1.2.11", "platform": "IOS"}},
         })
         with self.assertRaisesRegex(RuntimeError, "valid and unexpired"):
-            prepare_release(api, [], "1.0.3", "123")
+            prepare_release(api, [], "1.2.11", "123")
         self.assertEqual(api.writes, [])
+
+    def test_unconfigured_version_writes_nothing(self):
+        api = FakeAPI({})
+        with self.assertRaisesRegex(RuntimeError, "not configured"):
+            prepare_release(api, [], "9.9.9", "123")
+        self.assertEqual(api.writes, [])
+
+    def test_new_draft_uses_manual_release_and_version_specific_notes(self):
+        version = target()
+        version["attributes"].update({"versionString": "1.2.11", "releaseType": MANUAL_RELEASE})
+        previous = {"attributes": {"appStoreState": "READY_FOR_SALE", "versionString": "1.2.10",
+                                   "copyright": "SongBrief"}}
+        locales = [
+            {"id": locale, "attributes": {"locale": locale, "description": "Existing description",
+                                          "whatsNew": note}}
+            for locale, note in WHATS_NEW["1.2.11"].items()
+        ]
+        api = FakeAPI({
+            ("GET", "builds"): [{"id": "build", "attributes": {"processingState": "VALID", "version": "123"}}],
+            ("GET", "builds/build/preReleaseVersion"): {"attributes": {"version": "1.2.11", "platform": "IOS"}},
+            ("POST", "appStoreVersions"): version,
+            ("PATCH", "appStoreVersions/version"): version,
+            ("PATCH", "appStoreVersions/version/relationships/build"): None,
+            ("GET", "appStoreVersions/version"): version,
+            ("GET", "appStoreVersions/version/build"): {"attributes": {"version": "123"}},
+            ("GET", "appStoreVersions/version/appStoreVersionLocalizations"): locales,
+            ("GET", "appStoreVersions/version/appStoreReviewDetail"): {
+                "attributes": dict.fromkeys(("contactFirstName", "contactLastName", "contactEmail", "contactPhone"), "fixture")
+            },
+            **{("GET", f"appStoreVersionLocalizations/{item['id']}/appScreenshotSets"): [
+                {"attributes": {"screenshotDisplayType": "APP_IPHONE_67"}}
+            ] for item in locales},
+            **{("PATCH", f"appStoreVersionLocalizations/{item['id']}"): item for item in locales},
+        })
+
+        _, summary = prepare_release(api, [previous], "1.2.11", "123")
+
+        self.assertEqual(summary["state"], "PREPARE_FOR_SUBMISSION")
+        self.assertEqual(summary["releaseType"], "MANUAL")
+        self.assertEqual(api.writes[0][2]["data"]["attributes"]["releaseType"], "MANUAL")
+        self.assertEqual(api.writes[1][2]["data"]["attributes"]["releaseType"], "MANUAL")
+        self.assertEqual(
+            {path.rsplit("/", 1)[1]: data["data"]["attributes"]["whatsNew"]
+             for method, path, data in api.writes if path.startswith("appStoreVersionLocalizations/")},
+            WHATS_NEW["1.2.11"],
+        )
+        self.assertFalse(any("reviewSubmission" in path or "ReleaseRequest" in path
+                             for method, path, data in api.writes))
 
     def test_unrelated_review_items_block_submission(self):
         item = {"relationships": {"appStoreVersion": {"data": {"id": "version"}}}}
@@ -59,6 +107,11 @@ class ReleaseGuardTests(unittest.TestCase):
         self.assertEqual(submit_release(api, target())["state"], "WAITING_FOR_REVIEW")
         self.assertEqual(len(api.writes), 1)
         self.assertTrue(api.writes[0][2]["data"]["attributes"]["submitted"])
+
+    def test_manually_approved_version_is_not_resubmitted(self):
+        api = FakeAPI({})
+        self.assertTrue(submit_release(api, target("PENDING_DEVELOPER_RELEASE"))["alreadySubmitted"])
+        self.assertEqual(api.writes, [])
 
     def test_submitted_version_is_not_submitted_twice(self):
         api = FakeAPI({})
