@@ -475,10 +475,10 @@ class _CounterChange {
 // of interval deltas never exceeds the song's real increase.
 //
 // Incomplete metadata keeps per-ID counting. A song with no more IDs than
-// devices has at most one per device, so all are replicas. More IDs than
-// devices means a library holds the song more than once (for example a local
-// file and an Apple Music copy); then only IDs that recorded the same playback
-// are treated as replicas, and the rest count per ID.
+// devices can be treated as replicas when we have no evidence of distinct
+// entries. When the playback signatures link only a subset, or there are
+// more IDs than devices, count those replica sets together and the other
+// entries separately. The global device estimate is not a per-song bound.
 Iterable<_CounterChange> _counterChanges(
   Map<String, TrackCounterSnapshot> previousTracks,
   Map<String, TrackCounterSnapshot> currentTracks,
@@ -540,7 +540,12 @@ Iterable<_CounterChange> _counterChanges(
           track.id: track,
     };
     final ids = {...baselines.keys, for (final track in group) track.id};
-    if (ids.length <= devices) {
+    final replicaSets = ids.length <= 2 && ids.length <= devices
+        ? const <Set<String>>[]
+        : _replicaSets([...baselines.values, ...group]);
+    final paired = {for (final set in replicaSets) ...set};
+    if (ids.length <= devices &&
+        (paired.isEmpty || paired.length == ids.length)) {
       final change = _sharedCounterChange(
         group,
         baselines,
@@ -550,8 +555,6 @@ Iterable<_CounterChange> _counterChanges(
       if (change != null) yield change;
       continue;
     }
-    final replicaSets = _replicaSets([...baselines.values, ...group]);
-    final paired = {for (final set in replicaSets) ...set};
     perId.addAll(group.where((track) => !paired.contains(track.id)));
     for (final set in replicaSets) {
       final change = _sharedCounterChange(

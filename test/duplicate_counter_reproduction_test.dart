@@ -50,6 +50,22 @@ int plays(DailyLibrarySnapshot previous, DailyLibrarySnapshot current) =>
     )!.totalPlayDelta;
 
 void main() {
+  test('separate same-metadata entries still count independently in a merged library', () {
+    final previous = day(25, [
+      ...library(3),
+      counter('device-a-music', 10, last: DateTime(2026, 11, 24, 12)),
+      counter('device-a-local', 2, last: DateTime(2026, 11, 24, 13)),
+      counter('device-b-music', 10, last: DateTime(2026, 11, 24, 12)),
+    ]);
+    final current = day(26, [
+      ...library(3),
+      counter('device-a-music', 11, last: DateTime(2026, 11, 26, 12)),
+      counter('device-a-local', 3, last: DateTime(2026, 11, 26, 13)),
+      counter('device-b-music', 11, last: DateTime(2026, 11, 26, 12)),
+    ]);
+    expect(plays(previous, current), 2);
+  });
+
   final old = DateTime(2026, 10, 1, 10);
 
   test('a lagging replica catching up is not another play', () {
