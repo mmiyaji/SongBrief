@@ -17,8 +17,8 @@ WHATS_NEW = {
         "en-US": "Fixed an issue that could count the same play more than once in some sync setups.\nImproved app stability.",
     },
     "1.2.11": {
-        "ja": "複数の端末で同期した再生が重複して数えられたり、同じ名前の別の曲の再生が数えられなかったりする問題を修正しました。\n起動時の画面の切り替えを改善しました。",
-        "en-US": "Fixed play counts that could be duplicated across synced devices or missed for separate tracks with the same title.\nImproved the transition from the launch screen to the app.",
+        "ja": "複数の端末で同期した再生が重複して数えられたり、同じ名前の別の曲の再生が数えられなかったりする問題を修正しました。\n起動時の読み込み処理を見直し、アプリの動作の安定性を向上しました。",
+        "en-US": "Fixed play counts that could be duplicated across synced devices or missed for separate tracks with the same title.\nRefined loading at startup and improved app stability.",
     },
 }
 
