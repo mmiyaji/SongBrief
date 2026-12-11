@@ -25,6 +25,7 @@ void main() {
       final observedAt = DateTime(now.year, now.month, now.day, 15, 47);
       final staleAt = observedAt.subtract(const Duration(days: 2));
       final gyakko = _track('gyakko', 'Gyakko', staleAt, 11);
+      final outside = _track('outside', 'History-only song', staleAt, 3);
       final others = [
         for (var index = 0; index < 4; index++)
           _track(
@@ -64,7 +65,7 @@ void main() {
           musicStatsControllerProvider.overrideWith(() => _FixedStats(stats)),
           trackArtworkProvider.overrideWith((ref, id) async => null),
           trackLyricsProvider.overrideWith((ref, id) async => null),
-          visibleOutsideLibraryPlaysProvider.overrideWithValue(const []),
+          visibleOutsideLibraryPlaysProvider.overrideWithValue([outside]),
           appLanguageProvider.overrideWith(_English.new),
         ],
       );
@@ -95,6 +96,37 @@ void main() {
       );
       await tester.ensureVisible(find.text('See all'));
       await tester.tap(find.text('See all'));
+      await tester.pumpAndSettle();
+
+      final sheet = find.byType(BottomSheet);
+      final outsideRow = find.descendant(
+        of: sheet,
+        matching: find.text('History-only song'),
+      );
+      expect(
+        find.descendant(of: sheet, matching: recentRows),
+        findsNWidgets(6),
+      );
+      await tester.ensureVisible(outsideRow);
+      await tester.pumpAndSettle();
+      await tester.tap(outsideRow);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: sheet.last, matching: find.text('At least 3')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: sheet.last,
+          matching: find.text('Search in Apple Music'),
+        ),
+        findsOneWidget,
+      );
+      Navigator.of(tester.element(sheet.last)).pop();
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(sheet)).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Library'));
       await tester.pumpAndSettle();
 
       final libraryRows = find.byWidgetPredicate(

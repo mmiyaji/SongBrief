@@ -22,9 +22,23 @@ void main() {
 
       final nativeBefore = _track('native', 'Library song', 10);
       final nativeAfter = _track('native', 'Library song', 12);
-      final outside = _track('outside', 'Supplemental song', 100);
-      final before = LibraryOverview.fromTracks([nativeBefore], isDemo: false);
-      final after = LibraryOverview.fromTracks([nativeAfter], isDemo: false);
+      final outside = _track(
+        'outside',
+        'Supplemental song',
+        100,
+        artist: 'Outside artist',
+      );
+      final otherTracks = [
+        for (var i = 1; i <= 6; i++) _track('mover-$i', 'Mover $i', 4),
+      ];
+      final before = LibraryOverview.fromTracks([
+        nativeBefore,
+        ...otherTracks,
+      ], isDemo: false);
+      final after = LibraryOverview.fromTracks([
+        nativeAfter,
+        for (final track in otherTracks) track.copyWith(playCount: 5),
+      ], isDemo: false);
       final history = SnapshotHistory.empty
           .withSnapshot(
             DailyLibrarySnapshot.fromOverview(
@@ -55,10 +69,12 @@ void main() {
               () => _FixedHomeSectionController(HomeSection.rankings),
             ),
             musicStatsControllerProvider.overrideWith(_FixedStats.new),
+            trackArtworkProvider.overrideWith((ref, id) async => null),
+            trackLyricsProvider.overrideWith((ref, id) async => null),
             countedOutsideTracksProvider.overrideWith((ref) => [outside]),
             countedListeningOverviewProvider.overrideWith(
               (ref) => LibraryOverview.fromTracks([
-                nativeAfter,
+                ...after.tracks,
                 outside,
               ], isDemo: false),
             ),
@@ -89,6 +105,69 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ranking-info-button')));
       await tester.pumpAndSettle();
       expect(explanation, findsOneWidget);
+
+      final seeAll = find.text('See all 7 songs').first;
+      await tester.ensureVisible(seeAll);
+      await tester.pumpAndSettle();
+      await tester.tap(seeAll);
+      await tester.pumpAndSettle();
+      final sheet = find.byType(BottomSheet);
+      expect(
+        find.descendant(of: sheet, matching: find.text('Period movers')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text('Mover 6')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text('Supplemental song')),
+        findsNothing,
+      );
+      await tester.tap(
+        find.descendant(of: sheet, matching: find.text('Mover 6')),
+      );
+      await tester.pumpAndSettle();
+      final plays = find.descendant(
+        of: sheet.last,
+        matching: find.text('Plays'),
+      );
+      await tester.ensureVisible(plays);
+      await tester.pumpAndSettle();
+      await tester.tap(plays);
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(find.text('Top Songs'), findsOneWidget);
+
+      final outsideSong = find.text('Supplemental song').first;
+      await tester.ensureVisible(outsideSong);
+      await tester.pumpAndSettle();
+      await tester.tap(outsideSong);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: sheet, matching: find.text('At least 100')),
+        findsOneWidget,
+      );
+      Navigator.of(tester.element(sheet)).pop();
+      await tester.pumpAndSettle();
+
+      final artists = find.text('Artists').last;
+      await tester.ensureVisible(artists);
+      await tester.pumpAndSettle();
+      await tester.tap(artists);
+      await tester.pumpAndSettle();
+      final artist = find.text('Outside artist').first;
+      await tester.ensureVisible(artist);
+      await tester.pumpAndSettle();
+      await tester.tap(artist);
+      await tester.pumpAndSettle();
+      final rows = find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_GroupTrackRow',
+      );
+      expect(
+        find.descendant(of: rows, matching: find.text('Supplemental song')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -193,10 +272,15 @@ void main() {
   );
 }
 
-LibraryTrack _track(String id, String title, int plays) => LibraryTrack(
+LibraryTrack _track(
+  String id,
+  String title,
+  int plays, {
+  String artist = 'Artist',
+}) => LibraryTrack(
   id: id,
   title: title,
-  artist: 'Artist',
+  artist: artist,
   albumTitle: 'Album',
   duration: const Duration(minutes: 3),
   playCount: plays,

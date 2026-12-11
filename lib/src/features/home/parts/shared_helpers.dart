@@ -254,7 +254,14 @@ class _RankingRow extends ConsumerWidget {
     final nativeTrack = nativeOverview?.trackById(entry.representativeTrackId);
     final onTap = nativeOverview == null
         ? null
-        : _rankingEntryTapHandler(context, nativeOverview, entry, nativeTrack);
+        : _rankingEntryTapHandler(
+            context,
+            overview,
+            entry,
+            nativeTrack ?? track,
+            isSupplemental:
+                track != null && _isOutsideLibrary(nativeOverview, track),
+          );
 
     return Padding(
       key: rowKey,
@@ -383,13 +390,18 @@ VoidCallback? _rankingEntryTapHandler(
   BuildContext context,
   LibraryOverview overview,
   RankingEntry entry,
-  LibraryTrack? representativeTrack,
-) {
+  LibraryTrack? representativeTrack, {
+  required bool isSupplemental,
+}) {
   return switch (entry.kind) {
     RankingEntryKind.track =>
       representativeTrack == null
           ? null
-          : () => _showTrackDetailSheet(context, representativeTrack),
+          : () => _showTrackDetailSheet(
+              context,
+              representativeTrack,
+              isSupplemental: isSupplemental,
+            ),
     RankingEntryKind.artist => () {
       final tracks = _tracksByArtist(overview, entry.title);
       if (tracks.isEmpty) {
@@ -1124,13 +1136,13 @@ void _focusTrackInRanking(
   BuildContext context,
   WidgetRef ref,
   LibraryTrack track, {
-  bool closeCurrentRoute = false,
+  bool closeAllRoutes = false,
 }) {
   ref.read(rankingScopeProvider.notifier).setScope(RankingScope.tracks);
   ref.read(rankingFocusProvider.notifier).focus(RankingFocus.track(track.id));
   ref.read(homeSectionProvider.notifier).setSection(HomeSection.rankings);
-  if (closeCurrentRoute) {
-    Navigator.of(context).pop();
+  if (closeAllRoutes) {
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 }
 
@@ -1405,10 +1417,9 @@ List<_BreakdownValue> _rankingBreakdownRows(
       .toList(growable: false);
 }
 
-List<_BreakdownValue> _genreBreakdownRows(
+List<_LibraryGroupEntry> _genreBreakdownGroups(
   BuildContext context,
   List<LibraryTrack> tracks,
-  ThemeData theme,
 ) {
   final groups = <String, _LibraryGroupAccumulator>{};
   for (final track in tracks) {
@@ -1429,14 +1440,20 @@ List<_BreakdownValue> _genreBreakdownRows(
         .add(track);
   }
 
-  final values = groups.values.map((group) => group.toEntry()).toList()
-    ..sort((a, b) {
-      final byPlays = b.playCount.compareTo(a.playCount);
-      if (byPlays != 0) {
-        return byPlays;
-      }
-      return b.trackCount.compareTo(a.trackCount);
-    });
+  return groups.values.map((group) => group.toEntry()).toList()..sort((a, b) {
+    final byPlays = b.playCount.compareTo(a.playCount);
+    if (byPlays != 0) {
+      return byPlays;
+    }
+    return b.trackCount.compareTo(a.trackCount);
+  });
+}
+
+List<_BreakdownValue> _genreBreakdownRows(
+  BuildContext context,
+  List<_LibraryGroupEntry> values,
+  ThemeData theme,
+) {
   final visible = values.take(5).toList(growable: false);
   if (visible.isEmpty) {
     return const [];

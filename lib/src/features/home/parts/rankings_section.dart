@@ -354,9 +354,10 @@ class _PeriodRankingSectionState extends State<_PeriodRankingSection> {
       history: widget.history,
       range: _range,
     );
+    final title = _t(context, 'Period movers', '期間別ランキング');
     return _RankingInsightSection(
       icon: Icons.date_range_rounded,
-      title: _t(context, 'Period movers', '期間別ランキング'),
+      title: title,
       subtitle: _t(
         context,
         'Tracks ranked by play-count increases within the selected record range.',
@@ -379,6 +380,7 @@ class _PeriodRankingSectionState extends State<_PeriodRankingSection> {
         },
       ),
       child: _RankingInsightList(
+        title: title,
         overview: widget.overview,
         items: items,
         emptyText: _t(
@@ -403,15 +405,17 @@ class _RisingRankingSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = _risingRankingItems(overview: overview, history: history);
+    final title = _t(context, 'Rising now', '急上昇');
     return _RankingInsightSection(
       icon: Icons.trending_up_rounded,
-      title: _t(context, 'Rising now', '急上昇'),
+      title: title,
       subtitle: _t(
         context,
         'Biggest increases since the previous daily record.',
         '前回の聴取記録から伸びた曲です。',
       ),
       child: _RankingInsightList(
+        title: title,
         overview: overview,
         items: items,
         emptyText: _t(
@@ -439,15 +443,17 @@ class _RediscoveryRankingSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final title = _t(context, 'Rediscovery', '再発見');
     return _RankingInsightSection(
       icon: Icons.history_toggle_off_rounded,
-      title: _t(context, 'Rediscovery', '再発見'),
+      title: title,
       subtitle: _t(
         context,
         'High-play favorites that have been quiet for 90 days or more.',
         '再生回数は多いのに90日以上聴いていない曲です。',
       ),
       child: _RankingInsightList(
+        title: title,
         overview: overview,
         items: items,
         emptyText: _t(
@@ -477,15 +483,17 @@ class _RankMovementSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = _rankMovementItems(overview: overview, history: history);
+    final title = _t(context, 'Rank changes', '順位変動');
     return _RankingInsightSection(
       icon: Icons.swap_vert_rounded,
-      title: _t(context, 'Rank changes', '順位変動'),
+      title: title,
       subtitle: _t(
         context,
         'Largest ranking movements compared with the previous record.',
         '前回の記録時点の順位から大きく動いた曲です。',
       ),
       child: _RankingInsightList(
+        title: title,
         overview: overview,
         items: items,
         emptyText: _t(
@@ -579,8 +587,9 @@ class _RankingInsightSection extends StatelessWidget {
   }
 }
 
-class _RankingInsightList extends ConsumerWidget {
+class _RankingInsightList extends StatelessWidget {
   const _RankingInsightList({
+    required this.title,
     required this.overview,
     required this.items,
     required this.emptyText,
@@ -588,6 +597,7 @@ class _RankingInsightList extends ConsumerWidget {
     required this.detailBuilder,
   });
 
+  final String title;
   final LibraryOverview overview;
   final List<_RankingInsightItem> items;
   final String emptyText;
@@ -596,24 +606,46 @@ class _RankingInsightList extends ConsumerWidget {
   final String Function(BuildContext context, _RankingInsightItem item)
   detailBuilder;
 
+  static const _previewCount = 5;
+
+  Widget _buildRow(BuildContext context, int index) {
+    final item = items[index];
+    return _RankingInsightRow(
+      rank: index + 1,
+      overview: overview,
+      item: item,
+      metric: metricBuilder(context, item),
+      detail: detailBuilder(context, item),
+    );
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     if (items.isEmpty) {
       return _RankingInsightEmpty(text: emptyText);
     }
 
     return Column(
-      children: items.indexed
-          .map(
-            (indexed) => _RankingInsightRow(
-              rank: indexed.$1 + 1,
-              overview: overview,
-              item: indexed.$2,
-              metric: metricBuilder(context, indexed.$2),
-              detail: detailBuilder(context, indexed.$2),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (
+          var index = 0;
+          index < math.min(_previewCount, items.length);
+          index++
+        )
+          _buildRow(context, index),
+        if (items.length > _previewCount)
+          TextButton.icon(
+            onPressed: () => _showSongListSheet(
+              context,
+              title: title,
+              itemCount: items.length,
+              itemBuilder: _buildRow,
             ),
-          )
-          .toList(),
+            icon: const Icon(Icons.list_rounded),
+            label: Text(_seeAllSongsLabel(context, items.length)),
+          ),
+      ],
     );
   }
 }
@@ -743,20 +775,30 @@ class _RankingInsightRow extends ConsumerWidget {
               ],
             ),
           ),
+          if (track != null)
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
         ],
       ),
     );
 
-    final nativeTrack = ref
-        .watch(musicStatsControllerProvider.select((s) => s.value?.overview))
-        ?.trackById(item.trackId);
-    if (nativeTrack == null) {
+    if (track == null) {
       return content;
     }
+    final native = ref.watch(
+      musicStatsControllerProvider.select((s) => s.value?.overview),
+    );
 
     return InkWell(
       borderRadius: BorderRadius.circular(16),
-      onTap: () => _showTrackDetailSheet(context, nativeTrack),
+      onTap: () => _showTrackDetailSheet(
+        context,
+        native?.trackById(item.trackId) ?? track,
+        isSupplemental: native != null && _isOutsideLibrary(native, track),
+      ),
       child: content,
     );
   }
@@ -863,7 +905,7 @@ List<_RankingInsightItem> _periodRankingItems({
   if (delta == null) {
     return const [];
   }
-  return _rankingItemsFromDeltas(overview, delta.trackDeltas).take(5).toList();
+  return _rankingItemsFromDeltas(overview, delta.trackDeltas);
 }
 
 List<_RankingInsightItem> _risingRankingItems({
@@ -874,7 +916,7 @@ List<_RankingInsightItem> _risingRankingItems({
   if (delta == null) {
     return const [];
   }
-  return _rankingItemsFromDeltas(overview, delta.trackDeltas).take(5).toList();
+  return _rankingItemsFromDeltas(overview, delta.trackDeltas);
 }
 
 List<_RankingInsightItem> _rediscoveryRankingItems(LibraryOverview overview) {
@@ -904,9 +946,6 @@ List<_RankingInsightItem> _rediscoveryRankingItems(LibraryOverview overview) {
         value: daysSincePlayed,
       ),
     );
-    if (items.length >= 5) {
-      break;
-    }
   }
   return List.unmodifiable(items);
 }
@@ -955,7 +994,7 @@ List<_RankingInsightItem> _rankMovementItems({
     }
     return (a.currentRank ?? 999999).compareTo(b.currentRank ?? 999999);
   });
-  return List.unmodifiable(items.take(5));
+  return List.unmodifiable(items);
 }
 
 SnapshotDelta? _snapshotDeltaForRange(

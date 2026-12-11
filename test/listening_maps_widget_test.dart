@@ -41,6 +41,83 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('shows the full song ranking for the selected calendar day', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day, 9);
+    final yesterday = DateTime(now.year, now.month, now.day - 1, 9);
+    await _pumpOverview(
+      tester,
+      tracks: [
+        for (var rank = 5; rank >= 1; rank--)
+          _calendarTrack(
+            'today-$rank',
+            'Today Song $rank',
+            'Test Artist',
+            (6 - rank) * 16,
+          ).copyWith(lastPlayedAt: today),
+        _calendarTrack(
+          'yesterday',
+          'Yesterday Song',
+          'Test Artist',
+          16,
+        ).copyWith(lastPlayedAt: yesterday),
+      ],
+      snapshotRecordingEnabled: true,
+    );
+    await tester.pumpAndSettle();
+
+    final seeAll = find.text('See all 5 songs');
+    final fourthTrack = find.text('Today Song 4 - Test Artist');
+    final fifthTrack = find.text('Today Song 5 - Test Artist');
+    await _scrollOverviewUntilVisible(tester, seeAll);
+    expect(find.text('Today Song 3 - Test Artist'), findsOneWidget);
+    expect(fourthTrack, findsNothing);
+    expect(fifthTrack, findsNothing);
+
+    await tester.tap(seeAll);
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    final firstInSheet = find.descendant(
+      of: sheet,
+      matching: find.text('Today Song 1 - Test Artist'),
+    );
+    expect(firstInSheet, findsOneWidget);
+    expect(fourthTrack, findsOneWidget);
+    expect(fifthTrack, findsOneWidget);
+    expect(
+      tester.getTopLeft(firstInSheet).dy,
+      lessThan(tester.getTopLeft(fourthTrack).dy),
+    );
+    expect(
+      tester.getTopLeft(fourthTrack).dy,
+      lessThan(tester.getTopLeft(fifthTrack).dy),
+    );
+    expect(
+      find.descendant(of: sheet, matching: find.text('+1')),
+      findsOneWidget,
+    );
+    expect(find.text('Yesterday Song - Test Artist'), findsNothing);
+
+    await tester.tap(fifthTrack);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: sheet.last, matching: find.text('Today Song 5')),
+      findsOneWidget,
+    );
+    Navigator.of(tester.element(sheet.last)).pop();
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(sheet)).pop();
+    await tester.pumpAndSettle();
+    final previousDay = find.byTooltip('Previous day');
+    await _scrollOverviewUntilVisible(tester, previousDay);
+    await tester.tap(previousDay);
+    await tester.pumpAndSettle();
+    expect(find.text('Yesterday Song - Test Artist'), findsOneWidget);
+    expect(seeAll, findsNothing);
+  });
+
   testWidgets('opens stat-backed track lists from overview cards', (
     tester,
   ) async {
@@ -76,6 +153,71 @@ void main() {
 
     expect(find.text('High skip rate'), findsNWidgets(2));
     expect(find.textContaining('Songs with repeated skips'), findsWidgets);
+  });
+
+  testWidgets('opens the full artist and genre lists from the overview', (
+    tester,
+  ) async {
+    await _pumpOverview(
+      tester,
+      tracks: [
+        for (var i = 1; i <= 6; i++)
+          LibraryTrack(
+            id: 'distribution-$i',
+            title: 'Distribution Song $i',
+            artist: 'Distribution Artist $i',
+            albumTitle: 'Distribution Album $i',
+            genre: 'Test Genre $i',
+            playCount: 7 - i,
+            skipCount: 0,
+            duration: const Duration(minutes: 3),
+            isCloudItem: false,
+          ),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    final sheet = find.byType(BottomSheet);
+    await tester.tap(find.text('Distribution Song 1').first);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: sheet, matching: find.text('Distribution Song 1')),
+      findsOneWidget,
+    );
+    Navigator.of(tester.element(sheet)).pop();
+    await tester.pumpAndSettle();
+
+    final seeGenres = find.text('See all genres');
+    await _scrollOverviewUntilVisible(tester, seeGenres);
+    expect(find.text('Test Genre 6'), findsNothing);
+    await tester.tap(seeGenres);
+    await tester.pumpAndSettle();
+    final lastGenre = find.descendant(
+      of: sheet,
+      matching: find.text('Test Genre 6'),
+    );
+    await tester.ensureVisible(lastGenre);
+    await tester.pumpAndSettle();
+    await tester.tap(lastGenre);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: sheet.last,
+        matching: find.text('Distribution Song 6'),
+      ),
+      findsWidgets,
+    );
+    Navigator.of(tester.element(sheet.last)).pop();
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(sheet)).pop();
+    await tester.pumpAndSettle();
+
+    final seeArtists = find.text('See all artists');
+    await _scrollOverviewUntilVisible(tester, seeArtists);
+    await tester.tap(seeArtists);
+    await tester.pumpAndSettle();
+    expect(find.text('Top Artists'), findsOneWidget);
+    expect(find.text('Distribution Artist 6'), findsWidgets);
   });
 
   testWidgets('opens the expanded listening maps view', (tester) async {
@@ -773,6 +915,24 @@ void main() {
     expect(find.text('Diversity score'), findsOneWidget);
     expect(find.text('Album completion'), findsOneWidget);
     expect(find.text('Late Bloom'), findsWidgets);
+
+    final rediscoverySong = find.descendant(
+      of: find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_RediscoveryTrackRow',
+      ),
+      matching: find.text('Late Bloom'),
+    );
+    await tester.ensureVisible(rediscoverySong);
+    await tester.pumpAndSettle();
+    await tester.tap(rediscoverySong);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Late Bloom'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

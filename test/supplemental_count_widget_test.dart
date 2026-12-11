@@ -80,7 +80,7 @@ void main() {
   );
 
   testWidgets(
-    'supplemental ranking appears once and cannot open playback detail',
+    'supplemental ranking opens details without library playback controls',
     (tester) async {
       final container = await pumpCounts(tester, HomeSection.rankings);
       expect(
@@ -91,6 +91,22 @@ void main() {
       expect(find.text('Period movers'), findsNothing);
       await tester.tap(find.text('Outside Song'));
       await tester.pumpAndSettle();
+      final sheet = find.byType(BottomSheet);
+      expect(
+        find.descendant(of: sheet, matching: find.text('At least 3')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: sheet,
+          matching: find.text('Search in Apple Music'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.byTooltip('Play')),
+        findsNothing,
+      );
       expect(find.text('Show position in ranking'), findsNothing);
       expect(container.read(playbackControllerProvider).activeTrackId, isNull);
     },
@@ -153,6 +169,7 @@ Future<ProviderContainer> pumpCounts(
     overrides: [
       musicDataSharedPreferencesProvider.overrideWithValue(preferences),
       trackArtworkProvider.overrideWith((ref, id) async => null),
+      trackLyricsProvider.overrideWith((ref, id) async => null),
       musicStatsControllerProvider.overrideWith(() => FixedStats(stats)),
       appLanguageProvider.overrideWith(English.new),
       countedSupplementalEventsProvider.overrideWithValue(

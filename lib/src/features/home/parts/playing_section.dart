@@ -1225,7 +1225,7 @@ void _showTrackTrendInfoSheet(BuildContext context) {
   );
 }
 
-class _RecentTracksPanel extends ConsumerStatefulWidget {
+class _RecentTracksPanel extends StatefulWidget {
   const _RecentTracksPanel({
     required this.tracks,
     required this.outsideLibraryIds,
@@ -1237,10 +1237,10 @@ class _RecentTracksPanel extends ConsumerStatefulWidget {
   final bool loading;
 
   @override
-  ConsumerState<_RecentTracksPanel> createState() => _RecentTracksPanelState();
+  State<_RecentTracksPanel> createState() => _RecentTracksPanelState();
 }
 
-class _RecentTracksPanelState extends ConsumerState<_RecentTracksPanel> {
+class _RecentTracksPanelState extends State<_RecentTracksPanel> {
   static const _initialVisibleCount = 4;
   static const _loadMoreCount = 4;
 
@@ -1272,6 +1272,7 @@ class _RecentTracksPanelState extends ConsumerState<_RecentTracksPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final title = _t(context, 'Recently played songs', '最近再生した曲');
     final visibleTracks = widget.tracks
         .take(_visibleCount)
         .toList(growable: false);
@@ -1286,20 +1287,29 @@ class _RecentTracksPanelState extends ConsumerState<_RecentTracksPanel> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  _t(context, 'Recently played songs', '最近再生した曲'),
+                  title,
                   style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w900,
                   ),
                 ),
               ),
-              TextButton(
-                onPressed: () {
-                  ref
-                      .read(homeSectionProvider.notifier)
-                      .setSection(HomeSection.library);
-                },
-                child: Text(_t(context, 'See all', 'すべて見る')),
-              ),
+              if (widget.tracks.length > _initialVisibleCount)
+                TextButton(
+                  onPressed: () {
+                    final tracks = widget.tracks;
+                    final outsideIds = widget.outsideLibraryIds;
+                    _showSongListSheet(
+                      context,
+                      title: title,
+                      itemCount: tracks.length,
+                      itemBuilder: (context, index) => _RecentTrackRow(
+                        track: tracks[index],
+                        outsideLibrary: outsideIds.contains(tracks[index].id),
+                      ),
+                    );
+                  },
+                  child: Text(_t(context, 'See all', 'すべて見る')),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -1335,8 +1345,7 @@ class _RecentTrackRow extends ConsumerWidget {
 
   final LibraryTrack track;
 
-  /// Seen playing in the app but not in the library: it cannot be opened or
-  /// played from the library, so only its name and time are shown.
+  /// A history-only song has confirmed minimums and no library playback ID.
   final bool outsideLibrary;
 
   @override
@@ -1345,9 +1354,8 @@ class _RecentTrackRow extends ConsumerWidget {
     final artwork = ref.watch(trackArtworkProvider(track.id));
     return InkWell(
       borderRadius: BorderRadius.circular(16),
-      onTap: outsideLibrary
-          ? null
-          : () => _showTrackDetailSheet(context, track),
+      onTap: () =>
+          _showTrackDetailSheet(context, track, isSupplemental: outsideLibrary),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 9),
         child: Row(
@@ -1416,8 +1424,13 @@ class _RecentTrackRow extends ConsumerWidget {
               ),
             ),
             if (outsideLibrary)
-              // Keeps the time column aligned with library rows.
-              const SizedBox(width: 48)
+              SizedBox(
+                width: 48,
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              )
             else
               IconButton(
                 onPressed: () {
@@ -1508,19 +1521,125 @@ class _TrackActionSheet extends ConsumerWidget {
   }
 }
 
-void _showTrackDetailSheet(BuildContext context, LibraryTrack track) {
+String _seeAllSongsLabel(BuildContext context, int count) {
+  final formatted = _numberFormat(context).format(count);
+  return _t(
+    context,
+    'See all $formatted songs',
+    '全$formatted曲を見る',
+    zh: '查看全部 $formatted 首歌曲',
+    ko: '전체 $formatted곡 보기',
+  );
+}
+
+void _showSongListSheet(
+  BuildContext context, {
+  required String title,
+  required int itemCount,
+  required IndexedWidgetBuilder itemBuilder,
+}) {
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) => _TrackDetailSheet(track: track),
+    builder: (context) => SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    tooltip: MaterialLocalizations.of(context).closeButtonLabel,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: itemCount,
+                  itemBuilder: itemBuilder,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+void _showRecordedSongDetails(BuildContext context, TrackCounterDelta delta) {
+  showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(delta.title, style: Theme.of(context).textTheme.titleLarge),
+            Text(delta.artist),
+            if (delta.albumTitle.isNotEmpty) Text(delta.albumTitle),
+            const SizedBox(height: 12),
+            Text(
+              _t(
+                context,
+                'Recorded plays',
+                '記録された再生回数',
+                zh: '记录的播放次数',
+                ko: '기록된 재생 횟수',
+              ),
+            ),
+            Text(_playCountLabel(context, delta.playDelta)),
+            _SearchWebButton(
+              query: '${delta.title} ${delta.artist}',
+              subject: delta.title,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+void _showTrackDetailSheet(
+  BuildContext context,
+  LibraryTrack track, {
+  bool isSupplemental = false,
+}) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) =>
+        _TrackDetailSheet(track: track, isSupplemental: isSupplemental),
   );
 }
 
 class _TrackDetailSheet extends ConsumerStatefulWidget {
-  const _TrackDetailSheet({required this.track});
+  const _TrackDetailSheet({required this.track, required this.isSupplemental});
 
   final LibraryTrack track;
+  final bool isSupplemental;
 
   @override
   ConsumerState<_TrackDetailSheet> createState() => _TrackDetailSheetState();
@@ -1534,14 +1653,17 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
   void initState() {
     super.initState();
     _displayedTrack = widget.track;
-    _followsPlayback = ref
-        .read(playbackControllerProvider)
-        .isTrackActive(widget.track.id, track: widget.track);
+    _followsPlayback =
+        !widget.isSupplemental &&
+        ref
+            .read(playbackControllerProvider)
+            .isTrackActive(widget.track.id, track: widget.track);
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen<PlaybackState>(playbackControllerProvider, (previous, next) {
+      if (widget.isSupplemental) return;
       if (!_followsPlayback) {
         if (next.isTrackActive(_displayedTrack.id, track: _displayedTrack)) {
           _followsPlayback = true;
@@ -1561,9 +1683,11 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
       });
     });
 
-    final overview = ref.watch(
-      musicStatsControllerProvider.select((s) => s.value?.overview),
-    );
+    final overview = widget.isSupplemental
+        ? null
+        : ref.watch(
+            musicStatsControllerProvider.select((s) => s.value?.overview),
+          );
     final track =
         (_followsPlayback && overview != null
             ? _playbackTrack(overview, ref.read(playbackControllerProvider))
@@ -1611,15 +1735,20 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
                 ),
               ),
               const SizedBox(height: 18),
-              _PlaybackControls(track: track),
-              const SizedBox(height: 10),
+              if (!widget.isSupplemental) ...[
+                _PlaybackControls(track: track),
+                const SizedBox(height: 10),
+              ],
               _OpenInAppleMusicButton(track: track),
               _SearchWebButton(
                 query: _trackWebSearchQuery(track),
                 subject: track.title,
               ),
               const SizedBox(height: 18),
-              _TrackDetailsPanel(track: track),
+              _TrackDetailsPanel(
+                track: track,
+                isSupplemental: widget.isSupplemental,
+              ),
               const SizedBox(height: 18),
               _TrackLibraryContextPanel(track: track),
             ],
@@ -2081,9 +2210,8 @@ class _GroupTrackRow extends ConsumerWidget {
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => supplemental
-            ? _openAppleMusicTrack(context, track)
-            : _showTrackDetailSheet(context, track),
+        onTap: () =>
+            _showTrackDetailSheet(context, track, isSupplemental: supplemental),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
           child: Row(
@@ -2161,9 +2289,7 @@ class _GroupTrackRow extends ConsumerWidget {
                   ),
                 ),
               Icon(
-                supplemental
-                    ? Icons.open_in_new_rounded
-                    : Icons.chevron_right_rounded,
+                Icons.chevron_right_rounded,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ],
@@ -2609,9 +2735,10 @@ class _SearchWebButton extends StatelessWidget {
 }
 
 class _TrackDetailsPanel extends ConsumerWidget {
-  const _TrackDetailsPanel({required this.track});
+  const _TrackDetailsPanel({required this.track, required this.isSupplemental});
 
   final LibraryTrack track;
+  final bool isSupplemental;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2631,6 +2758,10 @@ class _TrackDetailsPanel extends ConsumerWidget {
     final genreTracks = track.genre == null || overview == null
         ? const <LibraryTrack>[]
         : _tracksByGenre(overview, track.genre!);
+    final playCount = _numberFormat(context).format(track.playCount);
+    final VoidCallback? showRanking = isSupplemental
+        ? null
+        : () => _focusTrackInRanking(context, ref, track, closeAllRoutes: true);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2698,25 +2829,33 @@ class _TrackDetailsPanel extends ConsumerWidget {
             final cards = [
               _TrackStatCard(
                 icon: Icons.play_arrow_outlined,
-                label: _t(context, 'Plays', '再生回数'),
-                value: _playCountLabel(context, track.playCount),
-                onTap: () => _focusTrackInRanking(
-                  context,
-                  ref,
-                  track,
-                  closeCurrentRoute: true,
-                ),
+                label: isSupplemental
+                    ? _t(
+                        context,
+                        'Plays confirmed from history',
+                        '履歴から確認した再生回数',
+                        zh: '历史记录确认的播放次数',
+                        ko: '기록에서 확인한 재생 횟수',
+                      )
+                    : _t(context, 'Plays', '再生回数'),
+                value: isSupplemental
+                    ? _t(
+                        context,
+                        'At least $playCount',
+                        '$playCount回以上',
+                        zh: '至少 $playCount 次',
+                        ko: '$playCount회 이상',
+                      )
+                    : _playCountLabel(context, track.playCount),
+                onTap: showRanking,
               ),
               _TrackStatCard(
                 icon: Icons.fast_forward_outlined,
                 label: _t(context, 'Skips', 'スキップ'),
-                value: _skipCountLabel(context, track.skipCount),
-                onTap: () => _focusTrackInRanking(
-                  context,
-                  ref,
-                  track,
-                  closeCurrentRoute: true,
-                ),
+                value: isSupplemental
+                    ? _t(context, 'Not tracked', '未計測', zh: '未记录', ko: '측정 안 함')
+                    : _skipCountLabel(context, track.skipCount),
+                onTap: showRanking,
               ),
             ];
 
@@ -2739,8 +2878,24 @@ class _TrackDetailsPanel extends ConsumerWidget {
         const SizedBox(height: 10),
         _TrackDetailRow(
           icon: Icons.schedule_outlined,
-          label: _t(context, 'Last played', '最後に再生した日'),
-          value: _playedAtLabel(context, track.lastPlayedAt),
+          label: isSupplemental && track.lastPlayedAtIsObservation
+              ? _t(
+                  context,
+                  'Last confirmed',
+                  '最後に履歴で確認した日',
+                  zh: '最后确认日期',
+                  ko: '마지막 확인일',
+                )
+              : _t(context, 'Last played', '最後に再生した日'),
+          value: isSupplemental && track.lastPlayedAt == null
+              ? _t(
+                  context,
+                  'Time unavailable',
+                  '再生日時不明',
+                  zh: '时间不可用',
+                  ko: '시간 정보 없음',
+                )
+              : _playedAtLabel(context, track.lastPlayedAt),
         ),
         const SizedBox(height: 10),
         _TrackDetailRow(

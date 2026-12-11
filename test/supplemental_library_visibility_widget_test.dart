@@ -29,7 +29,7 @@ void main() {
         plays: 3,
         skips: 0,
         at: DateTime(2026, 10, 30),
-      );
+      ).copyWith(lastPlayedAtIsObservation: true);
       final nativeOverview = LibraryOverview.fromTracks([
         native,
       ], isDemo: false);
@@ -101,6 +101,24 @@ void main() {
         find.descendant(of: rows, matching: find.text('Gyakko')),
         findsNothing,
       );
+
+      await tester.tap(
+        find.descendant(of: rows, matching: find.text('STAY AWAY')),
+      );
+      await tester.pumpAndSettle();
+      final sheet = find.byType(BottomSheet);
+      Finder inDetails(Finder content) =>
+          find.descendant(of: sheet, matching: content);
+      expect(inDetails(find.text('STAY AWAY')), findsOneWidget);
+      expect(
+        inDetails(find.text('Plays confirmed from history')),
+        findsOneWidget,
+      );
+      expect(inDetails(find.text('At least 3')), findsOneWidget);
+      expect(inDetails(find.text('Not tracked')), findsOneWidget);
+      expect(inDetails(find.text('Last confirmed')), findsOneWidget);
+      expect(inDetails(find.text('Search in Apple Music')), findsOneWidget);
+      expect(inDetails(find.byTooltip('Play')), findsNothing);
     },
   );
 }

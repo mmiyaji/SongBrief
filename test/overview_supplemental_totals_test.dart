@@ -80,11 +80,31 @@ void main() {
       expect(
         find.descendant(
           of: supplementalRow,
-          matching: find.byIcon(Icons.open_in_new_rounded),
+          matching: find.byIcon(Icons.chevron_right_rounded),
         ),
         findsOneWidget,
       );
       expect(find.text('Skips (library)'), findsOneWidget);
+      final song = find.descendant(
+        of: supplementalRow,
+        matching: find.text('Outside song'),
+      );
+      await tester.ensureVisible(song);
+      await tester.pumpAndSettle();
+      await tester.tap(song);
+      await tester.pumpAndSettle();
+      final details = find.byType(BottomSheet).last;
+      expect(
+        find.descendant(of: details, matching: find.text('At least 2')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: details,
+          matching: find.text('Search in Apple Music'),
+        ),
+        findsOneWidget,
+      );
       expect(container.read(playbackControllerProvider).activeTrackId, isNull);
       expect(
         container

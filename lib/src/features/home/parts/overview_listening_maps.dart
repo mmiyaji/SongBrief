@@ -2322,10 +2322,31 @@ class _ActivityDayDetail extends StatelessWidget {
   final LibraryOverview overview;
   final _ActivityCalendarMode mode;
 
+  static const _previewCount = 3;
+
+  void _showAllTracks(BuildContext context) {
+    final date = DateFormat.yMMMd(_localeName(context)).format(day.date);
+    _showSongListSheet(
+      context,
+      title: _t(
+        context,
+        'Songs on $date',
+        '$dateの曲',
+        zh: '$date的歌曲',
+        ko: '$date의 곡',
+      ),
+      itemCount: day.trackDeltas.length,
+      itemBuilder: (context, index) => _ActivityDayTrackRow(
+        delta: day.trackDeltas[index],
+        overview: overview,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final topTracks = day.trackDeltas.take(3).toList(growable: false);
+    final tracks = day.trackDeltas;
     final winner = _activityCalendarEntry(day, mode: mode, overview: overview);
     final recordLabel = !day.hasRecord
         ? _t(context, 'No daily record', '日別記録なし', zh: '无每日记录', ko: '일별 기록 없음')
@@ -2496,33 +2517,19 @@ class _ActivityDayDetail extends StatelessWidget {
                 ],
               ),
             ],
-            if (topTracks.isNotEmpty) ...[
+            if (tracks.isNotEmpty) ...[
               const SizedBox(height: 10),
-              for (final track in topTracks)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${track.title} - ${track.artist}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '+${_numberFormat(context).format(track.playDelta)}',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ],
-                  ),
+              for (final delta in tracks.take(_previewCount))
+                _ActivityDayTrackRow(
+                  delta: delta,
+                  overview: overview,
+                  compact: true,
+                ),
+              if (tracks.length > _previewCount)
+                TextButton.icon(
+                  onPressed: () => _showAllTracks(context),
+                  icon: const Icon(Icons.list_rounded),
+                  label: Text(_seeAllSongsLabel(context, tracks.length)),
                 ),
             ] else ...[
               const SizedBox(height: 8),
@@ -2541,6 +2548,80 @@ class _ActivityDayDetail extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActivityDayTrackRow extends ConsumerWidget {
+  const _ActivityDayTrackRow({
+    required this.delta,
+    required this.overview,
+    this.compact = false,
+  });
+
+  final TrackCounterDelta delta;
+  final LibraryOverview overview;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () {
+          final track = _libraryTrackForDelta(overview, delta);
+          if (track != null) {
+            _showTrackDetailSheet(context, track);
+            return;
+          }
+          final outsideTrack = ref
+              .read(countedOutsideTracksProvider)
+              .where((track) => track.id == delta.id)
+              .firstOrNull;
+          if (outsideTrack != null) {
+            _showTrackDetailSheet(context, outsideTrack, isSupplemental: true);
+            return;
+          }
+          _showRecordedSongDetails(context, delta);
+        },
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: compact ? 40 : kMinInteractiveDimension,
+          ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: compact ? 4 : 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${delta.title} - ${delta.artist}',
+                    maxLines: compact ? 1 : null,
+                    overflow: compact ? TextOverflow.ellipsis : null,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '+${_numberFormat(context).format(delta.playDelta)}',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

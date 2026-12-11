@@ -47,6 +47,7 @@ void main() {
       overrides: [
         musicDataSharedPreferencesProvider.overrideWithValue(preferences),
         trackArtworkProvider.overrideWith((ref, id) async => null),
+        trackLyricsProvider.overrideWith((ref, id) async => null),
         homeSectionProvider.overrideWith(() => _OverviewHomeSection()),
         appLanguageProvider.overrideWith(() => _EnglishLanguage()),
         musicStatsControllerProvider.overrideWith(
@@ -119,6 +120,19 @@ void main() {
       ),
       findsWidgets,
     );
+
+    final outsideRow = find.text('outside song - Calendar artist').last;
+    await tester.ensureVisible(outsideRow);
+    await tester.pumpAndSettle();
+    await tester.tap(outsideRow);
+    await tester.pumpAndSettle();
+    final details = find.byType(BottomSheet).last;
+    expect(
+      find.descendant(of: details, matching: find.text('At least 1')),
+      findsOneWidget,
+    );
+    Navigator.of(tester.element(details)).pop();
+    await tester.pumpAndSettle();
 
     // Re-observing the same track later keeps one minimum event.
     container

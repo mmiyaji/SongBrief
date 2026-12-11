@@ -248,9 +248,6 @@ class _OverviewPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final number = _numberFormat(context);
-    final topTrack = overview.topTracks.isEmpty
-        ? null
-        : overview.topTracks.first;
     final skipRate = nativeOverview.totalPlayCount == 0
         ? 0.0
         : nativeOverview.totalSkipCount / nativeOverview.totalPlayCount * 100;
@@ -273,7 +270,10 @@ class _OverviewPanel extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: _OverviewMain(overview: overview, topTrack: topTrack),
+                  child: _OverviewMain(
+                    overview: overview,
+                    nativeOverview: nativeOverview,
+                  ),
                 ),
                 const SizedBox(width: 20),
                 SizedBox(width: signalWidth, child: signalTiles),
@@ -284,7 +284,7 @@ class _OverviewPanel extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _OverviewMain(overview: overview, topTrack: topTrack),
+              _OverviewMain(overview: overview, nativeOverview: nativeOverview),
               const SizedBox(height: 18),
               signalTiles,
             ],
@@ -296,15 +296,18 @@ class _OverviewPanel extends StatelessWidget {
 }
 
 class _OverviewMain extends StatelessWidget {
-  const _OverviewMain({required this.overview, required this.topTrack});
+  const _OverviewMain({required this.overview, required this.nativeOverview});
 
   final LibraryOverview overview;
-  final RankingEntry? topTrack;
+  final LibraryOverview nativeOverview;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final number = _numberFormat(context);
+    final topTrack = overview.trackById(
+      overview.topTracks.firstOrNull?.representativeTrackId,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,7 +345,10 @@ class _OverviewMain extends StatelessWidget {
         ),
         if (topTrack != null) ...[
           const SizedBox(height: 18),
-          _TopTrackLine(entry: topTrack!),
+          _TopTrackLine(
+            track: topTrack,
+            isSupplemental: _isOutsideLibrary(nativeOverview, topTrack),
+          ),
         ],
       ],
     );
@@ -350,37 +356,57 @@ class _OverviewMain extends StatelessWidget {
 }
 
 class _TopTrackLine extends StatelessWidget {
-  const _TopTrackLine({required this.entry});
+  const _TopTrackLine({required this.track, required this.isSupplemental});
 
-  final RankingEntry entry;
+  final LibraryTrack track;
+  final bool isSupplemental;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      children: [
-        Icon(Icons.equalizer, color: theme.colorScheme.primary, size: 20),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _showTrackDetailSheet(
+          context,
+          track,
+          isSupplemental: isSupplemental,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
             children: [
-              Text(
-                _t(context, 'Top song', 'トップ曲'),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
+              Icon(Icons.equalizer, color: theme.colorScheme.primary, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _t(context, 'Top song', 'トップ曲'),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    _EllipsisTextWithTooltip(
+                      track.title,
+                      style: theme.textTheme.titleMedium,
+                      triggerMode: TooltipTriggerMode.longPress,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 2),
-              _EllipsisTextWithTooltip(
-                entry.title,
-                style: theme.textTheme.titleMedium,
+              Icon(
+                Icons.chevron_right_rounded,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -604,9 +630,25 @@ class _SnapshotStatusPanel extends ConsumerWidget {
     final latestDate = _dateTimeFormat(context).format(latest.capturedAt);
     final daysSinceLatest = history.daysSinceLatest(DateTime.now());
     final observedDays = delta?.observedDays ?? 0;
-    final topDeltas =
-        delta?.trackDeltas.take(3).toList(growable: false) ??
+    const previewCount = 3;
+    final deltas =
+        delta?.trackDeltas
+            .where((track) => track.playDelta > 0)
+            .toList(growable: false) ??
         const <TrackCounterDelta>[];
+    final gainsTitle = _t(
+      context,
+      'Top gains since previous record',
+      '再生回数が増えた曲',
+    );
+
+    Widget deltaRow(TrackCounterDelta delta) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: _SnapshotDeltaRow(
+        delta: delta,
+        track: _libraryTrackForDelta(overview, delta),
+      ),
+    );
 
     return GlassSurface.section(
       padding: const EdgeInsets.all(18),
@@ -713,25 +755,28 @@ class _SnapshotStatusPanel extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
           _SnapshotTrendChart(history: history),
-          if (topDeltas.isNotEmpty) ...[
+          if (deltas.isNotEmpty) ...[
             const SizedBox(height: 14),
             Text(
-              _t(context, 'Top gains since previous record', '再生回数が増えた曲'),
+              gainsTitle,
               style: theme.textTheme.labelLarge?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w800,
               ),
             ),
             const SizedBox(height: 8),
-            ...topDeltas.map(
-              (track) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: _SnapshotDeltaRow(
-                  delta: track,
-                  track: _libraryTrackForDelta(overview, track),
+            for (final delta in deltas.take(previewCount)) deltaRow(delta),
+            if (deltas.length > previewCount)
+              TextButton.icon(
+                onPressed: () => _showSongListSheet(
+                  context,
+                  title: gainsTitle,
+                  itemCount: deltas.length,
+                  itemBuilder: (context, index) => deltaRow(deltas[index]),
                 ),
+                icon: const Icon(Icons.list_rounded),
+                label: Text(_seeAllSongsLabel(context, deltas.length)),
               ),
-            ),
           ] else if (delta != null) ...[
             const SizedBox(height: 12),
             Text(
@@ -1148,32 +1193,28 @@ class _SnapshotDeltaRow extends StatelessWidget {
             fontWeight: FontWeight.w900,
           ),
         ),
-        // Reserve the chevron's width so counts line up on every row.
-        if (track != null)
-          Icon(
-            Icons.chevron_right_rounded,
-            color: theme.colorScheme.onSurfaceVariant,
-          )
-        else
-          const SizedBox(width: 24),
+        Icon(
+          Icons.chevron_right_rounded,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
       ],
     );
-    // Same inset whether or not the row opens a detail sheet.
-    final padded = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-      child: content,
-    );
-
-    if (track == null) {
-      return padded;
-    }
-
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => _showTrackDetailSheet(context, track!),
-        child: padded,
+        onTap: () {
+          final libraryTrack = track;
+          if (libraryTrack == null) {
+            _showRecordedSongDetails(context, delta);
+          } else {
+            _showTrackDetailSheet(context, libraryTrack);
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+          child: content,
+        ),
       ),
     );
   }

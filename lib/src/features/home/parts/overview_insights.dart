@@ -202,14 +202,14 @@ class _OverviewInsightPanel extends StatelessWidget {
   }
 }
 
-class _OverviewBreakdownPanel extends StatelessWidget {
+class _OverviewBreakdownPanel extends ConsumerWidget {
   const _OverviewBreakdownPanel({required this.overview, this.nativeOverview});
 
   final LibraryOverview overview;
   final LibraryOverview? nativeOverview;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final artistRows = _rankingBreakdownRows(
       context,
@@ -217,7 +217,9 @@ class _OverviewBreakdownPanel extends StatelessWidget {
       overview.topArtists,
       theme.colorScheme.primary,
     );
-    final genreRows = _genreBreakdownRows(context, overview.tracks, theme);
+    final genres = _genreBreakdownGroups(context, overview.tracks);
+    final genreRows = _genreBreakdownRows(context, genres, theme);
+    final genreTitle = _t(context, 'Genres', 'ジャンル');
     final sourceRows = _sourceBreakdownRows(
       context,
       nativeOverview ?? overview,
@@ -250,15 +252,61 @@ class _OverviewBreakdownPanel extends StatelessWidget {
                     'アーティスト別の再生データはまだありません。',
                   ),
                   rows: artistRows,
+                  action: overview.topArtists.length > artistRows.length
+                      ? TextButton(
+                          onPressed: () {
+                            ref.read(rankingFocusProvider.notifier).clear();
+                            ref
+                                .read(rankingScopeProvider.notifier)
+                                .setScope(RankingScope.artists);
+                            ref
+                                .read(homeSectionProvider.notifier)
+                                .setSection(HomeSection.rankings);
+                          },
+                          child: Text(
+                            _t(
+                              context,
+                              'See all artists',
+                              'すべてのアーティストを見る',
+                              zh: '查看所有艺人',
+                              ko: '모든 아티스트 보기',
+                            ),
+                          ),
+                        )
+                      : null,
                 ),
                 _BreakdownSection(
-                  title: _t(context, 'Genres', 'ジャンル'),
+                  title: genreTitle,
                   emptyLabel: _t(
                     context,
                     'No genre metadata was returned.',
                     'ジャンル情報は取得されていません。',
                   ),
                   rows: genreRows,
+                  action: genres.length > genreRows.length
+                      ? TextButton(
+                          onPressed: () => _showLibraryGroupListSheet(
+                            context,
+                            title: genreTitle,
+                            subtitle: _t(
+                              context,
+                              'Library distribution',
+                              'ライブラリ分布',
+                            ),
+                            icon: Icons.category_rounded,
+                            groups: genres,
+                          ),
+                          child: Text(
+                            _t(
+                              context,
+                              'See all genres',
+                              'すべてのジャンルを見る',
+                              zh: '查看所有流派',
+                              ko: '모든 장르 보기',
+                            ),
+                          ),
+                        )
+                      : null,
                 ),
                 _BreakdownSection(
                   title: _t(
@@ -620,11 +668,13 @@ class _BreakdownSection extends StatelessWidget {
     required this.title,
     required this.emptyLabel,
     required this.rows,
+    this.action,
   });
 
   final String title;
   final String emptyLabel;
   final List<_BreakdownValue> rows;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -654,6 +704,7 @@ class _BreakdownSection extends StatelessWidget {
               child: _ProportionalBarRow(value: row),
             ),
           ),
+        ?action,
       ],
     );
   }

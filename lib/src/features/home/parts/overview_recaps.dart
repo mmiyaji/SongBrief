@@ -53,13 +53,13 @@ class _RecapHighlightsPanel extends StatelessWidget {
   }
 }
 
-class _TasteAndCollectionPanel extends ConsumerWidget {
+class _TasteAndCollectionPanel extends StatelessWidget {
   const _TasteAndCollectionPanel({required this.overview});
 
   final LibraryOverview overview;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final rediscoveryTracks = _rediscoveryTracks(overview);
     final diversity = _diversityScore(overview);
     final albums = _albumCompletionValues(context, overview);
@@ -68,12 +68,7 @@ class _TasteAndCollectionPanel extends ConsumerWidget {
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 820;
         final cards = [
-          _RediscoveryCard(
-            tracks: rediscoveryTracks,
-            onPlay: (track) => ref
-                .read(playbackControllerProvider.notifier)
-                .playTrack(track.id),
-          ),
+          _RediscoveryCard(tracks: rediscoveryTracks),
           _DiversityScoreCard(score: diversity),
           _AlbumCompletionCard(albums: albums),
         ];
@@ -767,16 +762,17 @@ _TrackDeltaSummary? _strongestRecapTrack(
 }
 
 class _RediscoveryCard extends StatelessWidget {
-  const _RediscoveryCard({required this.tracks, required this.onPlay});
+  const _RediscoveryCard({required this.tracks});
 
   final List<LibraryTrack> tracks;
-  final ValueChanged<LibraryTrack> onPlay;
 
   @override
   Widget build(BuildContext context) {
+    const previewCount = 3;
+    final title = _t(context, 'Rediscovery', '再発見');
     return _OverviewAnalysisCard(
       icon: Icons.history_toggle_off_rounded,
-      title: _t(context, 'Rediscovery', '再発見'),
+      title: title,
       subtitle: _t(
         context,
         'Favorites not played in 90+ days',
@@ -791,14 +787,24 @@ class _RediscoveryCard extends StatelessWidget {
               ),
             )
           : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final track in tracks.take(3))
+                for (final track in tracks.take(previewCount))
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: _RediscoveryTrackRow(
-                      track: track,
-                      onTap: () => onPlay(track),
+                    child: _RediscoveryTrackRow(track: track),
+                  ),
+                if (tracks.length > previewCount)
+                  TextButton.icon(
+                    onPressed: () => _showSongListSheet(
+                      context,
+                      title: title,
+                      itemCount: tracks.length,
+                      itemBuilder: (context, index) =>
+                          _RediscoveryTrackRow(track: tracks[index]),
                     ),
+                    icon: const Icon(Icons.list_rounded),
+                    label: Text(_seeAllSongsLabel(context, tracks.length)),
                   ),
               ],
             ),
@@ -807,10 +813,9 @@ class _RediscoveryCard extends StatelessWidget {
 }
 
 class _RediscoveryTrackRow extends StatelessWidget {
-  const _RediscoveryTrackRow({required this.track, required this.onTap});
+  const _RediscoveryTrackRow({required this.track});
 
   final LibraryTrack track;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -819,7 +824,7 @@ class _RediscoveryTrackRow extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
+        onTap: () => _showTrackDetailSheet(context, track),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child: Row(
@@ -832,7 +837,7 @@ class _RediscoveryTrackRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  Icons.play_arrow_rounded,
+                  Icons.history_rounded,
                   color: theme.colorScheme.primary,
                 ),
               ),
@@ -866,6 +871,10 @@ class _RediscoveryTrackRow extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
             ],
           ),
@@ -1458,7 +1467,7 @@ List<LibraryTrack> _rediscoveryTracks(LibraryOverview overview) {
           }
           return _compareDateDesc(a.lastPlayedAt, b.lastPlayedAt);
         });
-  return List.unmodifiable(tracks.take(8));
+  return List.unmodifiable(tracks);
 }
 
 _DiversityScore _diversityScore(LibraryOverview overview) {

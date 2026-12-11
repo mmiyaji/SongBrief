@@ -40,6 +40,7 @@ void main() {
     final overview = LibraryOverview.fromTracks([
       song('own-1', 'Gain one', 11),
       song('own-2', 'Gain two', 10),
+      _track('own-3', 3, title: 'Retained gain', plays: 11, playedAt: playTime),
     ], isDemo: false);
     final history = SnapshotHistory(
       snapshots: [
@@ -49,6 +50,20 @@ void main() {
             song('other-1', 'Gain one', 10),
             song('own-2', 'Gain two', 10),
             song('other-2', 'Gain two', 10),
+            _track(
+              'own-3',
+              3,
+              title: 'Retained gain',
+              plays: 10,
+              playedAt: yesterday,
+            ),
+            _track(
+              'own-4',
+              4,
+              title: 'Song removed',
+              plays: 10,
+              playedAt: yesterday,
+            ),
           ], isDemo: false),
           capturedAt: yesterday.add(const Duration(hours: 12)),
         ),
@@ -58,6 +73,20 @@ void main() {
             song('other-1', 'Gain one', 10),
             song('own-2', 'Gain two', 10),
             song('other-2', 'Gain two', 11),
+            _track(
+              'own-3',
+              3,
+              title: 'Retained gain',
+              plays: 11,
+              playedAt: playTime,
+            ),
+            _track(
+              'own-4',
+              4,
+              title: 'Song removed',
+              plays: 11,
+              playedAt: playTime,
+            ),
           ], isDemo: false),
           capturedAt: now,
         ),
@@ -102,6 +131,27 @@ void main() {
     expect(
       tester.getTopLeft(row('Gain one')).dx,
       tester.getTopLeft(row('Gain two')).dx,
+    );
+    expect(row('Song removed'), findsNothing);
+    final seeAll = find.text('See all 4 songs').first;
+    await tester.ensureVisible(seeAll);
+    await tester.pumpAndSettle();
+    await tester.tap(seeAll);
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    final removed = find.descendant(
+      of: sheet,
+      matching: find.text('Song removed'),
+    );
+    await tester.tap(removed);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: sheet.last, matching: find.text('Recorded plays')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sheet.last, matching: find.text('Activity album')),
+      findsOneWidget,
     );
     expect(tester.takeException(), isNull);
   });

@@ -485,9 +485,11 @@ class _LibraryTrackRow extends ConsumerWidget {
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => isSupplemental
-            ? _openAppleMusicTrack(context, track)
-            : _showTrackDetailSheet(context, track),
+        onTap: () => _showTrackDetailSheet(
+          context,
+          track,
+          isSupplemental: isSupplemental,
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(
