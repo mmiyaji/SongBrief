@@ -2554,6 +2554,30 @@ class _ActivityDayDetail extends StatelessWidget {
   }
 }
 
+void _showRecordedTrackDetails(
+  BuildContext context,
+  WidgetRef ref,
+  LibraryOverview overview,
+  TrackCounterDelta delta,
+) {
+  final exactLibraryTrack = overview.trackById(delta.id);
+  if (exactLibraryTrack != null) {
+    _showTrackDetailSheet(context, exactLibraryTrack);
+    return;
+  }
+  final exactOutsideTrack = ref
+      .read(countedOutsideTracksProvider)
+      .where((track) => track.id == delta.id)
+      .firstOrNull;
+  if (exactOutsideTrack != null) {
+    _showTrackDetailSheet(context, exactOutsideTrack, isSupplemental: true);
+    return;
+  }
+  // A recorded delta has no catalog ID to verify a metadata-only match.
+  // Show its recorded counts rather than another recording's lifetime counts.
+  _showRecordedSongDetails(context, delta);
+}
+
 class _ActivityDayTrackRow extends ConsumerWidget {
   const _ActivityDayTrackRow({
     required this.delta,
@@ -2572,22 +2596,7 @@ class _ActivityDayTrackRow extends ConsumerWidget {
       type: MaterialType.transparency,
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        onTap: () {
-          final track = _libraryTrackForDelta(overview, delta);
-          if (track != null) {
-            _showTrackDetailSheet(context, track);
-            return;
-          }
-          final outsideTrack = ref
-              .read(countedOutsideTracksProvider)
-              .where((track) => track.id == delta.id)
-              .firstOrNull;
-          if (outsideTrack != null) {
-            _showTrackDetailSheet(context, outsideTrack, isSupplemental: true);
-            return;
-          }
-          _showRecordedSongDetails(context, delta);
-        },
+        onTap: () => _showRecordedTrackDetails(context, ref, overview, delta),
         child: ConstrainedBox(
           constraints: BoxConstraints(
             minHeight: compact ? 40 : kMinInteractiveDimension,

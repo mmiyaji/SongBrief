@@ -20,6 +20,10 @@ WHATS_NEW = {
         "ja": "複数の端末で同期した再生が重複して数えられたり、同じ名前の別の曲の再生が数えられなかったりする問題を修正しました。\n起動時の読み込み処理を見直し、アプリの動作の安定性を向上しました。",
         "en-US": "Fixed play counts that could be duplicated across synced devices or missed for separate tracks with the same title.\nRefined loading at startup and improved app stability.",
     },
+    "1.2.12": {
+        "ja": "再生履歴やカレンダーから曲の詳細を開きやすくしました。カレンダーで同じ名前の別録音がある場合も、再生した録音の詳細が開くようにしました。",
+        "en-US": "Made song details easier to open from listening history and the calendar. Fixed the calendar to open the recording you played when different recordings have the same title.",
+    },
 }
 
 MANUAL_RELEASE = "MANUAL"

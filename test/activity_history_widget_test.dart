@@ -41,6 +41,13 @@ void main() {
       song('own-1', 'Gain one', 11),
       song('own-2', 'Gain two', 10),
       _track('own-3', 3, title: 'Retained gain', plays: 11, playedAt: playTime),
+      _track(
+        'different-recording',
+        4,
+        title: 'Song removed',
+        plays: 23,
+        playedAt: yesterday,
+      ),
     ], isDemo: false);
     final history = SnapshotHistory(
       snapshots: [
@@ -152,6 +159,10 @@ void main() {
     expect(
       find.descendant(of: sheet.last, matching: find.text('Activity album')),
       findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sheet.last, matching: find.text('23 plays')),
+      findsNothing,
     );
     expect(tester.takeException(), isNull);
   });

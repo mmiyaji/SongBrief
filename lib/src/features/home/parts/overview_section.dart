@@ -644,10 +644,7 @@ class _SnapshotStatusPanel extends ConsumerWidget {
 
     Widget deltaRow(TrackCounterDelta delta) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: _SnapshotDeltaRow(
-        delta: delta,
-        track: _libraryTrackForDelta(overview, delta),
-      ),
+      child: _SnapshotDeltaRow(delta: delta, overview: overview),
     );
 
     return GlassSurface.section(
@@ -1149,14 +1146,14 @@ class _SnapshotTrendBar extends StatelessWidget {
   }
 }
 
-class _SnapshotDeltaRow extends StatelessWidget {
-  const _SnapshotDeltaRow({required this.delta, required this.track});
+class _SnapshotDeltaRow extends ConsumerWidget {
+  const _SnapshotDeltaRow({required this.delta, required this.overview});
 
   final TrackCounterDelta delta;
-  final LibraryTrack? track;
+  final LibraryOverview overview;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final number = _numberFormat(context);
     final content = Row(
@@ -1203,14 +1200,7 @@ class _SnapshotDeltaRow extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () {
-          final libraryTrack = track;
-          if (libraryTrack == null) {
-            _showRecordedSongDetails(context, delta);
-          } else {
-            _showTrackDetailSheet(context, libraryTrack);
-          }
-        },
+        onTap: () => _showRecordedTrackDetails(context, ref, overview, delta),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
           child: content,

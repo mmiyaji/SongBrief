@@ -41,6 +41,68 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('calendar keeps recorded counts if the original ID is missing', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day, 12);
+    final yesterday = DateTime(now.year, now.month, now.day - 1, 12);
+    final historical = _calendarTrack(
+      'old-id',
+      'Missing recording',
+      'Test Artist',
+      11,
+    ).copyWith(lastPlayedAt: today);
+    final collision = _calendarTrack(
+      'different-id',
+      historical.title,
+      historical.artist,
+      23,
+    );
+    await _pumpOverview(
+      tester,
+      statsState: MusicStatsState(
+        authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+        overview: LibraryOverview.fromTracks([collision], isDemo: false),
+        snapshotHistory: SnapshotHistory(
+          snapshots: [
+            DailyLibrarySnapshot.fromOverview(
+              LibraryOverview.fromTracks([
+                historical.copyWith(playCount: 10, lastPlayedAt: yesterday),
+              ], isDemo: false),
+              capturedAt: yesterday,
+            ),
+            DailyLibrarySnapshot.fromOverview(
+              LibraryOverview.fromTracks([historical], isDemo: false),
+              capturedAt: today,
+            ),
+          ],
+        ),
+        snapshotRecordingEnabled: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final row = find.text('Missing recording - Test Artist');
+    await _scrollOverviewUntilVisible(tester, row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    final sheet = find.byType(BottomSheet).last;
+    expect(
+      find.descendant(of: sheet, matching: find.text('Recorded plays')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sheet, matching: find.text('1 play')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sheet, matching: find.text('23 plays')),
+      findsNothing,
+    );
+  });
+
   testWidgets('shows the full song ranking for the selected calendar day', (
     tester,
   ) async {
