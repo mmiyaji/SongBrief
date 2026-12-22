@@ -1,0 +1,153 @@
+name: iOS SwiftPM validation
+
+on:
+  push:
+    branches:
+      - qa/songbrief-flutter3504-swiftpm
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-swiftpm-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.50.4"
+  XCODE_PATH: "/Applications/Xcode_27.1.app"
+  MIN_IOS_SDK_VERSION: "27.1"
+  EXPECTED_FIREBASE_APPLE_SDK: "13.3.0"
+
+jobs:
+  validate:
+    name: Resolve Swift packages and run unsigned simulator tests
+    runs-on: xcode-27
+    timeout-minutes: 50
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode and verify iOS SDK
+        run: |
+          set -euo pipefail
+          test -d "$XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH/Contents/Developer"
+          export DEVELOPER_DIR="$XCODE_PATH/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          test "$(printf '%s\n' "$MIN_IOS_SDK_VERSION" "$SDK_VERSION" | sort -V | head -n 1)" = "$MIN_IOS_SDK_VERSION"
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Prepare exact Flutter dependencies
+        run: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          dart run flutter_launcher_icons
+          dart run flutter_native_splash:create
+          python3 tool/verify_ios_swiftpm.py plugins
+
+      - name: Build unsigned simulator app
+        run: |
+          set -euo pipefail
+          flutter build ios --simulator --debug --no-pub --no-codesign \
+            --dart-define=SONGBRIEF_AD_MODE=off \
+            --dart-define=SONGBRIEF_FIREBASE_CRASHLYTICS_ENABLED=false \
+            --dart-define=SONGBRIEF_FIREBASE_ANALYTICS_ENABLED=false \
+            --dart-define=SONGBRIEF_PRIVATE_DIAGNOSTICS=false
+          test -d build/ios/iphonesimulator/Runner.app
+          python3 tool/verify_ios_swiftpm.py resolved
+
+      - name: Record and validate Swift package resolution
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          expected = os.environ["EXPECTED_FIREBASE_APPLE_SDK"]
+          output = Path(os.environ["RUNNER_TEMP"]) / "songbrief-swiftpm-lock"
+          found = False
+          for workspace in (
+              Path("ios/Runner.xcworkspace"),
+              Path("ios/Runner.xcodeproj/project.xcworkspace"),
+          ):
+              lock = workspace / "xcshareddata/swiftpm/Package.resolved"
+              if not lock.is_file():
+                  continue
+              raw = lock.read_bytes()
+              pins = json.loads(raw)["pins"]
+              firebase = [pin for pin in pins if pin["identity"] == "firebase-ios-sdk"]
+              if len(firebase) != 1 or firebase[0]["state"].get("version") != expected:
+                  raise SystemExit(f"{lock}: expected exactly one Firebase Apple SDK {expected} pin.")
+              for pin in pins:
+                  # Export a dependency-only lock. Reject private/local paths,
+                  # login data, and URL queries before copying source metadata.
+                  source = urlsplit(pin["location"])
+                  if (
+                      pin["kind"] != "remoteSourceControl"
+                      or source.scheme != "https"
+                      or source.hostname != "github.com"
+                      or source.username is not None
+                      or source.password is not None
+                      or source.query
+                      or source.fragment
+                  ):
+                      raise SystemExit(f"{lock}: unexpected source format for {pin['identity']}.")
+              destination = output / lock
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              destination.write_bytes(raw)
+              print(f"{lock}: verified {len(pins)} Swift packages, Firebase Apple SDK {expected}.")
+              found = True
+          if not found:
+              raise SystemExit("Xcode did not write Package.resolved to either Runner workspace.")
+          PY
+
+      - name: Run native iOS unit tests
+        run: |
+          set -euo pipefail
+          SIMULATOR_ID="$(
+            xcrun simctl list devices available --json | python3 -c '
+          import json
+          import re
+          import sys
+
+          data = json.load(sys.stdin).get("devices", {})
+          def version(runtime):
+              return tuple(map(int, re.findall(r"\d+", runtime.rsplit("iOS-", 1)[-1])))
+          for runtime in sorted((r for r in data if ".iOS-" in r), key=version, reverse=True):
+              for device in data[runtime]:
+                  name = device.get("name", "")
+                  if device.get("isAvailable", True) and name.startswith("iPhone") and "Duo" not in name:
+                      print(device["udid"])
+                      raise SystemExit
+          '
+          )"
+          test -n "$SIMULATOR_ID"
+          xcodebuild test \
+            -workspace ios/Runner.xcworkspace \
+            -clonedSourcePackagesDirPath "$PWD/build/ios/SourcePackages" \
+            -scheme Runner \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
+            -only-testing:RunnerTests \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Save resolved dependency lock only
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: songbrief-ios-swiftpm-lock
+          path: ${{ runner.temp }}/songbrief-swiftpm-lock/**/Package.resolved
+          if-no-files-found: error
+          retention-days: 7
