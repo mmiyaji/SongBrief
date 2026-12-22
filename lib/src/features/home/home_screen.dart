@@ -21,6 +21,7 @@ import '../../domain/library_load_progress.dart';
 import '../../domain/library_overview.dart';
 import '../../domain/library_snapshot.dart';
 import '../../domain/listening_activity.dart';
+import '../../domain/song_replay_history.dart';
 import '../../domain/library_track.dart';
 import '../../domain/music_library_authorization.dart';
 import '../../domain/music_stats_state.dart';
@@ -48,6 +49,7 @@ import 'supplemental_history_controller.dart';
 import 'widgets/glass_surface.dart';
 
 part 'parts/playing_section.dart';
+part 'parts/song_replay_history.dart';
 part 'parts/overview_section.dart';
 part 'parts/overview_listening_maps.dart';
 part 'parts/overview_insights.dart';

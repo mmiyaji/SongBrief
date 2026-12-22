@@ -843,9 +843,9 @@ void main() {
         expect(inSheet(playText), findsOneWidget);
         expect(inSheet(skipText), findsOneWidget);
         if (track.lastPlayedAt == null) {
-          expect(inSheet('None'), findsOneWidget);
+          expect(inSheet('Date not recorded'), findsOneWidget);
         } else {
-          expect(inSheet('None'), findsNothing);
+          expect(inSheet('Date not recorded'), findsNothing);
           expect(
             find.descendant(of: sheet, matching: find.textContaining('2026')),
             findsOneWidget,
@@ -885,7 +885,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(inSheet('7 plays'), findsOneWidget);
       expect(inSheet('6 plays'), findsNothing);
-      expect(inSheet('None'), findsOneWidget);
+      expect(inSheet('Date not recorded'), findsOneWidget);
       expect(find.text('7 plays'), findsNWidgets(2));
       playback.emit(song('player-id', '999', 0));
       await tester.pumpAndSettle();
@@ -894,6 +894,85 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final language in [AppLanguage.english, AppLanguage.japanese]) {
+    testWidgets(
+      'song replay preview shows dated, zero, and unknown months in $language',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        SharedPreferences.setMockInitialValues({});
+        final track = _detailTrack('first-track', 'Date Fixture Song');
+        final now = DateTime.now();
+        final zero = DateTime(now.year, now.month - 3);
+        final unknown = DateTime(now.year, now.month - 6);
+        final recent = DateTime(now.year, now.month, 1, 8);
+        DailyLibrarySnapshot snapshot(DateTime at, LibraryTrack row) =>
+            DailyLibrarySnapshot.fromOverview(
+              LibraryOverview.fromTracks([row], isDemo: false),
+              capturedAt: at,
+            );
+
+        await _pumpApp(
+          tester,
+          language,
+          statsState: MusicStatsState(
+            authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+            overview: LibraryOverview.fromTracks([track], isDemo: false),
+            snapshotHistory: SnapshotHistory(
+              snapshots: [
+                snapshot(
+                  DateTime(now.year, now.month - 4, 20),
+                  track.copyWith(playCount: 1),
+                ),
+                snapshot(
+                  DateTime(now.year, now.month - 2, 2),
+                  track.copyWith(playCount: 1),
+                ),
+                snapshot(
+                  recent.add(const Duration(hours: 1)),
+                  track.copyWith(lastPlayedAt: recent),
+                ),
+              ],
+            ),
+            snapshotRecordingEnabled: false,
+          ),
+          playbackControllerBuilder: _ChangingTrackPlaybackController.new,
+        );
+        await tester.pumpAndSettle();
+        final preview = find.byKey(const ValueKey('song-replay-preview'));
+        await tester.scrollUntilVisible(
+          preview,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
+        Finder bin(DateTime month, String value) => find.byKey(
+          ValueKey('song-replay-month-${month.year}-${month.month}-$value'),
+        );
+        expect(bin(zero, '0'), findsOneWidget);
+        expect(bin(unknown, 'missing'), findsOneWidget);
+        expect(bin(recent, '1'), findsOneWidget);
+        expect(
+          tester.getSize(bin(recent, '1')).height,
+          greaterThan(tester.getSize(bin(zero, '0')).height),
+        );
+        expect(
+          find.descendant(
+            of: preview,
+            matching: find.text(
+              language == AppLanguage.japanese ? '再生履歴' : 'Play history',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('opens trend calculation details from the info button', (
     tester,

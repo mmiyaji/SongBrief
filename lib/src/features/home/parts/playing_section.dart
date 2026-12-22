@@ -103,6 +103,10 @@ class _NowPlayingSection extends ConsumerWidget {
           historyPending: historyPending,
         ),
       ],
+      if (!overview.isDemo) ...[
+        const SizedBox(height: 14),
+        _SongReplayPreview(track: track, historyPending: historyPending),
+      ],
       const SizedBox(height: 14),
       _NowPlayingLyricsPanel(track: track),
       _PlayingRecentHistory(
@@ -675,7 +679,7 @@ class _HeroStatStrip extends ConsumerWidget {
             child: _HeroStat(
               icon: Icons.schedule_rounded,
               label: _t(context, 'Last played', '最終再生'),
-              value: _shortPlayedAtLabel(context, track.lastPlayedAt),
+              value: _replayDateLabel(context, ref, track, compact: true),
               color: theme.colorScheme.onSurface,
             ),
           ),
@@ -2899,7 +2903,9 @@ class _TrackDetailsPanel extends ConsumerWidget {
                   zh: '时间不可用',
                   ko: '시간 정보 없음',
                 )
-              : _playedAtLabel(context, track.lastPlayedAt),
+              : isSupplemental
+              ? _playedAtLabel(context, track.lastPlayedAt)
+              : _replayDateLabel(context, ref, track, compact: false),
         ),
         const SizedBox(height: 10),
         _TrackDetailRow(
