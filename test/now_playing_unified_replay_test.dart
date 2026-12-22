@@ -170,6 +170,14 @@ void main() {
     final played = DateTime(playedDate.year, playedDate.month);
     final zero = DateTime(_fixtureNow.year, _fixtureNow.month - 3);
     final missing = DateTime(_fixtureNow.year, _fixtureNow.month - 6);
+    final outline = scope(
+      find.byKey(const ValueKey('song-replay-selected-outline')),
+    );
+    final marker = scope(
+      find.byKey(const ValueKey('song-replay-selected-marker')),
+    );
+    expect(outline, findsNothing);
+    expect(marker, findsNothing);
     Future<void> select(DateTime date) async {
       final control = scope(
         find.byKey(ValueKey('select-replay-month-${date.year}-${date.month}')),
@@ -177,6 +185,13 @@ void main() {
       await tester.ensureVisible(control);
       await tester.tap(control);
       await tester.pumpAndSettle();
+      expect(outline, findsOneWidget);
+      expect(marker, findsOneWidget);
+      expect(find.descendant(of: control, matching: marker), findsOneWidget);
+      final semantics = tester.widget<Semantics>(
+        find.ancestor(of: control, matching: find.byType(Semantics)).first,
+      );
+      expect(semantics.properties.selected, isTrue);
       expect(readout, findsOneWidget);
       expect(
         find.descendant(
@@ -221,8 +236,19 @@ void main() {
     );
     await select(zero);
     expect(count('Recorded plays  0'), findsOneWidget);
+    final zeroBar = scope(
+      find.byKey(ValueKey('song-replay-month-${zero.year}-${zero.month}-0')),
+    );
+    expect(tester.getSize(zeroBar).height, 3);
+
     await select(missing);
     expect(count('Not recorded'), findsOneWidget);
+    final missingBar = scope(
+      find.byKey(
+        ValueKey('song-replay-month-${missing.year}-${missing.month}-missing'),
+      ),
+    );
+    expect(tester.getSize(missingBar).height, 1);
 
     player.show(_first.copyWith(playCount: 50));
     await tester.pumpAndSettle();

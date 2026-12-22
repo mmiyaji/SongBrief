@@ -1098,9 +1098,21 @@ class _ReplayMonthReadout extends StatelessWidget {
     if (selected == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final date = MaterialLocalizations.of(context).formatMonthYear(selected);
-    return Padding(
+    return Container(
       key: const ValueKey('song-replay-month-readout'),
-      padding: const EdgeInsets.only(top: 5),
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsetsDirectional.only(
+        start: 9,
+        end: 6,
+        top: 5,
+        bottom: 5,
+      ),
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(color: theme.colorScheme.primary, width: 3),
+        ),
+        color: theme.colorScheme.primary.withValues(alpha: .06),
+      ),
       child: Wrap(
         spacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -1110,7 +1122,12 @@ class _ReplayMonthReadout extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(date, style: theme.textTheme.titleSmall),
+                Text(
+                  date,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
                 _ReplayMonthCount(count: count, sample: sample),
               ],
             ),
@@ -1155,7 +1172,6 @@ class _SelectableReplayMonthsState extends State<_SelectableReplayMonths> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final local = MaterialLocalizations.of(context);
     final selected = widget.months
         .where((bin) => bin.$1 == _selected)
@@ -1173,6 +1189,7 @@ class _SelectableReplayMonthsState extends State<_SelectableReplayMonths> {
                 for (final (month, count) in widget.months)
                   Expanded(
                     child: Semantics(
+                      button: true,
                       label: local.formatMonthYear(month),
                       value: _replayBinCountLabel(context, count),
                       selected: _selected == month,
@@ -1182,13 +1199,8 @@ class _SelectableReplayMonthsState extends State<_SelectableReplayMonths> {
                         ),
                         borderRadius: BorderRadius.circular(4),
                         onTap: () => setState(() => _selected = month),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: _selected == month
-                                ? colors.primary.withValues(alpha: .12)
-                                : null,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
+                        child: _ReplayPlotSelection(
+                          selected: _selected == month,
                           child: Align(
                             alignment: Alignment.bottomCenter,
                             child: _ReplayMonthBar(
@@ -1212,6 +1224,57 @@ class _SelectableReplayMonthsState extends State<_SelectableReplayMonths> {
             count: selected?.$2,
             sample: widget.sample,
           ),
+      ],
+    );
+  }
+}
+
+/// A marker and outline identify the selected bin independently of its
+/// height. In particular, the accent never turns an unknown or zero into
+/// what looks like a full-height play-count bar.
+class _ReplayPlotSelection extends StatelessWidget {
+  const _ReplayPlotSelection({required this.selected, required this.child});
+
+  final bool selected;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!selected) return child;
+    final colors = Theme.of(context).colorScheme;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: colors.primary.withValues(alpha: .08), child: child),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              key: const ValueKey('song-replay-selected-outline'),
+              decoration: BoxDecoration(
+                border: Border.all(color: colors.primary, width: 1.3),
+                borderRadius: BorderRadius.circular(5),
+              ),
+            ),
+          ),
+        ),
+        Align(
+          alignment: Alignment.topCenter,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: Container(
+                key: const ValueKey('song-replay-selected-marker'),
+                width: 7,
+                height: 7,
+                margin: const EdgeInsets.only(top: 3),
+                decoration: BoxDecoration(
+                  color: colors.primary,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: colors.surface, width: 1),
+                ),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }

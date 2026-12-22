@@ -772,19 +772,9 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                             children: [
                                               SizedBox(
                                                 height: plotHeight,
-                                                child: DecoratedBox(
-                                                  decoration: BoxDecoration(
-                                                    color: selectedMonth == date
-                                                        ? colors.primary
-                                                              .withValues(
-                                                                alpha: .12,
-                                                              )
-                                                        : null,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          4,
-                                                        ),
-                                                  ),
+                                                child: _ReplayPlotSelection(
+                                                  selected:
+                                                      selectedMonth == date,
                                                   child: Align(
                                                     alignment:
                                                         Alignment.bottomCenter,
@@ -799,11 +789,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                                                   count /
                                                                   maxValue,
                                                         decoration: BoxDecoration(
-                                                          color:
-                                                              selectedMonth ==
-                                                                  date
-                                                              ? colors.primary
-                                                              : count == null
+                                                          color: count == null
                                                               ? colors
                                                                     .outlineVariant
                                                               : count == 0

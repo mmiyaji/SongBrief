@@ -1110,6 +1110,14 @@ void main() {
       await tester.ensureVisible(february);
       await tester.tap(february);
       await tester.pumpAndSettle();
+      final visibleSelection = onPage(
+        find.byKey(const ValueKey('song-replay-selected-marker')),
+      );
+      expect(visibleSelection, findsOneWidget);
+      expect(
+        find.descendant(of: february, matching: visibleSelection),
+        findsOneWidget,
+      );
       final monthReadout = onPage(
         find.byKey(const ValueKey('song-replay-month-readout')),
       );
@@ -1124,6 +1132,7 @@ void main() {
       await tester.ensureVisible(openMonth);
       await tester.tap(openMonth);
       await tester.pumpAndSettle();
+      expect(visibleSelection, findsNothing);
       final leapDay = onPage(
         find.byKey(const ValueKey('song-replay-day-2024-2-29')),
       );
