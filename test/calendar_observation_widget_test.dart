@@ -26,12 +26,24 @@ void main() {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final native = _track('native', plays: 4);
-    final overview = LibraryOverview.fromTracks([native], isDemo: false);
+    // The title/artist/album match, but the distinct store IDs identify two
+    // recordings. The supplemental row must not open the library recording.
+    final collision = _track(
+      'library-collision',
+      title: 'outside song',
+      storeId: '111111',
+      plays: 23,
+    );
+    final overview = LibraryOverview.fromTracks([
+      native,
+      collision,
+    ], isDemo: false);
     final history = SnapshotHistory(
       snapshots: [
         DailyLibrarySnapshot.fromOverview(
           LibraryOverview.fromTracks([
             native.copyWith(playCount: 3),
+            collision,
           ], isDemo: false),
           capturedAt: today
               .subtract(const Duration(days: 1))
@@ -64,7 +76,7 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    final outside = _track('outside');
+    final outside = _track('outside', storeId: '222222');
     container
         .read(supplementalHistoryProvider.notifier)
         .observe(outside, at: now);
@@ -131,6 +143,10 @@ void main() {
       find.descendant(of: details, matching: find.text('At least 1')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: details, matching: find.text('23 plays')),
+      findsNothing,
+    );
     Navigator.of(tester.element(details)).pop();
     await tester.pumpAndSettle();
 
@@ -177,18 +193,24 @@ void main() {
   });
 }
 
-LibraryTrack _track(String id, {int plays = 0, DateTime? playedAt}) =>
-    LibraryTrack(
-      id: id,
-      title: id == 'native' ? 'Native song' : '$id song',
-      artist: 'Calendar artist',
-      albumTitle: 'Calendar album',
-      playCount: plays,
-      skipCount: 0,
-      duration: const Duration(minutes: 3),
-      isCloudItem: id != 'native',
-      lastPlayedAt: playedAt,
-    );
+LibraryTrack _track(
+  String id, {
+  int plays = 0,
+  DateTime? playedAt,
+  String? title,
+  String? storeId,
+}) => LibraryTrack(
+  id: id,
+  title: title ?? (id == 'native' ? 'Native song' : '$id song'),
+  artist: 'Calendar artist',
+  albumTitle: 'Calendar album',
+  appleMusicStoreId: storeId,
+  playCount: plays,
+  skipCount: 0,
+  duration: const Duration(minutes: 3),
+  isCloudItem: id != 'native',
+  lastPlayedAt: playedAt,
+);
 
 String _dateKey(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';

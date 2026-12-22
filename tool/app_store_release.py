@@ -20,6 +20,10 @@ WHATS_NEW = {
         "ja": "複数の端末で同期した再生が重複して数えられたり、同じ名前の別の曲の再生が数えられなかったりする問題を修正しました。\n起動時の読み込み処理を見直し、アプリの動作の安定性を向上しました。",
         "en-US": "Fixed play counts that could be duplicated across synced devices or missed for separate tracks with the same title.\nRefined loading at startup and improved app stability.",
     },
+    "1.2.12": {
+        "ja": "動作の安定性を向上しました。",
+        "en-US": "Improved app stability.",
+    },
 }
 
 MANUAL_RELEASE = "MANUAL"
