@@ -73,12 +73,18 @@ class _ReplayFrameWorker {
 }
 
 class _SongReplayProjectionCache {
-  _SongReplayProjectionCache(this.overview, this.history, this.ledger);
+  _SongReplayProjectionCache(
+    this.overview,
+    this.history,
+    this.ledger,
+    this.authorised,
+  );
 
   final LibraryOverview? overview;
   final SnapshotHistory history;
   final SupplementalListeningHistory? ledger;
-  final _recent = <_ReplayIdentity, SongReplayHistory>{};
+  final bool authorised;
+  final _recent = <(_ReplayIdentity, String?), SongReplayHistory>{};
   Future<void>? _sourcePreparation;
   bool _current = true;
   _ReplayFrameWorker? _sourceWork;
@@ -103,10 +109,30 @@ class _SongReplayProjectionCache {
     _sourceWork?.close();
   }
 
-  SongReplayHistory? ready(_ReplayIdentity key) {
+  SongReplayHistory? ready((_ReplayIdentity, String?) key) {
     final result = _recent.remove(key);
     if (result != null) _recent[key] = result;
     return result;
+  }
+
+  bool retainsAuthorisedEvidenceFrom(_SongReplayProjectionCache old) {
+    if (identical(old, this)) return true;
+    if (!authorised ||
+        !old.authorised ||
+        !identical(overview, old.overview) ||
+        !identical(ledger, old.ledger)) {
+      return false;
+    }
+    // A purge, a filter change, or a library/account change must drop the
+    // previous result; an append that preserves every previous snapshot may
+    // keep its dated data visible during the short refresh.
+    final previous = old.history.snapshots;
+    final current = history.snapshots;
+    if (current.length < previous.length) return false;
+    for (var i = 0; i < previous.length; i++) {
+      if (!identical(current[i], previous[i])) return false;
+    }
+    return true;
   }
 
   Future<void> _prepareSources(_ReplayFrameWorker worker) async {
@@ -139,12 +165,13 @@ class _SongReplayProjectionCache {
 
   Future<SongReplayHistory> load(
     _ReplaySelection selection,
+    LibraryTrack? alias,
     bool Function() requested,
     Future<void> Function() yieldWork,
   ) async {
     bool isCurrent() => _current && requested();
     if (!isCurrent()) return _emptyReplayHistory;
-    final key = selection.identity;
+    final key = (selection.identity, alias?.id);
     final warm = ready(key);
     if (warm != null) return warm;
     await (_sourcePreparation ??= _prepareSources(
@@ -153,15 +180,18 @@ class _SongReplayProjectionCache {
     if (!isCurrent()) return _emptyReplayHistory;
 
     final library = overview;
-    final catalogId = key.$2;
+    final catalogId = selection.identity.$2;
     final copies = library == null || library.isDemo || catalogId == null
         ? const <String>{}
         : _replayCatalogCopies[library]?[catalogId] ?? const <String>{};
     final events = library?.isDemo == true || ledger == null
         ? const <SupplementalListeningEvent>[]
         : await ledger!.replayEventsMatching(
-            (candidate) =>
-                matchesSongReplayIdentity(selection.track, candidate),
+            (candidate) => matchesResolvedSongReplayIdentity(
+              selection.track,
+              candidate,
+              alias,
+            ),
             isCurrent: isCurrent,
             yieldWork: yieldWork,
           );
@@ -182,6 +212,7 @@ class _SongReplayProjectionCache {
       events: events,
       inLibraryCopies: copies,
       preparedNative: prepared,
+      resolvedAlias: alias,
     );
     if (_recent.length >= 24) _recent.remove(_recent.keys.first);
     _recent[key] = projection;
@@ -194,7 +225,11 @@ final _replayProjectionCacheProvider = Provider<_SongReplayProjectionCache>((
 ) {
   final source = ref.watch(
     musicStatsControllerProvider.select(
-      (state) => (state.value?.overview, state.value?.snapshotHistory),
+      (state) => (
+        state.value?.overview,
+        state.value?.snapshotHistory,
+        state.value?.authorizationStatus.canReadLibrary == true,
+      ),
     ),
   );
   final ledger = ref.watch(supplementalHistoryIncludedProvider)
@@ -204,35 +239,82 @@ final _replayProjectionCacheProvider = Provider<_SongReplayProjectionCache>((
     source.$1,
     source.$2 ?? SnapshotHistory.empty,
     ledger,
+    source.$3,
   );
   ref.onDispose(cache.dispose);
   return cache;
 });
 
+typedef _ReplayHistoryResult = (
+  SongReplayHistory,
+  _SongReplayProjectionCache,
+  String?,
+);
+
+final _outsideReplayAliasProvider = Provider.autoDispose
+    .family<LibraryTrack?, _ReplaySelection>((ref, selection) {
+      final overview = ref.watch(
+        musicStatsControllerProvider.select((state) => state.value?.overview),
+      );
+      if (overview?.isDemo == true ||
+          overview?.trackById(selection.track.id) != null) {
+        return null;
+      }
+      final match = _outsidePlaybackHistoryMatch(
+        selection.track,
+        ref.watch(visibleOutsideLibraryPlaysProvider),
+      );
+      return match?.id == selection.track.id ? null : match;
+    });
+
 final _songReplayHistoryProvider = FutureProvider.autoDispose
-    .family<SongReplayHistory, _ReplaySelection>((ref, selection) {
+    .family<_ReplayHistoryResult, _ReplaySelection>((ref, selection) {
       final cache = ref.watch(_replayProjectionCacheProvider);
-      final ready = cache.ready(selection.identity);
-      if (ready != null) return ready;
-      // Cold work begins only after this route can present its first frame.
+      final alias = ref.watch(_outsideReplayAliasProvider(selection));
+      _ReplayHistoryResult result(SongReplayHistory history) =>
+          (history, cache, alias?.id);
+      final ready = cache.ready((selection.identity, alias?.id));
+      if (ready != null) return result(ready);
       // The keyed provider deduplicates the chart and last-played consumers.
       final work = _ReplayFrameWorker();
       ref.onDispose(work.close);
       final paint = WidgetsBinding.instance.endOfFrame;
       return paint.then((_) async {
-        if (!ref.mounted) return _emptyReplayHistory;
+        if (!ref.mounted) return result(_emptyReplayHistory);
         await work.yieldWork();
-        if (!ref.mounted) return _emptyReplayHistory;
+        if (!ref.mounted) return result(_emptyReplayHistory);
         final releaseSource = cache.retainSource();
         final removeDispose = ref.onDispose(releaseSource);
         try {
-          return await cache.load(selection, () => ref.mounted, work.yieldWork);
+          return result(
+            await cache.load(
+              selection,
+              alias,
+              () => ref.mounted,
+              work.yieldWork,
+            ),
+          );
         } finally {
           removeDispose();
           releaseSource();
         }
       });
     });
+
+SongReplayHistory? _usableSongReplay(
+  WidgetRef ref,
+  _ReplaySelection selection,
+  AsyncValue<_ReplayHistoryResult> replay,
+) {
+  final result = replay.value;
+  if (result == null) return null;
+  final cache = ref.watch(_replayProjectionCacheProvider);
+  final alias = ref.watch(_outsideReplayAliasProvider(selection));
+  return result.$3 == alias?.id &&
+          cache.retainsAuthorisedEvidenceFrom(result.$2)
+      ? result.$1
+      : null;
+}
 
 final _replayLedgerRestoredProvider = FutureProvider.autoDispose<void>((ref) {
   return ref.watch(supplementalHistoryProvider.notifier).restored;
@@ -270,12 +352,15 @@ String _replayDateLabel(
       (state) => state.value?.overview.isDemo,
     ),
   );
+  final selection = _ReplaySelection(track);
   final replay = demo == true
       ? null
-      : ref.watch(_songReplayHistoryProvider(_ReplaySelection(track)));
+      : ref.watch(_songReplayHistoryProvider(selection));
   final date = demo == true
       ? track.lastPlayedAt
-      : replay?.asData?.value.exact.lastOrNull?.playedAt;
+      : replay == null
+      ? null
+      : _usableSongReplay(ref, selection, replay)?.exact.lastOrNull?.playedAt;
   if (date == null && demo != true) {
     if (replay?.isLoading == true || _replayHistoryPending(ref)) {
       return _t(context, 'Loading…', '読み込み中…', zh: '加载中…', ko: '불러오는 중…');
@@ -303,10 +388,10 @@ class _SongReplayPreview extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final replay = ref.watch(
-      _songReplayHistoryProvider(_ReplaySelection(track)),
-    );
-    final history = replay.asData?.value ?? _emptyReplayHistory;
+    final selection = _ReplaySelection(track);
+    final replay = ref.watch(_songReplayHistoryProvider(selection));
+    final history =
+        _usableSongReplay(ref, selection, replay) ?? _emptyReplayHistory;
     final pending =
         historyPending || replay.isLoading || _replayHistoryPending(ref);
     final now = DateTime.now();

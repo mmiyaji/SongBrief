@@ -30,6 +30,26 @@ DailyLibrarySnapshot snapshot(DateTime at, LibraryTrack track) =>
     );
 
 void main() {
+  test('an explicitly resolved historical alias adds dates without crossing catalog IDs', () {
+    final active = song('player-new', '123', 0);
+    final alias = song('history-old', '', 2);
+    final date = DateTime(2026, 2, 4, 14, 30);
+    final row = SupplementalListeningEvent(track: alias, playedAt: date);
+    final collision = SupplementalListeningEvent(
+      track: song(alias.id, '456', 1),
+      playedAt: date.add(const Duration(days: 1)),
+    );
+    SongReplayHistory project(LibraryTrack? knownMatch) =>
+        projectSongReplayHistory(
+          track: active,
+          history: SnapshotHistory.empty,
+          events: [row, collision],
+          resolvedAlias: knownMatch,
+        );
+    expect(project(null).exact, isEmpty);
+    expect(project(alias).exact.map((entry) => entry.playedAt), [date]);
+  });
+
   test(
     'mirrored count catch-up stays ambiguous, not extra plays or proven zero',
     () async {

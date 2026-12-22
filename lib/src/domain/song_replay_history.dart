@@ -59,6 +59,20 @@ bool matchesSongReplayIdentity(LibraryTrack track, LibraryTrack candidate) {
   return track.id == candidate.id || (id != null && id == otherId);
 }
 
+/// Supports an alias already resolved unambiguously by the playback counter.
+bool matchesResolvedSongReplayIdentity(
+  LibraryTrack track,
+  LibraryTrack candidate,
+  LibraryTrack? alias,
+) {
+  if (matchesSongReplayIdentity(track, candidate)) return true;
+  if (alias == null || alias.id != candidate.id) return false;
+  final store = validAppleMusicCatalogId(track.appleMusicStoreId);
+  final otherStore = validAppleMusicCatalogId(candidate.appleMusicStoreId);
+  return (store == null || otherStore == null || store == otherStore) &&
+      sameHistoryTrack(alias, candidate);
+}
+
 // Canonical snapshots are already sorted. Noncanonical snapshots are indexed
 // once for point lookups; weak keys let the index go with the history.
 final _replayUnsortedCounters =
@@ -216,11 +230,14 @@ SongReplayHistory projectSongReplayHistory({
   required List<SupplementalListeningEvent> events,
   Set<String> inLibraryCopies = const {},
   ReplayNativePreparation? preparedNative,
+  LibraryTrack? resolvedAlias,
 }) {
   final exact = <int, SupplementalListeningEvent>{};
   final observed = <int, SupplementalListeningEvent>{};
   for (final event in events) {
-    if (!matchesSongReplayIdentity(track, event.track)) continue;
+    if (!matchesResolvedSongReplayIdentity(track, event.track, resolvedAlias)) {
+      continue;
+    }
     // Identical catalog IDs can refer to independent copies in the library.
     // Do not assign a catalog-only alias to either copy without a unique row.
     if (event.track.id != track.id && inLibraryCopies.length > 1) continue;

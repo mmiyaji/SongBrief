@@ -118,10 +118,10 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
           selected,
           ref.watch(visibleOutsideLibraryPlaysProvider),
         )!;
-    final replay = ref.watch(
-      _songReplayHistoryProvider(_ReplaySelection(track)),
-    );
-    final history = replay.asData?.value ?? _emptyReplayHistory;
+    final selection = _ReplaySelection(track);
+    final replay = ref.watch(_songReplayHistoryProvider(selection));
+    final history =
+        _usableSongReplay(ref, selection, replay) ?? _emptyReplayHistory;
     final artwork = ref.watch(trackArtworkProvider(track.id));
     final now = DateTime.now();
     final evidenceDates = [

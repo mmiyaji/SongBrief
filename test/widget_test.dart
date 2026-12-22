@@ -1393,6 +1393,51 @@ void main() {
         ),
         findsOneWidget,
       );
+
+      final retainedBar = find.descendant(
+        of: preview,
+        matching: find.byKey(
+          ValueKey(['song-replay-month', date.year, date.month, 1].join('-')),
+        ),
+      );
+      final prior = controller.state.requireValue;
+      final next = DateTime(date.year, date.month, date.day, 23, 55);
+      controller.state = AsyncData(
+        prior.withSnapshotHistory(
+          SnapshotHistory(
+            snapshots: [
+              ...prior.snapshotHistory.snapshots,
+              DailyLibrarySnapshot.fromOverview(
+                LibraryOverview.fromTracks([
+                  track.copyWith(
+                    lastPlayedAt: next,
+                    playCount: track.playCount + 1,
+                  ),
+                ], isDemo: false),
+                capturedAt: next.add(const Duration(minutes: 1)),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        retainedBar,
+        findsOneWidget,
+        reason: 'safe append retains previous dates',
+      );
+      expect(previewLoading, findsNothing);
+      controller.state = AsyncData(
+        prior.withSnapshotHistory(SnapshotHistory.empty),
+      );
+      await tester.pump();
+      expect(
+        retainedBar,
+        findsNothing,
+        reason: 'a history reset must discard previous dates',
+      );
+      expect(previewLoading, findsOneWidget);
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
   );

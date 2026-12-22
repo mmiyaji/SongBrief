@@ -10,12 +10,82 @@ import 'package:songbrief/src/domain/library_snapshot.dart';
 import 'package:songbrief/src/domain/library_track.dart';
 import 'package:songbrief/src/domain/music_library_authorization.dart';
 import 'package:songbrief/src/domain/music_stats_state.dart';
+import 'package:songbrief/src/domain/song_replay_history.dart';
 import 'package:songbrief/src/features/home/home_controller.dart';
 import 'package:songbrief/src/features/home/supplemental_history_controller.dart';
 import 'package:songbrief/src/settings/app_preferences.dart';
 import 'package:songbrief/src/settings/music_data_preferences_storage.dart';
 
 void main() {
+  test(
+    'an interrupted legacy index stops reading and a later request rebuilds it',
+    () async {
+      final at = DateTime(2026, 4, 5);
+      final fixture = _CountingCounters([
+        for (var i = 0; i < 600; i++)
+          TrackCounterSnapshot(
+            id: 'legacy-$i',
+            title: 'Song $i',
+            artist: 'Fixture',
+            albumTitle: 'Album',
+            playCount: 0,
+            skipCount: 0,
+            listeningSeconds: 0,
+          ),
+      ]);
+      final source = SnapshotHistory(
+        snapshots: [
+          DailyLibrarySnapshot(
+            dateKey: snapshotDateKey(at),
+            capturedAt: at,
+            source: 'fixture',
+            trackCount: 600,
+            totalPlayCount: 0,
+            totalSkipCount: 0,
+            totalListeningSeconds: 0,
+            tracks: fixture,
+          ),
+        ],
+      );
+      // Make the first slice reliably exceed its real CPU budget, independent
+      // of runner speed. Terminate exactly at the injected frame-yield point.
+      fixture.onRead = (reads) {
+        if (reads != 1) return;
+        final clock = Stopwatch()..start();
+        while (clock.elapsedMicroseconds < 6000) {}
+      };
+      var current = true;
+      var yields = 0;
+      await prepareLegacyReplayCounters(
+        source,
+        isCurrent: () => current,
+        yieldWork: () async {
+          yields++;
+          current = false;
+        },
+      );
+      expect(yields, 1);
+      expect(
+        fixture.reads,
+        128,
+        reason: 'stop after the first cancelled slice',
+      );
+      fixture.onRead = null;
+      await prepareLegacyReplayCounters(
+        source,
+        isCurrent: () => true,
+        yieldWork: () async {},
+      );
+      expect(fixture.reads, 728, reason: 'partial index must not be cached');
+      await prepareLegacyReplayCounters(
+        source,
+        isCurrent: () => true,
+        yieldWork: () async {},
+      );
+      expect(fixture.reads, 728, reason: 'finished index is reused');
+    },
+  );
+
   testWidgets(
     'trend reuses historical counters across ranges and player events',
     (tester) async {
@@ -652,6 +722,7 @@ class _CountingCounters extends ListBase<TrackCounterSnapshot> {
   _CountingCounters(this.values);
   final List<TrackCounterSnapshot> values;
   int reads = 0;
+  void Function(int)? onRead;
   @override
   int get length => values.length;
   @override
@@ -659,6 +730,7 @@ class _CountingCounters extends ListBase<TrackCounterSnapshot> {
   @override
   TrackCounterSnapshot operator [](int index) {
     reads++;
+    onRead?.call(reads);
     return values[index];
   }
 

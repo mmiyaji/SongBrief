@@ -3389,6 +3389,19 @@ LibraryTrack? _withPlaybackCountFromHistory(
       overview?.trackById(track.id) != null) {
     return track;
   }
+  final match = _outsidePlaybackHistoryMatch(track, history);
+  // Native and local counts can overlap. An unknown/zero history row must not
+  // erase a native count, and the same plays must never be added twice.
+  final historyCount = match?.playCount ?? 0;
+  return historyCount > track.playCount
+      ? track.copyWith(playCount: historyCount)
+      : track;
+}
+
+LibraryTrack? _outsidePlaybackHistoryMatch(
+  LibraryTrack track,
+  List<LibraryTrack> history,
+) {
   final storeId = validAppleMusicCatalogId(track.appleMusicStoreId);
   final matchingIdentity = history.where((candidate) {
     final candidateStoreId = validAppleMusicCatalogId(
@@ -3408,8 +3421,7 @@ LibraryTrack? _withPlaybackCountFromHistory(
   }
 
   final album = knownAlbum(track);
-  final match =
-      matchingIdentity ??
+  return matchingIdentity ??
       (album.isEmpty
           ? null
           : history.where((candidate) {
@@ -3421,12 +3433,6 @@ LibraryTrack? _withPlaybackCountFromHistory(
               return knownAlbum(candidate) == album &&
                   sameHistoryTrack(candidate, track);
             }).singleOrNull);
-  // Native and local counts can overlap. An unknown/zero history row must not
-  // erase a native count, and the same plays must never be added twice.
-  final historyCount = match?.playCount ?? 0;
-  return historyCount > track.playCount
-      ? track.copyWith(playCount: historyCount)
-      : track;
 }
 
 /// Whether [track] is outside the Music library, so its plays are not counted.
