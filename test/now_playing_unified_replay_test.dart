@@ -110,16 +110,13 @@ void main() {
         )
         .map((t) => t.data)
         .toList();
-    expect(before.first, DateFormat.MMMEd('en').format(_at(0)));
+    expect(before.first, _dateLabel(_at(0)));
     expect(before.last, '8:00 PM', reason: 'use latest time of same date');
     final secondRow = inside(
       find.byKey(const ValueKey('now-playing-replay-date-1')),
     );
     expect(
-      find.descendant(
-        of: secondRow,
-        matching: find.text(DateFormat.MMMEd('en').format(_at(1))),
-      ),
+      find.descendant(of: secondRow, matching: find.text(_dateLabel(_at(1)))),
       findsOneWidget,
     );
     expect(inside(find.text('Newest global record')), findsNothing);
@@ -158,12 +155,97 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('sample trend uses only seeded counts and respects recording', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1194, 834);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime.now();
+    final earlier = DateTime(now.year, now.month - 2);
+    final middle = DateTime(now.year, now.month - 1);
+    final latest = DateTime(now.year, now.month);
+    final sample = _first.copyWith(lastPlayedAt: latest);
+    final sampleOverview = LibraryOverview.fromTracks([sample], isDemo: true);
+    DailyLibrarySnapshot record(DateTime date, int count, String source) =>
+        DailyLibrarySnapshot.fromOverview(
+          LibraryOverview.fromTracks([
+            sample.copyWith(playCount: count),
+          ], isDemo: true),
+          capturedAt: date,
+          source: source,
+        );
+    final stats = _DemoStats(
+      MusicStatsState(
+        authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+        overview: sampleOverview,
+        snapshotRecordingEnabled: true,
+        snapshotHistory: SnapshotHistory(
+          snapshots: [
+            record(earlier, 1, 'demo'),
+            record(middle, 4, 'demo'),
+            record(DateTime(middle.year, middle.month, 2), 999, 'foreground'),
+            record(latest, 6, 'demo'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appLanguageProvider.overrideWith(_English.new),
+          musicStatsControllerProvider.overrideWith(() => stats),
+          supplementalHistoryProvider.overrideWith(_Ledger.new),
+        ],
+        child: const SongBriefApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final section = await _reveal(tester);
+    Finder scoped(Finder match) =>
+        find.descendant(of: section, matching: match);
+    Finder bar(DateTime month, int count) => scoped(
+      find.byKey(
+        ValueKey('song-replay-month-${month.year}-${month.month}-$count'),
+      ),
+    );
+    expect(scoped(find.text('Sample listening trend')), findsOneWidget);
+    expect(bar(middle, 3), findsOneWidget);
+    expect(bar(latest, 2), findsOneWidget);
+    expect(
+      tester.getSize(bar(middle, 3)).height,
+      greaterThan(tester.getSize(bar(latest, 2)).height),
+    );
+    expect(scoped(find.text('View all')), findsNothing);
+    expect(
+      scoped(find.byKey(const ValueKey('now-playing-replay-recent'))),
+      findsNothing,
+    );
+    stats.disableRecording();
+    await tester.pumpAndSettle();
+    expect(section, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }
 
-DateTime _at(int index) {
-  final now = DateTime.now();
-  return DateTime(now.year, now.month, now.day - index - 1, 16, index);
-}
+final _fixtureNow = DateTime.now();
+
+DateTime _at(int index) => DateTime(
+  _fixtureNow.year,
+  _fixtureNow.month,
+  _fixtureNow.day - index - 1,
+  16,
+  index,
+);
+
+String _dateLabel(DateTime date) =>
+    (date.year == _fixtureNow.year
+            ? DateFormat.MMMEd('en')
+            : DateFormat.yMMMd('en'))
+        .format(date);
 
 Future<Finder> _reveal(WidgetTester tester) async {
   final finder = find.byKey(const ValueKey('song-replay-preview'));
@@ -260,4 +342,23 @@ class _Ledger extends SupplementalHistoryController {
             _first.copyWith(lastPlayedAt: _at(0).add(const Duration(hours: 4))),
           ])
           .observe(_second, at: DateTime.now());
+}
+
+class _DemoStats extends MusicStatsController {
+  _DemoStats(this.initial);
+  final MusicStatsState initial;
+
+  @override
+  Future<MusicStatsState> build() async => initial;
+
+  void disableRecording() {
+    state = AsyncData(
+      MusicStatsState(
+        authorizationStatus: initial.authorizationStatus,
+        overview: initial.overview,
+        snapshotHistory: initial.snapshotHistory,
+        snapshotRecordingEnabled: false,
+      ),
+    );
+  }
 }

@@ -201,7 +201,9 @@ void main() {
       final container = ProviderScope.containerOf(
         tester.element(find.text('Reading your library')),
       );
-      container.read(startupOverviewProvider.notifier).publish(_loadedState());
+      container
+          .read(startupOverviewProvider.notifier)
+          .publish(_loadedState(isDemo: false));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
       expect(find.byType(NavigationRail), findsOneWidget);
@@ -274,11 +276,11 @@ void main() {
       final search = find.byType(TextField);
       expect(tester.widget<TextField>(search).enabled, isFalse);
       final searchTop = tester.getTopLeft(search);
-      ready.complete(_loadedState());
+      ready.complete(_loadedState(isDemo: false));
       await tester.pump();
       expect(tester.widget<TextField>(search).enabled, isFalse);
       expect(tester.getTopLeft(search), searchTop);
-      final overview = _loadedState().overview;
+      final overview = _loadedState(isDemo: false).overview;
       library.complete((
         overview: overview,
         songsOverview: overview,
@@ -375,8 +377,10 @@ Future<void> _pumpLoading(
   await tester.pump();
 }
 
-MusicStatsState _loadedState() => MusicStatsState(
-  authorizationStatus: MusicLibraryAuthorizationStatus.unsupported,
+MusicStatsState _loadedState({bool isDemo = true}) => MusicStatsState(
+  authorizationStatus: isDemo
+      ? MusicLibraryAuthorizationStatus.unsupported
+      : MusicLibraryAuthorizationStatus.authorized,
   overview: LibraryOverview.fromTracks(const [
     LibraryTrack(
       id: 'startup',
@@ -388,7 +392,7 @@ MusicStatsState _loadedState() => MusicStatsState(
       skipCount: 1,
       isCloudItem: false,
     ),
-  ], isDemo: true),
+  ], isDemo: isDemo),
   snapshotHistory: SnapshotHistory.empty,
 );
 

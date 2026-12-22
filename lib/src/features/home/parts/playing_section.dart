@@ -94,13 +94,19 @@ class _NowPlayingSection extends ConsumerWidget {
         const SizedBox(height: 8),
       ],
       _HeroTrackPanel(track: track, artwork: artwork, playRank: playRank),
-      if (!overview.isDemo || stats.snapshotRecordingEnabled) ...[
+      if (!overview.isDemo) ...[
         const SizedBox(height: 14),
         _SongReplayPreview(
           track: track,
           historyPending: historyPending,
           inNowPlaying: true,
         ),
+      ],
+      if (overview.isDemo &&
+          stats.snapshotRecordingEnabled &&
+          overview.trackById(track.id) != null) ...[
+        const SizedBox(height: 14),
+        _DemoNowPlayingTrend(trackId: track.id, history: stats.snapshotHistory),
       ],
       const SizedBox(height: 14),
       _NowPlayingLyricsPanel(track: track),

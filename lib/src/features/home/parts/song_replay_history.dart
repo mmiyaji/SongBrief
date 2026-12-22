@@ -727,17 +727,142 @@ List<SupplementalListeningEvent> _latestReplayDays(
   return days;
 }
 
+/// The demo generator repeats each example track's last-play date on every
+/// snapshot; only its seeded count changes are meaningful for this chart.
+class _DemoNowPlayingTrend extends StatelessWidget {
+  const _DemoNowPlayingTrend({required this.trackId, required this.history});
+
+  final String trackId;
+  final SnapshotHistory history;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final firstMonth = DateTime(now.year, now.month - 11);
+    final counts = List<int?>.filled(12, null);
+    int? previous;
+    for (final sample in history.snapshots) {
+      // Keep user snapshots and the replay ledger out of the demo surface.
+      if (sample.source != 'demo') continue;
+      final tracks = sample.tracks;
+      // The demo generator stores its rows sorted by ID.
+      var low = 0;
+      var high = tracks.length;
+      while (low < high) {
+        final middle = (low + high) ~/ 2;
+        if (tracks[middle].id.compareTo(trackId) < 0) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      final count = low < tracks.length && tracks[low].id == trackId
+          ? tracks[low].playCount
+          : null;
+      final base = previous;
+      previous = count;
+      if (count == null || base == null) continue;
+      final at = sample.capturedAt.toLocal();
+      final index =
+          (at.year - firstMonth.year) * 12 + at.month - firstMonth.month;
+      if (index < 0 || index >= counts.length) continue;
+      counts[index] = (counts[index] ?? 0) + math.max(0, count - base);
+    }
+    final maximum = counts.fold<int>(1, (m, count) => math.max(m, count ?? 0));
+    final visible = counts.any((count) => count != null);
+    final theme = Theme.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    DateTime monthAt(int index) =>
+        DateTime(firstMonth.year, firstMonth.month + index);
+    return _FlatNowPlayingReplay(
+      heading: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: _TrackContextTitle(
+          icon: Icons.bar_chart_rounded,
+          title: _t(
+            context,
+            'Sample listening trend',
+            'サンプル再生傾向',
+            zh: '示例播放趋势',
+            ko: '샘플 재생 추세',
+          ),
+        ),
+      ),
+      chart: Column(
+        key: const ValueKey('now-playing-demo-trend'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            _t(
+              context,
+              'Example play counts · Last 12 months',
+              'サンプルの再生回数 · 過去12か月',
+              zh: '示例播放次数 · 最近12个月',
+              ko: '샘플 재생 횟수 · 최근 12개월',
+            ),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 48,
+            child: visible
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (final (index, count) in counts.indexed)
+                        Expanded(
+                          child: _ReplayMonthBar(
+                            month: monthAt(index),
+                            count: count,
+                            maximum: maximum,
+                          ),
+                        ),
+                    ],
+                  )
+                : Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      _t(
+                        context,
+                        'No sample counts available',
+                        'サンプルの記録がありません',
+                        zh: '没有示例记录',
+                        ko: '샘플 기록이 없습니다',
+                      ),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+          ),
+          const SizedBox(height: 3),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final index in [0, 5, 11])
+                Text(
+                  DateFormat.MMM(locale).format(monthAt(index)),
+                  style: theme.textTheme.labelSmall,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _FlatNowPlayingReplay extends StatelessWidget {
   const _FlatNowPlayingReplay({
     required this.heading,
     required this.chart,
-    required this.recent,
-    required this.pending,
+    this.recent,
+    this.pending = false,
   });
 
   final Widget heading;
   final Widget chart;
-  final List<SupplementalListeningEvent> recent;
+  final List<SupplementalListeningEvent>? recent;
   final bool pending;
 
   @override
@@ -759,13 +884,15 @@ class _FlatNowPlayingReplay extends StatelessWidget {
                 const SizedBox(height: 4),
                 LayoutBuilder(
                   builder: (context, constraints) {
+                    final dates = recent;
+                    if (dates == null) return chart;
                     final size = MediaQuery.sizeOf(context);
                     final wide =
                         constraints.maxWidth >= 640 &&
                         size.width > size.height &&
                         MediaQuery.textScalerOf(context).scale(16) <= 22;
                     final recentPane = _NowPlayingRecentReplay(
-                      recent: recent,
+                      recent: dates,
                       pending: pending,
                     );
                     if (!wide) {

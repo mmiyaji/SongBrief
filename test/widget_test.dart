@@ -98,7 +98,7 @@ void main() {
     expect(_tooltipStartingWith('Demo mode'), findsOneWidget);
     expect(find.text('Skyline Echo'), findsWidgets);
     expect(find.text('Plays'), findsWidgets);
-    expect(find.text('This song’s play history'), findsOneWidget);
+    expect(find.text('Sample listening trend'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Lyrics'),
       250,
@@ -155,7 +155,7 @@ void main() {
     expect(find.text('SongBrief'), findsOneWidget);
     expect(find.text('Skyline Echo'), findsWidgets);
     expect(find.text('再生回数'), findsWidgets);
-    expect(find.text('この曲の再生履歴'), findsOneWidget);
+    expect(find.text('サンプル再生傾向'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('最近再生した曲'),
       250,
@@ -2074,7 +2074,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('This song’s play history'), findsNothing);
+      expect(find.text('Sample listening trend'), findsNothing);
 
       container
           .read(homeSectionProvider.notifier)
