@@ -297,7 +297,11 @@ void main() {
   testWidgets('year detail marks zero and missing under the data baseline', (
     tester,
   ) async {
-    await _pump(tester, const Size(1194, 834));
+    // Keep both sample months reachable even when they straddle New Year.
+    final ledger = _Ledger(
+      earlierPlay: DateTime(_fixtureNow.year, _fixtureNow.month - 8, 2),
+    );
+    await _pump(tester, const Size(1194, 834), ledger: ledger);
     final section = await _reveal(tester);
     final button = find.descendant(
       of: section,
@@ -336,6 +340,19 @@ void main() {
         matching: find.byKey(const ValueKey('song-replay-selected-marker')),
       );
       expect(marker, findsOneWidget);
+      final mark = inside(
+        find.byKey(
+          ValueKey(
+            'song-replay-month-data-mark-${target.year}-${target.month}',
+          ),
+        ),
+      );
+      expect(tester.getSize(mark).height, offset == -3 ? 4 : 1);
+      final dataColor =
+          (tester.widget<Container>(mark).decoration! as BoxDecoration).color;
+      final palette = Theme.of(tester.element(mark)).colorScheme;
+      expect(dataColor, palette.onSurfaceVariant);
+      expect(dataColor, isNot(palette.outlineVariant));
       expect(
         inside(find.byKey(const ValueKey('song-replay-selected-outline'))),
         findsNothing,
@@ -554,6 +571,9 @@ class _Playback extends PlaybackController {
 }
 
 class _Ledger extends SupplementalHistoryController {
+  _Ledger({this.earlierPlay});
+  final DateTime? earlierPlay;
+
   void addPlay(DateTime date) =>
       state = state.ingest([_first.copyWith(lastPlayedAt: date)]);
 
@@ -564,6 +584,8 @@ class _Ledger extends SupplementalHistoryController {
   SupplementalListeningHistory build() =>
       const SupplementalListeningHistory.empty()
           .ingest([
+            if (earlierPlay case final older?)
+              _first.copyWith(lastPlayedAt: older),
             for (var i = 0; i < 4; i++) _first.copyWith(lastPlayedAt: _at(i)),
             _first.copyWith(lastPlayedAt: _at(0).add(const Duration(hours: 4))),
           ])

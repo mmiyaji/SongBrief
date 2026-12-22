@@ -788,6 +788,14 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                                     child: FractionallySizedBox(
                                                       widthFactor: .63,
                                                       child: Container(
+                                                        key: annual
+                                                            ? null
+                                                            : ValueKey(
+                                                                _replayKey(
+                                                                  'month-data-mark',
+                                                                  date,
+                                                                ),
+                                                              ),
                                                         height: count == null
                                                             ? 1
                                                             : count == 0
@@ -797,8 +805,12 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                                                   maxValue,
                                                         decoration: BoxDecoration(
                                                           color: count == null
-                                                              ? colors
-                                                                    .outlineVariant
+                                                              ? selectedMonth ==
+                                                                        date
+                                                                    ? colors
+                                                                          .onSurfaceVariant
+                                                                    : colors
+                                                                          .outlineVariant
                                                               : count == 0
                                                               ? colors
                                                                     .onSurfaceVariant
