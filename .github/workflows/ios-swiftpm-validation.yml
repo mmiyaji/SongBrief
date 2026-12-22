@@ -54,6 +54,34 @@ jobs:
           dart run flutter_native_splash:create
           python3 tool/verify_ios_swiftpm.py plugins
 
+      - name: Isolate native Firebase from the production project
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import plistlib
+          from pathlib import Path
+
+          # Changes here apply only to the disposable QA checkout. With no
+          # bundled GoogleService-Info.plist, FlutterFire's Apple plugin cannot
+          # auto-configure Firebase before our Dart feature flags are read.
+          project = Path("ios/Runner.xcodeproj/project.pbxproj")
+          if "GoogleService-Info.plist" in project.read_text(encoding="utf-8"):
+              raise SystemExit("QA must explicitly exclude the Firebase resource before building.")
+          Path("ios/Runner/GoogleService-Info.plist").unlink()
+
+          path = Path("ios/Runner/Info.plist")
+          with path.open("rb") as source:
+              settings = plistlib.load(source)
+          settings.update(
+              FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED=True,
+              FIREBASE_ANALYTICS_COLLECTION_ENABLED=False,
+              FirebaseCrashlyticsCollectionEnabled=False,
+              FirebaseDataCollectionDefaultEnabled=False,
+          )
+          with path.open("wb") as destination:
+              plistlib.dump(settings, destination, sort_keys=False)
+          PY
+
       - name: Build unsigned simulator app
         run: |
           set -euo pipefail
@@ -64,6 +92,25 @@ jobs:
             --dart-define=SONGBRIEF_PRIVATE_DIAGNOSTICS=false
           test -d build/ios/iphonesimulator/Runner.app
           python3 tool/verify_ios_swiftpm.py resolved
+          python3 <<'PY'
+          import plistlib
+          from pathlib import Path
+
+          app = Path("build/ios/iphonesimulator/Runner.app")
+          if any(app.rglob("GoogleService-Info.plist")):
+              raise SystemExit("Unsigned QA app unexpectedly bundles a Firebase project config.")
+          with (app / "Info.plist").open("rb") as source:
+              settings = plistlib.load(source)
+          expected = {
+              "FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED": True,
+              "FIREBASE_ANALYTICS_COLLECTION_ENABLED": False,
+              "FirebaseCrashlyticsCollectionEnabled": False,
+              "FirebaseDataCollectionDefaultEnabled": False,
+          }
+          for key, value in expected.items():
+              if settings.get(key) is not value:
+                  raise SystemExit(f"Unsigned QA app is missing the native telemetry override: {key}.")
+          PY
 
       - name: Record and validate Swift package resolution
         run: |
