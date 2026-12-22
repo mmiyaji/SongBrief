@@ -81,11 +81,26 @@ class _SongReplayProjectionCache {
   final _recent = <_ReplayIdentity, SongReplayHistory>{};
   Future<void>? _sourcePreparation;
   bool _current = true;
-  final _sourceWork = _ReplayFrameWorker();
+  _ReplayFrameWorker? _sourceWork;
+  int _sourceUsers = 0;
+
+  void Function() retainSource() {
+    _sourceUsers++;
+    var retained = true;
+    return () {
+      if (!retained) return;
+      retained = false;
+      if (--_sourceUsers == 0) {
+        _sourceWork?.close();
+        _sourceWork = null;
+        _sourcePreparation = null;
+      }
+    };
+  }
 
   void dispose() {
     _current = false;
-    _sourceWork.close();
+    _sourceWork?.close();
   }
 
   SongReplayHistory? ready(_ReplayIdentity key) {
@@ -94,7 +109,8 @@ class _SongReplayProjectionCache {
     return result;
   }
 
-  Future<void> _prepareSources() async {
+  Future<void> _prepareSources(_ReplayFrameWorker worker) async {
+    bool needed() => _current && identical(worker, _sourceWork);
     final library = overview;
     if (library != null &&
         !library.isDemo &&
@@ -106,18 +122,18 @@ class _SongReplayProjectionCache {
         final id = validAppleMusicCatalogId(track.appleMusicStoreId);
         if (id != null) (index[id] ??= <String>{}).add(track.id);
         if ((++visited & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
-          await _sourceWork.yieldWork();
-          if (!_current) return;
+          await worker.yieldWork();
+          if (!needed()) return;
           budget.reset();
         }
       }
       _replayCatalogCopies[library] ??= index;
     }
-    if (!_current || library?.isDemo == true) return;
+    if (!needed() || library?.isDemo == true) return;
     await prepareLegacyReplayCounters(
       history,
-      isCurrent: () => _current,
-      yieldWork: _sourceWork.yieldWork,
+      isCurrent: needed,
+      yieldWork: worker.yieldWork,
     );
   }
 
@@ -131,7 +147,9 @@ class _SongReplayProjectionCache {
     final key = selection.identity;
     final warm = ready(key);
     if (warm != null) return warm;
-    await (_sourcePreparation ??= _prepareSources());
+    await (_sourcePreparation ??= _prepareSources(
+      _sourceWork ??= _ReplayFrameWorker(),
+    ));
     if (!isCurrent()) return _emptyReplayHistory;
 
     final library = overview;
@@ -148,11 +166,22 @@ class _SongReplayProjectionCache {
             yieldWork: yieldWork,
           );
     if (!isCurrent()) return _emptyReplayHistory;
+    final nativeHistory = library?.isDemo == true
+        ? SnapshotHistory.empty
+        : history;
+    final prepared = await prepareAmbiguousReplayWindows(
+      nativeHistory,
+      selection.track.id,
+      isCurrent: isCurrent,
+      yieldWork: yieldWork,
+    );
+    if (!isCurrent()) return _emptyReplayHistory;
     final projection = projectSongReplayHistory(
       track: selection.track,
-      history: library?.isDemo == true ? SnapshotHistory.empty : history,
+      history: nativeHistory,
       events: events,
       inLibraryCopies: copies,
+      preparedNative: prepared,
     );
     if (_recent.length >= 24) _recent.remove(_recent.keys.first);
     _recent[key] = projection;
@@ -194,7 +223,14 @@ final _songReplayHistoryProvider = FutureProvider.autoDispose
         if (!ref.mounted) return _emptyReplayHistory;
         await work.yieldWork();
         if (!ref.mounted) return _emptyReplayHistory;
-        return cache.load(selection, () => ref.mounted, work.yieldWork);
+        final releaseSource = cache.retainSource();
+        final removeDispose = ref.onDispose(releaseSource);
+        try {
+          return await cache.load(selection, () => ref.mounted, work.yieldWork);
+        } finally {
+          removeDispose();
+          releaseSource();
+        }
       });
     });
 
@@ -352,7 +388,11 @@ class _SongReplayPreview extends ConsumerWidget {
                     height: 48,
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: _SkeletonBlock(height: 36, radius: 8),
+                      child: _SkeletonBlock(
+                        width: double.infinity,
+                        height: 36,
+                        radius: 8,
+                      ),
                     ),
                   ),
                 )

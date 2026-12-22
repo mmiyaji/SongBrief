@@ -1076,7 +1076,10 @@ class OutsideLibraryPlaysController extends Notifier<List<LibraryTrack>> {
     // Seeing a song proves a minimum of one play, not a distinct MusicKit
     // timestamped event. Polls and pause/resume must not add playback events.
     ref.read(supplementalHistoryProvider.notifier).observe(track, at: playedAt);
-    final entry = track.copyWith(lastPlayedAt: playedAt);
+    final entry = track.copyWith(
+      lastPlayedAt: playedAt,
+      lastPlayedAtIsObservation: true,
+    );
     final rest = state.isNotEmpty && state.first.id == track.id
         ? state.skip(1)
         : state;
@@ -1133,6 +1136,9 @@ class OutsideLibraryPlaysController extends Notifier<List<LibraryTrack>> {
       skipCount: 0,
       isCloudItem: true,
       lastPlayedAt: DateTime.fromMillisecondsSinceEpoch(playedAt),
+      // This store has always serialized observation times, including legacy
+      // rows written before the provenance flag existed.
+      lastPlayedAtIsObservation: true,
     );
   }
 }

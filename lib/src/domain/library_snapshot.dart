@@ -691,6 +691,16 @@ Iterable<_CounterChange> _perIdChanges(
   }
 }
 
+/// A peer may represent a synced device or a distinct copy of this recording.
+bool isPossibleReplayCounterPeer(
+  TrackCounterSnapshot selected,
+  TrackCounterSnapshot peer,
+) {
+  if (selected.id == peer.id || selected.title != peer.title) return false;
+  final key = _songIdentity(selected);
+  return key != null && key == _songIdentity(peer);
+}
+
 String? _songIdentity(TrackCounterSnapshot track) {
   if (track.title.trim().isEmpty ||
       track.artist.trim().isEmpty ||

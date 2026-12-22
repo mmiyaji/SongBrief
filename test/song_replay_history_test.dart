@@ -30,6 +30,95 @@ DailyLibrarySnapshot snapshot(DateTime at, LibraryTrack track) =>
     );
 
 void main() {
+  test(
+    'mirrored count catch-up stays ambiguous, not extra plays or proven zero',
+    () async {
+      final first = DateTime(2026, 1, 31);
+      final second = DateTime(2026, 2, 2);
+      final original = DateTime(2026, 1, 30, 16);
+      final third = DateTime(2026, 2, 4);
+      final genuine = DateTime(2026, 2, 3, 13);
+      final anchor = song('a', '123', 12, lastPlayed: genuine);
+      DailyLibrarySnapshot captures(DateTime at, List<LibraryTrack> tracks) =>
+          DailyLibrarySnapshot.fromOverview(
+            LibraryOverview.fromTracks(tracks, isDemo: false),
+            capturedAt: at,
+          );
+      final history = SnapshotHistory(
+        snapshots: [
+          captures(first, [
+            song('a', '123', 8, lastPlayed: original),
+            song('b', '123', 10, lastPlayed: original),
+          ]),
+          captures(second, [
+            song('a', '123', 10, lastPlayed: original),
+            song('b', '123', 10, lastPlayed: original),
+          ]),
+          captures(third, [anchor, song('b', '123', 12, lastPlayed: genuine)]),
+        ],
+      );
+      final scoped = await prepareAmbiguousReplayWindows(
+        history,
+        anchor.id,
+        isCurrent: () => true,
+        yieldWork: () async {},
+      );
+      final folded = projectSongReplayHistory(
+        track: anchor,
+        history: history,
+        events: const [],
+        preparedNative: scoped,
+      );
+      expect(folded.ambiguousIntervals, [(first, second), (second, third)]);
+      expect(folded.intervals, isEmpty);
+      expect(folded.countFor(first, second), isNull);
+      expect(folded.exact.map((event) => event.playedAt), [original, genuine]);
+      expect(folded.countFor(second, third), 1);
+    },
+  );
+
+  test(
+    'late synced peer is not extra history; different metadata is not a peer',
+    () {
+      final start = DateTime(2026, 1, 31);
+      final end = DateTime(2026, 2, 2);
+      final previous = song('a', '123', 8);
+      final next = song('a', '123', 10);
+      final onlyA = snapshot(start, previous);
+      SongReplayHistory projectWith(LibraryTrack peer) =>
+          projectSongReplayHistory(
+            track: next,
+            history: SnapshotHistory(
+              snapshots: [
+                onlyA,
+                DailyLibrarySnapshot.fromOverview(
+                  LibraryOverview.fromTracks([next, peer], isDemo: false),
+                  capturedAt: end,
+                ),
+              ],
+            ),
+            events: const [],
+          );
+      final latePeer = projectWith(song('late', '123', 10));
+      expect(latePeer.ambiguousIntervals, [(start, end)]);
+      expect(latePeer.intervals, isEmpty);
+      final distinct = LibraryTrack(
+        id: 'other',
+        appleMusicStoreId: '999',
+        title: next.title,
+        artist: next.artist,
+        albumTitle: 'Different Recording',
+        duration: next.duration,
+        playCount: 10,
+        skipCount: 0,
+        isCloudItem: false,
+      );
+      final separated = projectWith(distinct);
+      expect(separated.ambiguousIntervals, isEmpty);
+      expect(separated.intervals.single.undatedPlays, 2);
+    },
+  );
+
   test('same song dates consume native overlap without allocating a cross-month interval', () {
     final track = song('native', '123', 6);
     final played = DateTime(2026, 2, 1, 13, 15);

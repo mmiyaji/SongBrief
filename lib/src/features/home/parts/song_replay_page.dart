@@ -162,6 +162,11 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                       interval.start.isBefore(periodEnd)),
         )
         .toList(growable: false);
+    final ambiguousHere = history.ambiguousIntervals.any(
+      (window) =>
+          _period == _ReplayPeriod.all ||
+          window.$2.isAfter(periodStart) && window.$1.isBefore(periodEnd),
+    );
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final locale = Localizations.localeOf(context).toLanguageTag();
@@ -272,6 +277,23 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                   exact,
                   annual: _period == _ReplayPeriod.all,
                   leadingDivider: !wide,
+                ),
+              if (ambiguousHere)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _t(
+                      context,
+                      'Some synced counts cannot be attributed to this recording.',
+                      '同期された再生回数の一部は、この音源の記録として特定できません。',
+                      zh: '部分同步的播放次數無法確認屬於此錄音。',
+                      ko: '동기화된 일부 재생 횟수는 이 녹음의 기록인지 확인할 수 없어요.',
+                    ),
+                    key: const ValueKey('song-replay-ambiguous'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               if (uncertain.isNotEmpty ||
                   observed.isNotEmpty ||
@@ -531,6 +553,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                         child: Center(
                                           child: _SkeletonBlock(
                                             height: 64,
+                                            width: double.infinity,
                                             radius: 8,
                                           ),
                                         ),

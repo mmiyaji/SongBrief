@@ -17,10 +17,16 @@ class SongHistoryInterval {
 }
 
 class SongReplayHistory {
-  const SongReplayHistory(this.exact, this.observed, this.intervals);
+  const SongReplayHistory(
+    this.exact,
+    this.observed,
+    this.intervals, {
+    this.ambiguousIntervals = const [],
+  });
   final List<SupplementalListeningEvent> exact;
   final List<SupplementalListeningEvent> observed;
   final List<SongHistoryInterval> intervals;
+  final List<(DateTime, DateTime)> ambiguousIntervals;
 
   /// Missing evidence is null, not zero. A zero requires uninterrupted
   /// native zero-count coverage across the entire bucket.
@@ -79,7 +85,7 @@ Future<void> prepareLegacyReplayCounters(
     for (final counter in snapshot.tracks) {
       (index[counter.id] ??= []).add(counter);
       if ((++visited & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
-        await Future<void>.delayed(Duration.zero);
+        await yieldWork();
         if (!isCurrent()) return;
         if (_replayUnsortedCounters[snapshot] != null) break;
         budget.reset();
@@ -87,7 +93,7 @@ Future<void> prepareLegacyReplayCounters(
     }
     _replayUnsortedCounters[snapshot] ??= index;
     if (budget.elapsedMicroseconds >= 4000) {
-      await Future<void>.delayed(Duration.zero);
+      await yieldWork();
       budget.reset();
     }
   }
@@ -127,11 +133,89 @@ List<TrackCounterSnapshot> _replayCounters(
   return result;
 }
 
+typedef _ReplayPeerWindow = (
+  DailyLibrarySnapshot,
+  TrackCounterSnapshot,
+  DailyLibrarySnapshot,
+  TrackCounterSnapshot,
+);
+
+Iterable<_ReplayPeerWindow> _positiveReplayWindows(
+  SnapshotHistory history,
+  String id,
+  Map<DailyLibrarySnapshot, List<TrackCounterSnapshot>> ownCounters,
+) sync* {
+  List<TrackCounterSnapshot>? baseline;
+  DailyLibrarySnapshot? previous;
+  for (final current in history.snapshots) {
+    final counters = ownCounters[current] ??= _replayCounters(current, id);
+    if (previous != null &&
+        baseline!.length == 1 &&
+        counters.length == 1 &&
+        previous.hasCompatibleFilterProfileWith(current) &&
+        current.capturedAt.isAfter(previous.capturedAt) &&
+        counters.single.playCount > baseline.single.playCount) {
+      yield (previous, baseline.single, current, counters.single);
+    }
+    previous = current;
+    baseline = counters;
+  }
+}
+
+/// Search only intervals where the selected row actually gained plays. If
+/// another native ID shares its recording metadata, the raw increase cannot
+/// distinguish a new play from iCloud counter catch-up for this exact copy.
+class ReplayNativePreparation {
+  ReplayNativePreparation(this.ambiguous, this.ownCounters);
+  final Set<DailyLibrarySnapshot> ambiguous;
+  final Map<DailyLibrarySnapshot, List<TrackCounterSnapshot>> ownCounters;
+}
+
+Future<ReplayNativePreparation> prepareAmbiguousReplayWindows(
+  SnapshotHistory history,
+  String id, {
+  required bool Function() isCurrent,
+  required Future<void> Function() yieldWork,
+}) async {
+  final result = <DailyLibrarySnapshot>{};
+  final ownCounters = <DailyLibrarySnapshot, List<TrackCounterSnapshot>>{};
+  final budget = Stopwatch()..start();
+  var visited = 0;
+  Future<bool> hasPeer(
+    DailyLibrarySnapshot source,
+    TrackCounterSnapshot selected,
+  ) async {
+    for (final counter in source.tracks) {
+      if (isPossibleReplayCounterPeer(selected, counter)) return true;
+      if ((++visited & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
+        await yieldWork();
+        if (!isCurrent()) return false;
+        budget.reset();
+      }
+    }
+    return false;
+  }
+
+  for (final (before, left, after, right) in _positiveReplayWindows(
+    history,
+    id,
+    ownCounters,
+  )) {
+    if (!isCurrent()) break;
+    if (await hasPeer(before, left) ||
+        isCurrent() && await hasPeer(after, right)) {
+      result.add(after);
+    }
+  }
+  return ReplayNativePreparation(result, ownCounters);
+}
+
 SongReplayHistory projectSongReplayHistory({
   required LibraryTrack track,
   required SnapshotHistory history,
   required List<SupplementalListeningEvent> events,
   Set<String> inLibraryCopies = const {},
+  ReplayNativePreparation? preparedNative,
 }) {
   final exact = <int, SupplementalListeningEvent>{};
   final observed = <int, SupplementalListeningEvent>{};
@@ -154,6 +238,25 @@ SongReplayHistory projectSongReplayHistory({
       () => SupplementalListeningEvent(track: track, playedAt: lastPlayed),
     );
   }
+  final ownCounters =
+      preparedNative?.ownCounters ??
+      <DailyLibrarySnapshot, List<TrackCounterSnapshot>>{};
+  final ambiguous =
+      preparedNative?.ambiguous ??
+      {
+        for (final (before, left, after, right) in _positiveReplayWindows(
+          history,
+          track.id,
+          ownCounters,
+        ))
+          if (before.tracks.any(
+                (counter) => isPossibleReplayCounterPeer(left, counter),
+              ) ||
+              after.tracks.any(
+                (counter) => isPossibleReplayCounterPeer(right, counter),
+              ))
+            after,
+      };
   final nativeSnapshots = [
     for (final source in history.snapshots)
       DailyLibrarySnapshot(
@@ -165,7 +268,7 @@ SongReplayHistory projectSongReplayHistory({
         totalSkipCount: source.totalSkipCount,
         totalListeningSeconds: source.totalListeningSeconds,
         filterSignature: source.filterSignature,
-        tracks: _replayCounters(source, track.id),
+        tracks: ownCounters[source] ?? _replayCounters(source, track.id),
       ),
   ];
   // Every retained native last-play timestamp is evidence of one play,
@@ -202,6 +305,7 @@ SongReplayHistory projectSongReplayHistory({
     covered.update(entry.nativeCapturedAt, (n) => n + 1, ifAbsent: () => 1);
   }
   final ranges = <SongHistoryInterval>[];
+  final skipped = <(DateTime, DateTime)>[];
   for (var i = 1; i < nativeSnapshots.length; i++) {
     final previous = nativeSnapshots[i - 1];
     final current = nativeSnapshots[i];
@@ -215,6 +319,10 @@ SongReplayHistory projectSongReplayHistory({
     final change =
         current.tracks.single.playCount - previous.tracks.single.playCount;
     if (change < 0) continue; // A reset invalidates zero-count proof.
+    if (ambiguous.contains(history.snapshots[i])) {
+      skipped.add((previous.capturedAt, current.capturedAt));
+      continue;
+    }
     final remaining = (change - (covered[current.capturedAt] ?? 0)).clamp(
       0,
       change,
@@ -238,5 +346,6 @@ SongReplayHistory projectSongReplayHistory({
     List.unmodifiable(exactEvents),
     List.unmodifiable(observations),
     List.unmodifiable(ranges),
+    ambiguousIntervals: List.unmodifiable(skipped),
   );
 }

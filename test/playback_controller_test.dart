@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:songbrief/src/data/library_snapshot_repository.dart';
 import 'package:songbrief/src/data/music_library_channel.dart';
 import 'package:songbrief/src/data/music_stats_repository.dart';
@@ -12,8 +13,11 @@ import 'package:songbrief/src/domain/library_snapshot.dart';
 import 'package:songbrief/src/domain/library_track.dart';
 import 'package:songbrief/src/domain/music_library_authorization.dart';
 import 'package:songbrief/src/domain/music_stats_state.dart';
+import 'package:songbrief/src/domain/song_replay_history.dart';
 import 'package:songbrief/src/features/home/home_controller.dart';
+import 'package:songbrief/src/features/home/supplemental_history_controller.dart';
 import 'package:songbrief/src/settings/library_filter_preferences.dart';
+import 'package:songbrief/src/settings/music_data_preferences_storage.dart';
 
 const _librarySong = LibraryTrack(
   id: 'library-1',
@@ -270,6 +274,49 @@ void main() {
       },
     );
   }
+
+  test(
+    'a repeated outside-library observation stays undated after restore',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      ProviderContainer open() => ProviderContainer(
+        overrides: [
+          musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+        ],
+      );
+      final first = open();
+      final controller = first.read(outsideLibraryPlaysProvider.notifier);
+      final start = DateTime(2026, 2, 1, 12, 15, 11, 500, 791);
+      final later = start.add(const Duration(seconds: 30));
+      controller.record(_librarySong, at: start);
+      controller.record(_librarySong, at: later);
+      expect(
+        first
+            .read(outsideLibraryPlaysProvider)
+            .single
+            .lastPlayedAtIsObservation,
+        isTrue,
+      );
+      first.dispose();
+      final restored = open();
+      addTearDown(restored.dispose);
+      final row = restored.read(outsideLibraryPlaysProvider).single;
+      final ledger = restored.read(supplementalHistoryProvider);
+      final replay = projectSongReplayHistory(
+        track: row,
+        history: SnapshotHistory.empty,
+        events: ledger.calendarEvents,
+      );
+      expect(row.lastPlayedAtIsObservation, isTrue);
+      expect(
+        row.lastPlayedAt,
+        DateTime.fromMillisecondsSinceEpoch(later.millisecondsSinceEpoch),
+      );
+      expect(replay.exact, isEmpty);
+      expect(replay.observed, hasLength(1));
+    },
+  );
 
   test('existing outside history follows current keyword and cached playlist filters', () async {
     final catalog = LibraryTrackCatalog();
