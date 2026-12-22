@@ -156,6 +156,105 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('month taps distinguish exact plays, zero and missing dates', (
+    tester,
+  ) async {
+    final ledger = _Ledger();
+    final player = await _pump(tester, const Size(428, 926), ledger: ledger);
+    final section = await _reveal(tester);
+    Finder scope(Finder match) => find.descendant(of: section, matching: match);
+    final readout = scope(
+      find.byKey(const ValueKey('song-replay-month-readout')),
+    );
+    final playedDate = _at(0);
+    final played = DateTime(playedDate.year, playedDate.month);
+    final zero = DateTime(_fixtureNow.year, _fixtureNow.month - 3);
+    final missing = DateTime(_fixtureNow.year, _fixtureNow.month - 6);
+    Future<void> select(DateTime date) async {
+      final control = scope(
+        find.byKey(ValueKey('select-replay-month-${date.year}-${date.month}')),
+      );
+      await tester.ensureVisible(control);
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+      expect(readout, findsOneWidget);
+      expect(
+        find.descendant(
+          of: readout,
+          matching: find.text(DateFormat.yMMMM('en').format(date)),
+        ),
+        findsOneWidget,
+      );
+    }
+
+    Finder count(String expected) => find.descendant(
+      of: readout,
+      matching: find.textContaining(expected, findRichText: true),
+    );
+    expect(readout, findsNothing);
+    await select(played);
+    final actualCount = [
+      for (var i = 0; i < 4; i++) _at(i),
+      _at(0).add(const Duration(hours: 4)),
+    ].where((at) => DateUtils.isSameMonth(at, played)).length;
+    expect(count('Recorded plays  $actualCount'), findsOneWidget);
+    ledger.addPlay(playedDate.add(const Duration(minutes: 2)));
+    await tester.pumpAndSettle();
+    expect(
+      count('Recorded plays  ${actualCount + 1}'),
+      findsOneWidget,
+      reason: 'selected month reflects new dated evidence without a retap',
+    );
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    final chart = scope(find.byKey(const ValueKey('now-playing-replay-chart')));
+    final start = scroll.position.pixels;
+    await tester.dragFrom(
+      tester.getTopLeft(chart) + const Offset(120, 46),
+      const Offset(0, -70),
+    );
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, greaterThan(start));
+    expect(
+      readout,
+      findsOneWidget,
+      reason: 'vertical drag scrolls instead of selecting',
+    );
+    await select(zero);
+    expect(count('Recorded plays  0 plays'), findsOneWidget);
+    await select(missing);
+    expect(count('Not recorded'), findsOneWidget);
+
+    player.show(_first.copyWith(playCount: 50));
+    await tester.pumpAndSettle();
+    expect(
+      count('Not recorded'),
+      findsOneWidget,
+      reason: 'same song retains selected month',
+    );
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    await tester.pumpAndSettle();
+    await select(played);
+    expect(tester.takeException(), isNull);
+
+    player.show(_second);
+    await tester.pump();
+    expect(
+      readout,
+      findsNothing,
+      reason: 'new song clears selected evidence immediately',
+    );
+    await tester.pumpAndSettle();
+    expect(readout, findsNothing);
+    expect(scope(find.text('No dated plays recorded')), findsOneWidget);
+    player.show(_first);
+    await tester.pumpAndSettle();
+    expect(
+      readout,
+      findsNothing,
+      reason: 'returning to the prior song starts unselected',
+    );
+  });
+
   testWidgets('sample trend uses only seeded counts and respects recording', (
     tester,
   ) async {
@@ -219,6 +318,20 @@ void main() {
       tester.getSize(bar(middle, 3)).height,
       greaterThan(tester.getSize(bar(latest, 2)).height),
     );
+    await tester.tap(
+      scoped(
+        find.byKey(
+          ValueKey('select-replay-month-${middle.year}-${middle.month}'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      scoped(
+        find.textContaining('Sample play count  3 plays', findRichText: true),
+      ),
+      findsOneWidget,
+    );
     expect(scoped(find.text('View all')), findsNothing);
     expect(
       scoped(find.byKey(const ValueKey('now-playing-replay-recent'))),
@@ -261,7 +374,11 @@ Future<Finder> _reveal(WidgetTester tester) async {
   return finder;
 }
 
-Future<_Playback> _pump(WidgetTester tester, Size size) async {
+Future<_Playback> _pump(
+  WidgetTester tester,
+  Size size, {
+  _Ledger? ledger,
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -276,7 +393,7 @@ Future<_Playback> _pump(WidgetTester tester, Size size) async {
         appLanguageProvider.overrideWith(_English.new),
         musicStatsControllerProvider.overrideWith(_Stats.new),
         playbackControllerProvider.overrideWith(() => player),
-        supplementalHistoryProvider.overrideWith(_Ledger.new),
+        supplementalHistoryProvider.overrideWith(() => ledger ?? _Ledger()),
         trackArtworkProvider.overrideWith((ref, id) async => null),
         trackLyricsProvider.overrideWith((ref, id) async => null),
       ],
@@ -311,7 +428,16 @@ class _Stats extends MusicStatsController {
         lastPlayedAt: DateTime.now(),
       ),
     ], isDemo: false),
-    snapshotHistory: SnapshotHistory.empty,
+    snapshotHistory: SnapshotHistory(
+      snapshots: [
+        for (final offset in [-3, -2])
+          DailyLibrarySnapshot.fromOverview(
+            LibraryOverview.fromTracks([_first], isDemo: false),
+            capturedAt: DateTime(_fixtureNow.year, _fixtureNow.month + offset),
+            source: 'foreground',
+          ),
+      ],
+    ),
   );
 }
 
@@ -331,6 +457,9 @@ class _Playback extends PlaybackController {
 }
 
 class _Ledger extends SupplementalHistoryController {
+  void addPlay(DateTime date) =>
+      state = state.ingest([_first.copyWith(lastPlayedAt: date)]);
+
   @override
   bool get hasRestored => true;
 

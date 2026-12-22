@@ -1081,6 +1081,20 @@ void main() {
       await tester.ensureVisible(february);
       await tester.tap(february);
       await tester.pumpAndSettle();
+      final monthReadout = onPage(
+        find.byKey(const ValueKey('song-replay-month-readout')),
+      );
+      expect(monthReadout, findsOneWidget);
+      expect(
+        find.descendant(of: monthReadout, matching: find.text('February 2024')),
+        findsOneWidget,
+      );
+      final openMonth = onPage(
+        find.byKey(const ValueKey('song-replay-open-selected-month')),
+      );
+      await tester.ensureVisible(openMonth);
+      await tester.tap(openMonth);
+      await tester.pumpAndSettle();
       final leapDay = onPage(
         find.byKey(const ValueKey('song-replay-day-2024-2-29')),
       );
@@ -1103,10 +1117,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       tester.platformDispatcher.clearTextScaleFactorTestValue();
+      await tester.pumpAndSettle();
       final march20 = onPage(
         find.byKey(const ValueKey('song-replay-day-2024-3-20')),
       );
       await tester.ensureVisible(march20);
+      await tester.pumpAndSettle();
       await tester.tap(march20);
       await tester.pumpAndSettle();
       expect(

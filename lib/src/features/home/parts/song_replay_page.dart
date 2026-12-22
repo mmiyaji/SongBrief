@@ -159,11 +159,6 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                       interval.start.isBefore(periodEnd)),
         )
         .toList(growable: false);
-    final ambiguousHere = history.ambiguousIntervals.any(
-      (window) =>
-          _period == _ReplayPeriod.all ||
-          window.$2.isAfter(periodStart) && window.$1.isBefore(periodEnd),
-    );
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final locale = Localizations.localeOf(context).toLanguageTag();
@@ -246,6 +241,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                           (i) => DateTime(lowerYear + i),
                         ),
                   annual: _period == _ReplayPeriod.all,
+                  trackId: track.id,
                   plotHeight: wide ? 128 : 91,
                 );
             final records = <Widget>[
@@ -274,23 +270,6 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                   exact,
                   annual: _period == _ReplayPeriod.all,
                   leadingDivider: !wide,
-                ),
-              if (ambiguousHere)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    _t(
-                      context,
-                      'Some synced counts cannot be attributed to this recording.',
-                      '同期された再生回数の一部は、この音源の記録として特定できません。',
-                      zh: '部分同步的播放次數無法確認屬於此錄音。',
-                      ko: '동기화된 일부 재생 횟수는 이 녹음의 기록인지 확인할 수 없어요.',
-                    ),
-                    key: const ValueKey('song-replay-ambiguous'),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
                 ),
               if (uncertain.isNotEmpty ||
                   observed.isNotEmpty ||
@@ -388,13 +367,21 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                         ),
                                 ),
                                 _ReplayStat(
-                                  label: _t(
-                                    context,
-                                    'Dated plays',
-                                    '日時がわかる記録',
-                                    zh: '有日期的播放',
-                                    ko: '날짜가 확인된 재생',
-                                  ),
+                                  label: _period == _ReplayPeriod.month
+                                      ? _t(
+                                          context,
+                                          'Recorded plays this month',
+                                          'この月の再生回数（記録分）',
+                                          zh: '本月已记录播放次数',
+                                          ko: '이번 달 기록된 재생 횟수',
+                                        )
+                                      : _t(
+                                          context,
+                                          'Dated plays',
+                                          '日時がわかる記録',
+                                          zh: '有日期的播放',
+                                          ko: '날짜가 확인된 재생',
+                                        ),
                                   value: pendingWithoutDates
                                       ? _t(
                                           context,
@@ -608,6 +595,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     SongReplayHistory history,
     List<DateTime> dates, {
     required bool annual,
+    required String trackId,
     double plotHeight = 91,
   }) {
     final locale = Localizations.localeOf(context).toLanguageTag();
@@ -640,206 +628,245 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
         annual ? _openYear(date.year) : _openMonth(date);
     final now = DateTime.now();
     final latestMonth = DateTime(now.year, now.month);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (maxValue > 0)
-              SizedBox(
-                width: math.max(
-                  34.0,
-                  MediaQuery.textScalerOf(context).scale(25),
+    return _DetailedReplayMonthChart(
+      key: ValueKey((trackId, annual, dates.first.year, dates.last.year)),
+      builder: (selectedMonth, selectMonth) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (maxValue > 0)
+                SizedBox(
+                  width: math.max(
+                    34.0,
+                    MediaQuery.textScalerOf(context).scale(25),
+                  ),
+                  child: _ReplayChartGuide(
+                    maximum: maxValue,
+                    height: plotHeight,
+                    labels: true,
+                  ),
                 ),
-                child: _ReplayChartGuide(
-                  maximum: maxValue,
-                  height: plotHeight,
-                  labels: true,
-                ),
-              ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, bounds) {
-                  final labelStyle =
-                      text.labelSmall ?? const TextStyle(fontSize: 11);
-                  final scaler = MediaQuery.textScalerOf(context);
-                  final direction = Directionality.of(context);
-                  final meter = TextPainter(
-                    textDirection: direction,
-                    textScaler: scaler,
-                    maxLines: 1,
-                  );
-                  var labelWidth = 0.0;
-                  for (final date in dates) {
-                    meter.text = TextSpan(
-                      text: format.format(date),
-                      style: labelStyle,
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, bounds) {
+                    final labelStyle =
+                        text.labelSmall ?? const TextStyle(fontSize: 11);
+                    final scaler = MediaQuery.textScalerOf(context);
+                    final direction = Directionality.of(context);
+                    final meter = TextPainter(
+                      textDirection: direction,
+                      textScaler: scaler,
+                      maxLines: 1,
                     );
-                    meter.layout();
-                    labelWidth = math.max(labelWidth, meter.width);
-                  }
-                  meter.dispose();
-                  final width = annual
-                      ? math.max(
-                          bounds.maxWidth,
-                          dates.length.toDouble() *
-                              math.max(54.0, labelWidth + 12),
-                        )
-                      : bounds.maxWidth;
-                  final labelStep = ((labelWidth + 4) / (width / bins.length))
-                      .ceil()
-                      .clamp(1, bins.length);
-                  return SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: width == bounds.maxWidth
-                        ? const NeverScrollableScrollPhysics()
-                        : null,
-                    child: SizedBox(
-                      width: width,
-                      child: Stack(
-                        children: [
-                          if (maxValue > 0)
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              top: 0,
-                              child: IgnorePointer(
-                                child: _ReplayChartGuide(
-                                  maximum: maxValue,
-                                  height: plotHeight,
+                    var labelWidth = 0.0;
+                    for (final date in dates) {
+                      meter.text = TextSpan(
+                        text: format.format(date),
+                        style: labelStyle,
+                      );
+                      meter.layout();
+                      labelWidth = math.max(labelWidth, meter.width);
+                    }
+                    meter.dispose();
+                    final width = annual
+                        ? math.max(
+                            bounds.maxWidth,
+                            dates.length.toDouble() *
+                                math.max(54.0, labelWidth + 12),
+                          )
+                        : bounds.maxWidth;
+                    final labelStep = ((labelWidth + 4) / (width / bins.length))
+                        .ceil()
+                        .clamp(1, bins.length);
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      physics: width == bounds.maxWidth
+                          ? const NeverScrollableScrollPhysics()
+                          : null,
+                      child: SizedBox(
+                        width: width,
+                        child: Stack(
+                          children: [
+                            if (maxValue > 0)
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                top: 0,
+                                child: IgnorePointer(
+                                  child: _ReplayChartGuide(
+                                    maximum: maxValue,
+                                    height: plotHeight,
+                                  ),
                                 ),
                               ),
-                            ),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (final (index, (date, count)) in bins.indexed)
-                                Expanded(
-                                  child: Tooltip(
-                                    message: <String>[
-                                      format.format(date),
-                                      count == null
-                                          ? _t(
-                                              context,
-                                              'Not recorded',
-                                              '記録なし',
-                                              zh: '无记录',
-                                              ko: '기록 없음',
-                                            )
-                                          : _playCountLabel(context, count),
-                                    ].join(' · '),
-                                    child: InkWell(
-                                      key: ValueKey(
-                                        _replayKey(
-                                          annual ? 'year' : 'month',
-                                          date,
-                                        ),
-                                      ),
-                                      onTap:
-                                          !annual && date.isAfter(latestMonth)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (final (index, (date, count))
+                                    in bins.indexed)
+                                  Expanded(
+                                    child: Semantics(
+                                      label: annual
+                                          ? format.format(date)
+                                          : MaterialLocalizations.of(context)
+                                                .formatMonthYear(date),
+                                      selected: annual
                                           ? null
-                                          : () => drill(date),
-                                      borderRadius: BorderRadius.circular(5),
-                                      child: Column(
-                                        children: [
-                                          SizedBox(
-                                            height: plotHeight,
-                                            child: Align(
-                                              alignment: Alignment.bottomCenter,
-                                              child: FractionallySizedBox(
-                                                widthFactor: .63,
-                                                child: Container(
-                                                  height: count == null
-                                                      ? 1
-                                                      : count == 0
-                                                      ? 4
-                                                      : (plotHeight - 1) *
-                                                            count /
-                                                            maxValue,
-                                                  decoration: BoxDecoration(
-                                                    color: count == null
-                                                        ? colors.outlineVariant
-                                                        : count == 0
-                                                        ? colors
-                                                              .onSurfaceVariant
-                                                        : peak == null ||
-                                                              peak == date
-                                                        ? colors.primary
-                                                        : colors.primary
-                                                              .withValues(
-                                                                alpha: .58,
-                                                              ),
-                                                    borderRadius:
-                                                        const BorderRadius.vertical(
-                                                          top: Radius.circular(
-                                                            3,
-                                                          ),
-                                                        ),
+                                          : selectedMonth == date,
+                                      value: _replayBinCountLabel(
+                                        context,
+                                        count,
+                                      ),
+                                      child: InkWell(
+                                        key: ValueKey(
+                                          _replayKey(
+                                            annual ? 'year' : 'month',
+                                            date,
+                                          ),
+                                        ),
+                                        onTap:
+                                            !annual && date.isAfter(latestMonth)
+                                            ? null
+                                            : annual
+                                            ? () => drill(date)
+                                            : () => selectMonth(date),
+                                        borderRadius: BorderRadius.circular(5),
+
+                                        child: Column(
+                                          children: [
+                                            SizedBox(
+                                              height: plotHeight,
+                                              child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  color: selectedMonth == date
+                                                      ? colors.primary
+                                                            .withValues(
+                                                              alpha: .12,
+                                                            )
+                                                      : null,
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                ),
+                                                child: Align(
+                                                  alignment:
+                                                      Alignment.bottomCenter,
+                                                  child: FractionallySizedBox(
+                                                    widthFactor: .63,
+                                                    child: Container(
+                                                      height: count == null
+                                                          ? 1
+                                                          : count == 0
+                                                          ? 4
+                                                          : (plotHeight - 1) *
+                                                                count /
+                                                                maxValue,
+                                                      decoration: BoxDecoration(
+                                                        color:
+                                                            selectedMonth ==
+                                                                date
+                                                            ? colors.primary
+                                                            : count == null
+                                                            ? colors
+                                                                  .outlineVariant
+                                                            : count == 0
+                                                            ? colors
+                                                                  .onSurfaceVariant
+                                                            : peak == null ||
+                                                                  peak == date
+                                                            ? colors.primary
+                                                            : colors.primary
+                                                                  .withValues(
+                                                                    alpha: .58,
+                                                                  ),
+                                                        borderRadius:
+                                                            const BorderRadius.vertical(
+                                                              top:
+                                                                  Radius.circular(
+                                                                    3,
+                                                                  ),
+                                                            ),
+                                                      ),
+                                                    ),
                                                   ),
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          if (index % labelStep == 0)
-                                            ExcludeSemantics(
-                                              child: Text(
-                                                format.format(date),
-                                                maxLines: 1,
-                                                style: labelStyle.copyWith(
-                                                  color: peak == date
-                                                      ? colors.primary
-                                                      : colors.onSurfaceVariant,
+                                            const SizedBox(height: 4),
+                                            if (index % labelStep == 0)
+                                              ExcludeSemantics(
+                                                child: Text(
+                                                  format.format(date),
+                                                  maxLines: 1,
+                                                  style: labelStyle.copyWith(
+                                                    color: peak == date
+                                                        ? colors.primary
+                                                        : colors
+                                                              .onSurfaceVariant,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                            ],
-                          ),
-                        ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
-        ),
-        if (bins.any((bin) => bin.$2 == null))
-          Text(
-            _t(context, '— Not recorded', '— 記録なし', zh: '— 无记录', ko: '— 기록 없음'),
-            style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant),
+            ],
           ),
-        if (peak != null)
-          ListTile(
-            key: const ValueKey('song-replay-peak'),
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.show_chart_rounded, color: colors.primary),
-            title: Text(
+          if (!annual && selectedMonth != null)
+            _ReplayMonthReadout(
+              month: selectedMonth,
+              count: bins.singleWhere((bin) => bin.$1 == selectedMonth).$2,
+              onOpenMonth: () => _openMonth(selectedMonth),
+            ),
+          if (bins.any((bin) => bin.$2 == null))
+            Text(
               _t(
                 context,
-                'Most recorded plays',
-                'よく聴いた月（記録分）',
-                zh: '记录播放最多的月份',
-                ko: '기록상 가장 많이 들은 달',
+                '— Not recorded',
+                '— 記録なし',
+                zh: '— 无记录',
+                ko: '— 기록 없음',
               ),
+              style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant),
             ),
-            subtitle: Text(
-              [
-                DateFormat.MMMM(locale).format(peak),
-                _playCountLabel(context, maxValue),
-              ].join(' · '),
+          if (peak != null && selectedMonth == null)
+            ListTile(
+              key: const ValueKey('song-replay-peak'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.show_chart_rounded, color: colors.primary),
+              title: Text(
+                _t(
+                  context,
+                  'Most recorded plays',
+                  'よく聴いた月（記録分）',
+                  zh: '记录播放最多的月份',
+                  ko: '기록상 가장 많이 들은 달',
+                ),
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(MaterialLocalizations.of(context).formatMonthYear(peak)),
+                  _ReplayMonthCount(count: maxValue),
+                ],
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openMonth(peak),
             ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _openMonth(peak),
-          ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1131,7 +1158,6 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
           final (year, month) = entry.key;
           final firstOfMonth = DateTime(year, month);
           final monthLabel = DateFormat.MMMM(locale).format(firstOfMonth);
-          final countLabel = _playCountLabel(context, entry.value.length);
           final showYear = annual && previousYear != year;
           final yearGap =
               showYear && previousYear != null && previousYear! - year > 1;
@@ -1166,15 +1192,20 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                 size: 17,
                 color: theme.colorScheme.primary,
               ),
-              title: Text([monthLabel, countLabel].join(' · ')),
-              subtitle: annual
-                  ? Text(
+              title: Text(monthLabel, style: theme.textTheme.titleSmall),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ReplayMonthCount(count: entry.value.length),
+                  if (annual)
+                    Text(
                       _formatReplayDateTime(
                         context,
                         entry.value.first.playedAt,
                       ),
-                    )
-                  : null,
+                    ),
+                ],
+              ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openMonth(firstOfMonth),
             ),
@@ -1373,6 +1404,22 @@ String _formatReplayDateTime(BuildContext context, DateTime time) {
     alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
   );
   return [label, clock].join(' · ');
+}
+
+class _DetailedReplayMonthChart extends StatefulWidget {
+  const _DetailedReplayMonthChart({super.key, required this.builder});
+  final Widget Function(DateTime?, ValueChanged<DateTime>) builder;
+
+  @override
+  State<_DetailedReplayMonthChart> createState() =>
+      _DetailedReplayMonthChartState();
+}
+
+class _DetailedReplayMonthChartState extends State<_DetailedReplayMonthChart> {
+  DateTime? _selected;
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(_selected, (date) => setState(() => _selected = date));
 }
 
 class _ReplayChartGuide extends StatelessWidget {

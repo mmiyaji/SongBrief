@@ -569,6 +569,16 @@ class _SongReplayPreview extends ConsumerWidget {
       ko: '날짜가 있는 재생 기록이 없습니다',
     );
     final locale = Localizations.localeOf(context).toLanguageTag();
+    final monthLabels = Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        for (final month in [months.first.$1, months[5].$1, months.last.$1])
+          Text(
+            DateFormat.MMM(locale).format(month),
+            style: theme.textTheme.labelSmall,
+          ),
+      ],
+    );
     final heading = Row(
       children: [
         Icon(Icons.bar_chart_rounded, size: 18, color: colors.primary),
@@ -600,57 +610,39 @@ class _SongReplayPreview extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 8),
-        if (!recorded && pending)
-          _LoadingSkeleton(
-            label: _replayLoadingLabel(context),
-            child: const SizedBox(
-              key: ValueKey('song-replay-preview-loading'),
-              height: 48,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _SkeletonBlock(
-                  width: double.infinity,
-                  height: 36,
-                  radius: 8,
-                ),
-              ),
-            ),
-          )
-        else if (!recorded)
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(unavailable, style: theme.textTheme.bodySmall),
-            ),
-          )
-        else
-          SizedBox(
-            height: 48,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (final (month, count) in months)
-                  Expanded(
-                    child: _ReplayMonthBar(
-                      month: month,
-                      count: count,
-                      maximum: maxCount,
+        _SelectableReplayMonths(
+          key: ValueKey((
+            track.id,
+            validAppleMusicCatalogId(track.appleMusicStoreId),
+          )),
+          months: months,
+          maximum: maxCount,
+          monthLabels: monthLabels,
+          placeholder: recorded
+              ? null
+              : pending
+              ? _LoadingSkeleton(
+                  label: _replayLoadingLabel(context),
+                  child: const SizedBox(
+                    key: ValueKey('song-replay-preview-loading'),
+                    height: 48,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: _SkeletonBlock(
+                        width: double.infinity,
+                        height: 36,
+                        radius: 8,
+                      ),
                     ),
                   ),
-              ],
-            ),
-          ),
-        const SizedBox(height: 3),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            for (final month in [months.first.$1, months[5].$1, months.last.$1])
-              Text(
-                DateFormat.MMM(locale).format(month),
-                style: theme.textTheme.labelSmall,
-              ),
-          ],
+                )
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(unavailable, style: theme.textTheme.bodySmall),
+                  ),
+                ),
         ),
         Visibility(
           visible: recorded && months.any((bin) => bin.$2 == null),
@@ -774,6 +766,16 @@ class _DemoNowPlayingTrend extends StatelessWidget {
     final locale = Localizations.localeOf(context).toLanguageTag();
     DateTime monthAt(int index) =>
         DateTime(firstMonth.year, firstMonth.month + index);
+    final monthLabels = Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        for (final index in [0, 5, 11])
+          Text(
+            DateFormat.MMM(locale).format(monthAt(index)),
+            style: theme.textTheme.labelSmall,
+          ),
+      ],
+    );
     return _FlatNowPlayingReplay(
       heading: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -805,47 +807,35 @@ class _DemoNowPlayingTrend extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            height: 48,
-            child: visible
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      for (final (index, count) in counts.indexed)
-                        Expanded(
-                          child: _ReplayMonthBar(
-                            month: monthAt(index),
-                            count: count,
-                            maximum: maximum,
-                          ),
-                        ),
-                    ],
-                  )
-                : Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      _t(
-                        context,
-                        'No sample counts available',
-                        'サンプルの記録がありません',
-                        zh: '没有示例记录',
-                        ko: '샘플 기록이 없습니다',
-                      ),
-                      style: theme.textTheme.bodySmall,
-                    ),
+          if (visible)
+            _SelectableReplayMonths(
+              key: ValueKey(trackId),
+              months: [
+                for (final (index, count) in counts.indexed)
+                  (monthAt(index), count),
+              ],
+              maximum: maximum,
+              monthLabels: monthLabels,
+              sample: true,
+            )
+          else
+            SizedBox(
+              height: 48,
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  _t(
+                    context,
+                    'No sample counts available',
+                    'サンプルの記録がありません',
+                    zh: '无样本记录',
+                    ko: '예시 기록이 없습니다',
                   ),
-          ),
-          const SizedBox(height: 3),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final index in [0, 5, 11])
-                Text(
-                  DateFormat.MMM(locale).format(monthAt(index)),
-                  style: theme.textTheme.labelSmall,
+                  style: theme.textTheme.bodySmall,
                 ),
-            ],
-          ),
+              ),
+            ),
+          if (!visible) ...[const SizedBox(height: 3), monthLabels],
         ],
       ),
     );
@@ -1025,6 +1015,190 @@ class _NowPlayingRecentReplay extends StatelessWidget {
   }
 }
 
+String _replayBinCountLabel(BuildContext context, int? count) => count == null
+    ? _t(context, 'Not recorded', '記録なし', zh: '未记录', ko: '기록 없음')
+    : _playCountLabel(context, count);
+
+String _replayRecordedCountTitle(BuildContext context) =>
+    _t(context, 'Recorded plays', '記録された再生回数', zh: '已记录播放次数', ko: '기록된 재생 횟수');
+
+class _ReplayMonthCount extends StatelessWidget {
+  const _ReplayMonthCount({required this.count, this.sample = false});
+
+  final int? count;
+  final bool sample;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final label = sample
+        ? _t(
+            context,
+            'Sample play count',
+            'サンプルの再生回数',
+            zh: '示例播放次数',
+            ko: '예시 재생 횟수',
+          )
+        : _replayRecordedCountTitle(context);
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: label),
+          const TextSpan(text: '  '),
+          TextSpan(
+            text: _replayBinCountLabel(context, count),
+            style: TextStyle(
+              color: theme.colorScheme.onSurface,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+      style: theme.textTheme.labelMedium?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+  }
+}
+
+class _ReplayMonthReadout extends StatelessWidget {
+  const _ReplayMonthReadout({
+    required this.month,
+    required this.count,
+    this.sample = false,
+    this.onOpenMonth,
+  });
+
+  final DateTime? month;
+  final int? count;
+  final bool sample;
+  final VoidCallback? onOpenMonth;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = month;
+    if (selected == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final date = MaterialLocalizations.of(context).formatMonthYear(selected);
+    return Padding(
+      key: const ValueKey('song-replay-month-readout'),
+      padding: const EdgeInsets.only(top: 5),
+      child: Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(date, style: theme.textTheme.titleSmall),
+                _ReplayMonthCount(count: count, sample: sample),
+              ],
+            ),
+          ),
+          if (onOpenMonth != null)
+            TextButton(
+              key: const ValueKey('song-replay-open-selected-month'),
+              onPressed: onOpenMonth,
+              child: Text(
+                _t(context, 'Open month', '月の記録を見る', zh: '查看该月', ko: '월 기록 보기'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SelectableReplayMonths extends StatefulWidget {
+  const _SelectableReplayMonths({
+    super.key,
+    required this.months,
+    required this.maximum,
+    required this.monthLabels,
+    this.sample = false,
+    this.placeholder,
+  });
+
+  final List<(DateTime, int?)> months;
+  final int maximum;
+  final Widget monthLabels;
+  final bool sample;
+  final Widget? placeholder;
+
+  @override
+  State<_SelectableReplayMonths> createState() =>
+      _SelectableReplayMonthsState();
+}
+
+class _SelectableReplayMonthsState extends State<_SelectableReplayMonths> {
+  DateTime? _selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final local = MaterialLocalizations.of(context);
+    final selected = widget.months
+        .where((bin) => bin.$1 == _selected)
+        .firstOrNull;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.placeholder case final placeholder?)
+          placeholder
+        else
+          SizedBox(
+            height: 48,
+            child: Row(
+              children: [
+                for (final (month, count) in widget.months)
+                  Expanded(
+                    child: Semantics(
+                      label: local.formatMonthYear(month),
+                      value: _replayBinCountLabel(context, count),
+                      selected: _selected == month,
+                      child: InkWell(
+                        key: ValueKey(
+                          'select-replay-month-${month.year}-${month.month}',
+                        ),
+                        borderRadius: BorderRadius.circular(4),
+                        onTap: () => setState(() => _selected = month),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: _selected == month
+                                ? colors.primary.withValues(alpha: .12)
+                                : null,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: _ReplayMonthBar(
+                              month: month,
+                              count: count,
+                              maximum: widget.maximum,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 3),
+        SizedBox(width: double.infinity, child: widget.monthLabels),
+        if (widget.placeholder == null)
+          _ReplayMonthReadout(
+            month: selected?.$1,
+            count: selected?.$2,
+            sample: widget.sample,
+          ),
+      ],
+    );
+  }
+}
+
 class _ReplayMonthBar extends StatelessWidget {
   const _ReplayMonthBar({
     required this.month,
@@ -1038,14 +1212,8 @@ class _ReplayMonthBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final locale = Localizations.localeOf(context).toLanguageTag();
-    final monthLabel = DateFormat.yMMM(locale).format(month);
     final binCount = count;
-    final countLabel = binCount == null
-        ? _t(context, 'Not recorded', '記録なし', zh: '无记录', ko: '기록 없음')
-        : _playCountLabel(context, binCount);
-    return Semantics(
-      label: '$monthLabel: $countLabel',
+    return ExcludeSemantics(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 3),
         child: DecoratedBox(
@@ -1061,6 +1229,7 @@ class _ReplayMonthBar extends StatelessWidget {
             borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
           ),
           child: SizedBox(
+            width: double.infinity,
             height: binCount == null
                 ? 1
                 : binCount == 0
