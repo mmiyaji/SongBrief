@@ -1,0 +1,182 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:songbrief/src/app.dart';
+import 'package:songbrief/src/domain/library_overview.dart';
+import 'package:songbrief/src/domain/library_track.dart';
+import 'package:songbrief/src/domain/library_snapshot.dart';
+import 'package:songbrief/src/domain/music_library_authorization.dart';
+import 'package:songbrief/src/domain/music_stats_state.dart';
+import 'package:songbrief/src/domain/supplemental_listening_history.dart';
+import 'package:songbrief/src/features/home/home_controller.dart';
+import 'package:songbrief/src/features/home/supplemental_history_controller.dart';
+import 'package:songbrief/src/settings/app_preferences.dart';
+
+const _song = LibraryTrack(
+  id: 'replay-pagination',
+  title: 'Replay Pagination',
+  artist: 'Test Artist',
+  albumTitle: 'Test Album',
+  duration: Duration(minutes: 4),
+  playCount: 1000,
+  skipCount: 0,
+  isCloudItem: false,
+);
+
+void main() {
+  testWidgets('song replay restores older year and bounds dated rows', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final now = DateTime.now();
+    final year = now.year - 2;
+    final ledger = _Ledger();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appLanguageProvider.overrideWith(_English.new),
+          musicStatsControllerProvider.overrideWith(_Stats.new),
+          playbackControllerProvider.overrideWith(_Playback.new),
+          supplementalHistoryProvider.overrideWith(() => ledger),
+        ],
+        child: const SongBriefApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final preview = find.byKey(const ValueKey('song-replay-preview'));
+    await tester.scrollUntilVisible(
+      preview,
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final viewAll = find.descendant(
+      of: preview,
+      matching: find.text('View all'),
+    );
+    await tester.ensureVisible(viewAll);
+    await tester.pumpAndSettle();
+    await tester.tap(viewAll);
+    await tester.pumpAndSettle();
+
+    final page = find.byKey(const ValueKey('song-replay-page'));
+    Finder onPage(Finder target) => find.descendant(of: page, matching: target);
+    final heading = onPage(
+      find.byKey(const ValueKey('song-replay-period-heading')),
+    );
+    Finder yearHeading(int expected) =>
+        find.descendant(of: heading, matching: find.text('$expected'));
+    expect(yearHeading(now.year), findsOneWidget);
+
+    ledger.setHistory(
+      const SupplementalListeningHistory.empty().ingest([
+        for (var i = 0; i < 1000; i++)
+          _song.copyWith(lastPlayedAt: DateTime(year, 2, 2, 0, i)),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    expect(yearHeading(year), findsOneWidget);
+    final pager = onPage(
+      find.byKey(const ValueKey('song-replay-record-pager')),
+    );
+    final rows = onPage(
+      find.byWidgetPredicate((widget) {
+        final key = widget.key;
+        return key is ValueKey<String> &&
+            key.value.startsWith('song-replay-event-');
+      }),
+    );
+    await tester.ensureVisible(pager);
+    await tester.pumpAndSettle();
+    expect(onPage(find.text('Page 1 of 42')), findsOneWidget);
+    expect(rows, findsNWidgets(24));
+    await tester.tap(
+      find.descendant(of: pager, matching: find.byTooltip('Next page')),
+    );
+    await tester.pumpAndSettle();
+    expect(onPage(find.text('Page 2 of 42')), findsOneWidget);
+    expect(rows, findsNWidgets(24));
+
+    tester.view.physicalSize = const Size(1194, 834);
+    await tester.pumpAndSettle();
+    expect(onPage(find.text('Page 2 of 42')), findsOneWidget);
+    final chart = onPage(find.byKey(const ValueKey('song-replay-chart-pane')));
+    final records = onPage(
+      find.byKey(const ValueKey('song-replay-record-pane')),
+    );
+    expect(
+      tester.getTopLeft(records).dx,
+      greaterThan(tester.getTopRight(chart).dx),
+    );
+
+    final nextYear = onPage(find.byTooltip('Next period'));
+    final scroll = find
+        .descendant(
+          of: find.byKey(const ValueKey('song-replay-page-scroll')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    tester.state<ScrollableState>(scroll).position.jumpTo(0);
+    await tester.pumpAndSettle();
+    await tester.tap(nextYear);
+    await tester.pumpAndSettle();
+    expect(yearHeading(year + 1), findsOneWidget);
+    ledger.setHistory(
+      const SupplementalListeningHistory.empty().ingest([
+        _song.copyWith(lastPlayedAt: DateTime(year, 3, 2)),
+        _song.copyWith(lastPlayedAt: DateTime(now.year, 1, 1)),
+      ]),
+    );
+    await tester.pumpAndSettle();
+    // Do not move a period deliberately chosen by the listener.
+    expect(yearHeading(year + 1), findsOneWidget);
+
+    await tester.tap(nextYear);
+    await tester.pumpAndSettle();
+    expect(yearHeading(now.year), findsOneWidget);
+    if (now.month < 12) {
+      final future = onPage(
+        find.byKey(ValueKey('song-replay-month-${now.year}-${now.month + 1}')),
+      );
+      expect(tester.widget<InkWell>(future).onTap, isNull);
+    }
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _English extends AppLanguageController {
+  @override
+  AppLanguage build() => AppLanguage.english;
+}
+
+class _Stats extends MusicStatsController {
+  @override
+  Future<MusicStatsState> build() async => MusicStatsState(
+    authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+    overview: LibraryOverview.fromTracks([_song], isDemo: false),
+    snapshotHistory: SnapshotHistory.empty,
+  );
+}
+
+class _Playback extends PlaybackController {
+  @override
+  PlaybackState build() => const PlaybackState(
+    nowPlaying: _song,
+    activeTrackId: 'replay-pagination',
+    isPlaying: true,
+  );
+}
+
+class _Ledger extends SupplementalHistoryController {
+  @override
+  bool get hasRestored => true;
+  @override
+  SupplementalListeningHistory build() =>
+      const SupplementalListeningHistory.empty();
+  void setHistory(SupplementalListeningHistory history) => state = history;
+}
