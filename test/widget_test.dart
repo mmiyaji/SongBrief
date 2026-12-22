@@ -1427,6 +1427,27 @@ void main() {
         reason: 'safe append retains previous dates',
       );
       expect(previewLoading, findsNothing);
+      final replaced = DailyLibrarySnapshot.fromOverview(
+        LibraryOverview.fromTracks([
+          track.copyWith(lastPlayedAt: date, playCount: track.playCount + 1),
+        ], isDemo: false),
+        capturedAt: date.add(const Duration(minutes: 2)),
+      );
+      controller.state = AsyncData(
+        MusicStatsState(
+          authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+          overview: LibraryOverview.fromTracks([track], isDemo: false),
+          snapshotHistory: SnapshotHistory(snapshots: [replaced]),
+          snapshotRecordingEnabled: false,
+        ),
+      );
+      await tester.pump();
+      expect(
+        retainedBar,
+        findsOneWidget,
+        reason: 'a normal same-day replacement re-proves the native date',
+      );
+      expect(previewLoading, findsNothing);
       controller.state = AsyncData(
         prior.withSnapshotHistory(SnapshotHistory.empty),
       );

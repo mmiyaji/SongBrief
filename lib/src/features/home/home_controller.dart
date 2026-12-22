@@ -901,6 +901,14 @@ final outsideLibraryPlaysProvider =
       OutsideLibraryPlaysController.new,
     );
 
+// Both count and date must use the actual ledger row, not its display alias.
+final outsideHistoryCounterCatalogProvider = Provider<LibraryTrackCatalog>((
+  ref,
+) {
+  return LibraryTrackCatalog()
+    ..replace(ref.watch(supplementalHistoryProvider).tracks);
+});
+
 final visibleOutsideLibraryPlaysProvider = Provider<List<LibraryTrack>>((ref) {
   if (!ref.watch(supplementalHistoryIncludedProvider)) return const [];
   final observed = ref.watch(outsideLibraryPlaysProvider);
@@ -920,7 +928,7 @@ final visibleOutsideLibraryPlaysProvider = Provider<List<LibraryTrack>>((ref) {
   final plays = uniqueHistoryTracks(candidates.map((entry) => entry.$2));
   final filters = ref.watch(libraryFilterPreferencesProvider);
   final repository = ref.watch(musicStatsRepositoryProvider);
-  final counted = LibraryTrackCatalog()..replace(countedTracks);
+  final counted = ref.watch(outsideHistoryCounterCatalogProvider);
   // Re-evaluate cached membership after a library refresh, too.
   ref.watch(musicStatsControllerProvider);
   return List.unmodifiable(

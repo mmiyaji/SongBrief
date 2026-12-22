@@ -30,6 +30,88 @@ DailyLibrarySnapshot snapshot(DateTime at, LibraryTrack track) =>
     );
 
 void main() {
+  test(
+    'counter catch-up after a replica disappears still stays ambiguous',
+    () async {
+      final start = DateTime(2026, 1, 31);
+      final mid = DateTime(2026, 2, 2);
+      final end = DateTime(2026, 2, 3);
+      final selected = song('a', '123', 8);
+      final head = DailyLibrarySnapshot.fromOverview(
+        LibraryOverview.fromTracks([
+          selected,
+          song('b', '123', 10),
+        ], isDemo: false),
+        capturedAt: start,
+      );
+      final next = song('a', '123', 10);
+      final history = SnapshotHistory(
+        snapshots: [head, snapshot(mid, selected), snapshot(end, next)],
+      );
+      final prepared = await prepareAmbiguousReplayWindows(
+        history,
+        selected.id,
+        isCurrent: () => true,
+        yieldWork: () async {},
+      );
+      final replay = projectSongReplayHistory(
+        track: next,
+        history: history,
+        events: const [],
+        preparedNative: prepared,
+      );
+      expect(replay.ambiguousIntervals, [(start, mid), (mid, end)]);
+      expect(replay.intervals, isEmpty);
+    },
+  );
+
+  test('known alias catalog rejects colliding later ledger IDs', () {
+    final player = song('player', '', 0);
+    final alias = song('old', '123', 1);
+    final collision = song('old', '456', 1);
+    expect(matchesResolvedSongReplayIdentity(player, alias, alias), isTrue);
+    expect(
+      matchesResolvedSongReplayIdentity(player, collision, alias),
+      isFalse,
+    );
+  });
+
+  test(
+    'an unchanged replica cannot prove zero while another peer rises',
+    () async {
+      final start = DateTime(2026, 1, 30);
+      final end = DateTime(2026, 3, 2);
+      final selected = song('a', '123', 8);
+      final history = SnapshotHistory(
+        snapshots: [
+          for (final (at, count) in [(start, 10), (end, 12)])
+            DailyLibrarySnapshot.fromOverview(
+              LibraryOverview.fromTracks([
+                selected,
+                song('b', '123', count),
+              ], isDemo: false),
+              capturedAt: at,
+            ),
+        ],
+      );
+      final prepared = await prepareAmbiguousReplayWindows(
+        history,
+        selected.id,
+        isCurrent: () => true,
+        yieldWork: () async {},
+      );
+      final replay = projectSongReplayHistory(
+        track: selected,
+        history: history,
+        events: const [],
+        preparedNative: prepared,
+      );
+      expect(replay.ambiguousIntervals, [(start, end)]);
+      expect(replay.intervals, isEmpty);
+      expect(replay.countFor(DateTime(2026, 2), DateTime(2026, 3)), isNull);
+    },
+  );
+
   test('an explicitly resolved historical alias adds dates without crossing catalog IDs', () {
     final active = song('player-new', '123', 0);
     final alias = song('history-old', '', 2);

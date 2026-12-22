@@ -22,11 +22,13 @@ class SongReplayHistory {
     this.observed,
     this.intervals, {
     this.ambiguousIntervals = const [],
+    this.ledgerExactDates = const {},
   });
   final List<SupplementalListeningEvent> exact;
   final List<SupplementalListeningEvent> observed;
   final List<SongHistoryInterval> intervals;
   final List<(DateTime, DateTime)> ambiguousIntervals;
+  final Set<int> ledgerExactDates;
 
   /// Missing evidence is null, not zero. A zero requires uninterrupted
   /// native zero-count coverage across the entire bucket.
@@ -65,11 +67,16 @@ bool matchesResolvedSongReplayIdentity(
   LibraryTrack candidate,
   LibraryTrack? alias,
 ) {
-  if (matchesSongReplayIdentity(track, candidate)) return true;
-  if (alias == null || alias.id != candidate.id) return false;
   final store = validAppleMusicCatalogId(track.appleMusicStoreId);
+  final knownAliasStore = validAppleMusicCatalogId(alias?.appleMusicStoreId);
   final otherStore = validAppleMusicCatalogId(candidate.appleMusicStoreId);
-  return (store == null || otherStore == null || store == otherStore) &&
+  final provenStore = store ?? knownAliasStore;
+  if (provenStore != null && otherStore != null && provenStore != otherStore) {
+    return false;
+  }
+  if (matchesSongReplayIdentity(track, candidate)) return true;
+  return alias != null &&
+      alias.id == candidate.id &&
       sameHistoryTrack(alias, candidate);
 }
 
@@ -147,6 +154,43 @@ List<TrackCounterSnapshot> _replayCounters(
   return result;
 }
 
+/// Safely carry only dates re-proven by the current selected ID, with a
+/// small binary-search budget. Do not index a legacy list in a widget build.
+Set<int> verifiedNativeReplayDates(
+  LibraryTrack track,
+  SnapshotHistory current,
+  Set<int> wanted,
+) {
+  final found = <int>{};
+  final latest = track.lastPlayedAt;
+  if (!track.lastPlayedAtIsObservation &&
+      latest != null &&
+      wanted.contains(latest.microsecondsSinceEpoch)) {
+    found.add(latest.microsecondsSinceEpoch);
+  }
+  var checked = 0;
+  for (final snapshot in current.snapshots.reversed) {
+    if (found.length >= wanted.length || ++checked > 90) break;
+    if (!snapshot.trackCountersSortedById &&
+        _replayUnsortedCounters[snapshot] == null) {
+      continue;
+    }
+    for (final counter in _replayCounters(snapshot, track.id)) {
+      final at = counter.lastPlayedAt;
+      if (at != null &&
+          !at.isAfter(snapshot.capturedAt) &&
+          wanted.contains(at.microsecondsSinceEpoch)) {
+        found.add(at.microsecondsSinceEpoch);
+      }
+    }
+  }
+  return found;
+}
+
+final _replayPeerKeys = Expando<Set<(String, String)>>(
+  'possibleReplayPeerKeys',
+);
+
 typedef _ReplayPeerWindow = (
   DailyLibrarySnapshot,
   TrackCounterSnapshot,
@@ -154,21 +198,24 @@ typedef _ReplayPeerWindow = (
   TrackCounterSnapshot,
 );
 
-Iterable<_ReplayPeerWindow> _positiveReplayWindows(
+Iterable<_ReplayPeerWindow?> _candidateReplayWindows(
   SnapshotHistory history,
   String id,
-  Map<DailyLibrarySnapshot, List<TrackCounterSnapshot>> ownCounters,
-) sync* {
+  Map<DailyLibrarySnapshot, List<TrackCounterSnapshot>> ownCounters, {
+  required bool Function() isCurrent,
+}) sync* {
   List<TrackCounterSnapshot>? baseline;
   DailyLibrarySnapshot? previous;
-  for (final current in history.snapshots) {
+  for (final (index, current) in history.snapshots.indexed) {
+    if (!isCurrent()) return;
+    if (index != 0 && (index & 63) == 0) yield null;
     final counters = ownCounters[current] ??= _replayCounters(current, id);
     if (previous != null &&
         baseline!.length == 1 &&
         counters.length == 1 &&
         previous.hasCompatibleFilterProfileWith(current) &&
         current.capturedAt.isAfter(previous.capturedAt) &&
-        counters.single.playCount > baseline.single.playCount) {
+        counters.single.playCount >= baseline.single.playCount) {
       yield (previous, baseline.single, current, counters.single);
     }
     previous = current;
@@ -176,9 +223,9 @@ Iterable<_ReplayPeerWindow> _positiveReplayWindows(
   }
 }
 
-/// Search only intervals where the selected row actually gained plays. If
-/// another native ID shares its recording metadata, the raw increase cannot
-/// distinguish a new play from iCloud counter catch-up for this exact copy.
+/// Raw per-ID deltas are usable only when another matching ID cannot be a
+/// replica. In particular, an unchanged selected row can lag a peer that
+/// gained plays, so a raw zero is not proof in a window with duplicate IDs.
 class ReplayNativePreparation {
   ReplayNativePreparation(this.ambiguous, this.ownCounters);
   final Set<DailyLibrarySnapshot> ambiguous;
@@ -199,27 +246,54 @@ Future<ReplayNativePreparation> prepareAmbiguousReplayWindows(
     DailyLibrarySnapshot source,
     TrackCounterSnapshot selected,
   ) async {
-    for (final counter in source.tracks) {
-      if (isPossibleReplayCounterPeer(selected, counter)) return true;
-      if ((++visited & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
-        await yieldWork();
-        if (!isCurrent()) return false;
-        budget.reset();
+    final match = replayCounterRecordingKey(selected);
+    if (match == null || source.tracks.length < 2) return false;
+    var peers = _replayPeerKeys[source];
+    if (peers == null) {
+      final first = <(String, String), String>{};
+      final duplicates = <(String, String)>{};
+      for (final counter in source.tracks) {
+        final key = replayCounterRecordingKey(counter);
+        if (key != null &&
+            first.putIfAbsent(key, () => counter.id) != counter.id) {
+          duplicates.add(key);
+        }
+        if ((++visited & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
+          await yieldWork();
+          if (!isCurrent()) return false;
+          if (_replayPeerKeys[source] case final ready?) {
+            return ready.contains(match);
+          }
+          budget.reset();
+        }
       }
+      peers = _replayPeerKeys[source] ??= duplicates;
     }
-    return false;
+    return peers.contains(match);
   }
 
-  for (final (before, left, after, right) in _positiveReplayWindows(
+  var replicaWasSeen = false;
+  for (final window in _candidateReplayWindows(
     history,
     id,
     ownCounters,
+    isCurrent: isCurrent,
   )) {
     if (!isCurrent()) break;
-    if (await hasPeer(before, left) ||
-        isCurrent() && await hasPeer(after, right)) {
-      result.add(after);
+    if (window == null) {
+      if (budget.elapsedMicroseconds >= 4000) {
+        await yieldWork();
+        if (!isCurrent()) break;
+        budget.reset();
+      }
+      continue;
     }
+    final (before, left, after, right) = window;
+    replicaWasSeen =
+        replicaWasSeen ||
+        await hasPeer(before, left) ||
+        isCurrent() && await hasPeer(after, right);
+    if (replicaWasSeen) result.add(after);
   }
   return ReplayNativePreparation(result, ownCounters);
 }
@@ -246,6 +320,7 @@ SongReplayHistory projectSongReplayHistory({
       () => event,
     );
   }
+  final ledgerExactDates = exact.keys.toSet();
   final lastPlayed = track.lastPlayedAt;
   if (lastPlayed != null &&
       !track.lastPlayedAtIsObservation &&
@@ -260,20 +335,29 @@ SongReplayHistory projectSongReplayHistory({
       <DailyLibrarySnapshot, List<TrackCounterSnapshot>>{};
   final ambiguous =
       preparedNative?.ambiguous ??
-      {
-        for (final (before, left, after, right) in _positiveReplayWindows(
+      () {
+        var replicaWasSeen = false;
+        final marked = <DailyLibrarySnapshot>{};
+        for (final window in _candidateReplayWindows(
           history,
           track.id,
           ownCounters,
-        ))
-          if (before.tracks.any(
+          isCurrent: () => true,
+        )) {
+          if (window == null) continue;
+          final (before, left, after, right) = window;
+          replicaWasSeen =
+              replicaWasSeen ||
+              before.tracks.any(
                 (counter) => isPossibleReplayCounterPeer(left, counter),
               ) ||
               after.tracks.any(
                 (counter) => isPossibleReplayCounterPeer(right, counter),
-              ))
-            after,
-      };
+              );
+          if (replicaWasSeen) marked.add(after);
+        }
+        return marked;
+      }();
   final nativeSnapshots = [
     for (final source in history.snapshots)
       DailyLibrarySnapshot(
@@ -364,5 +448,6 @@ SongReplayHistory projectSongReplayHistory({
     List.unmodifiable(observations),
     List.unmodifiable(ranges),
     ambiguousIntervals: List.unmodifiable(skipped),
+    ledgerExactDates: Set.unmodifiable(ledgerExactDates),
   );
 }

@@ -691,14 +691,20 @@ Iterable<_CounterChange> _perIdChanges(
   }
 }
 
-/// A peer may represent a synced device or a distinct copy of this recording.
+/// A peer may be a synced counter or a separate copy of the recording.
+/// Include the exact-title prefilter used by the canonical counter policy.
+(String, String)? replayCounterRecordingKey(TrackCounterSnapshot selected) {
+  final key = _songIdentity(selected);
+  return key == null ? null : (selected.title, key);
+}
+
 bool isPossibleReplayCounterPeer(
   TrackCounterSnapshot selected,
   TrackCounterSnapshot peer,
 ) {
   if (selected.id == peer.id || selected.title != peer.title) return false;
-  final key = _songIdentity(selected);
-  return key != null && key == _songIdentity(peer);
+  final key = replayCounterRecordingKey(selected);
+  return key != null && key == replayCounterRecordingKey(peer);
 }
 
 String? _songIdentity(TrackCounterSnapshot track) {

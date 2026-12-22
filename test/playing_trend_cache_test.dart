@@ -500,7 +500,10 @@ void main() {
         ) as _ExternalPlayback;
         await openSongSheet();
         final details = find.byType(BottomSheet);
-        final beforeSwitch = freshReadCount();
+        final beforeIndex = freshReadCount();
+        int? afterFirstNative;
+        // Each immutable snapshot gets one bounded replica-name index, then
+        // later selections use binary counter lookups without reindexing.
         final clock = Stopwatch()..start();
         for (final selected in native.take(10)) {
           playback.show(selected);
@@ -510,7 +513,7 @@ void main() {
             of: details,
             matching: find.byKey(const ValueKey('song-replay-preview-loading')),
           );
-          for (var i = 0; i < 90 && loading.evaluate().isNotEmpty; i++) {
+          for (var i = 0; i < 120 && loading.evaluate().isNotEmpty; i++) {
             await tester.pump(const Duration(milliseconds: 16));
           }
           expect(
@@ -523,8 +526,11 @@ void main() {
           );
           expect(selectedPreview, findsOneWidget);
           expect(loading, findsNothing, reason: selected.id);
+          afterFirstNative ??= freshReadCount();
         }
-        final switchReads = freshReadCount() - beforeSwitch;
+        final indexReads = afterFirstNative! - beforeIndex;
+        expect(indexReads, inInclusiveRange(5500 * 12, 5500 * 12 + 250));
+        final switchReads = freshReadCount() - afterFirstNative;
         expect(
           switchReads,
           greaterThan(0),

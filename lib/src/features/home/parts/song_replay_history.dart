@@ -11,6 +11,12 @@ typedef _ReplayIdentity = (
   bool,
 );
 
+typedef _ReplayAliasIdentity = (String, String?);
+
+_ReplayAliasIdentity? _replayAliasIdentity(LibraryTrack? alias) => alias == null
+    ? null
+    : (alias.id, validAppleMusicCatalogId(alias.appleMusicStoreId));
+
 class _ReplaySelection {
   _ReplaySelection(this.track);
 
@@ -84,7 +90,10 @@ class _SongReplayProjectionCache {
   final SnapshotHistory history;
   final SupplementalListeningHistory? ledger;
   final bool authorised;
-  final _recent = <(_ReplayIdentity, String?), SongReplayHistory>{};
+  final _recent =
+      <(_ReplayIdentity, _ReplayAliasIdentity?), SongReplayHistory>{};
+  final _verifiedDuringRefresh =
+      <(_ReplayIdentity, SongReplayHistory), SongReplayHistory?>{};
   Future<void>? _sourcePreparation;
   bool _current = true;
   _ReplayFrameWorker? _sourceWork;
@@ -109,7 +118,7 @@ class _SongReplayProjectionCache {
     _sourceWork?.close();
   }
 
-  SongReplayHistory? ready((_ReplayIdentity, String?) key) {
+  SongReplayHistory? ready((_ReplayIdentity, _ReplayAliasIdentity?) key) {
     final result = _recent.remove(key);
     if (result != null) _recent[key] = result;
     return result;
@@ -133,6 +142,65 @@ class _SongReplayProjectionCache {
       if (!identical(current[i], previous[i])) return false;
     }
     return true;
+  }
+
+  SongReplayHistory? retainVerifiedDates(
+    _ReplaySelection selection,
+    SongReplayHistory previous,
+    _SongReplayProjectionCache old,
+  ) {
+    if (!authorised || !old.authorised || previous.exact.isEmpty) return null;
+    final currentRow = overview?.trackById(selection.track.id);
+    final oldRow = old.overview?.trackById(selection.track.id);
+    final sameStoredLedger =
+        identical(ledger, old.ledger) &&
+        (currentRow == null) == (oldRow == null);
+    if (currentRow == null && !sameStoredLedger) return null;
+    if (currentRow != null &&
+        (oldRow == null ||
+            !matchesSongReplayIdentity(oldRow, currentRow) ||
+            !sameHistoryTrack(oldRow, currentRow))) {
+      return null;
+    }
+    final previousLatest = old.history.snapshots.lastOrNull;
+    final currentLatest = history.snapshots.lastOrNull;
+    // A destructive reset or filter change is not a benign refresh. Dates
+    // that aren't independently present in the new authorised data are
+    // never retained, regardless of how similar the old source looked.
+    if (old.history.snapshots.length > history.snapshots.length ||
+        previousLatest != null &&
+            (currentLatest == null ||
+                !previousLatest.hasCompatibleFilterProfileWith(
+                  currentLatest,
+                ))) {
+      return null;
+    }
+    final key = (selection.identity, previous);
+    if (_verifiedDuringRefresh.length >= 24 &&
+        !_verifiedDuringRefresh.containsKey(key)) {
+      _verifiedDuringRefresh.remove(_verifiedDuringRefresh.keys.first);
+    }
+    return _verifiedDuringRefresh.putIfAbsent(key, () {
+      final priorDates = previous.exact
+          .map((event) => event.playedAt.microsecondsSinceEpoch)
+          .toSet();
+      final verified = <int>{
+        if (sameStoredLedger) ...previous.ledgerExactDates,
+        if (currentRow != null)
+          ...verifiedNativeReplayDates(currentRow, history, priorDates),
+      };
+      if (verified.isEmpty) return null;
+      return SongReplayHistory(
+        previous.exact
+            .where(
+              (event) =>
+                  verified.contains(event.playedAt.microsecondsSinceEpoch),
+            )
+            .toList(growable: false),
+        const [],
+        const [],
+      );
+    });
   }
 
   Future<void> _prepareSources(_ReplayFrameWorker worker) async {
@@ -171,7 +239,7 @@ class _SongReplayProjectionCache {
   ) async {
     bool isCurrent() => _current && requested();
     if (!isCurrent()) return _emptyReplayHistory;
-    final key = (selection.identity, alias?.id);
+    final key = (selection.identity, _replayAliasIdentity(alias));
     final warm = ready(key);
     if (warm != null) return warm;
     await (_sourcePreparation ??= _prepareSources(
@@ -248,7 +316,7 @@ final _replayProjectionCacheProvider = Provider<_SongReplayProjectionCache>((
 typedef _ReplayHistoryResult = (
   SongReplayHistory,
   _SongReplayProjectionCache,
-  String?,
+  _ReplayAliasIdentity?,
 );
 
 final _outsideReplayAliasProvider = Provider.autoDispose
@@ -260,11 +328,16 @@ final _outsideReplayAliasProvider = Provider.autoDispose
           overview?.trackById(selection.track.id) != null) {
         return null;
       }
-      final match = _outsidePlaybackHistoryMatch(
+      if (!ref.watch(supplementalHistoryIncludedProvider)) return null;
+      final displayed = _outsidePlaybackHistoryMatch(
         selection.track,
         ref.watch(visibleOutsideLibraryPlaysProvider),
       );
-      return match?.id == selection.track.id ? null : match;
+      final ledgerRow = ref
+          .watch(outsideHistoryCounterCatalogProvider)
+          .match(displayed ?? selection.track);
+      return ledgerRow ??
+          (displayed?.id == selection.track.id ? null : displayed);
     });
 
 final _songReplayHistoryProvider = FutureProvider.autoDispose
@@ -272,8 +345,11 @@ final _songReplayHistoryProvider = FutureProvider.autoDispose
       final cache = ref.watch(_replayProjectionCacheProvider);
       final alias = ref.watch(_outsideReplayAliasProvider(selection));
       _ReplayHistoryResult result(SongReplayHistory history) =>
-          (history, cache, alias?.id);
-      final ready = cache.ready((selection.identity, alias?.id));
+          (history, cache, _replayAliasIdentity(alias));
+      final ready = cache.ready((
+        selection.identity,
+        _replayAliasIdentity(alias),
+      ));
       if (ready != null) return result(ready);
       // The keyed provider deduplicates the chart and last-played consumers.
       final work = _ReplayFrameWorker();
@@ -310,9 +386,10 @@ SongReplayHistory? _usableSongReplay(
   if (result == null) return null;
   final cache = ref.watch(_replayProjectionCacheProvider);
   final alias = ref.watch(_outsideReplayAliasProvider(selection));
-  return result.$3 == alias?.id &&
-          cache.retainsAuthorisedEvidenceFrom(result.$2)
-      ? result.$1
+  if (result.$3 != _replayAliasIdentity(alias)) return null;
+  if (cache.retainsAuthorisedEvidenceFrom(result.$2)) return result.$1;
+  return replay.isLoading
+      ? cache.retainVerifiedDates(selection, result.$1, result.$2)
       : null;
 }
 

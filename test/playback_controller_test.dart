@@ -318,6 +318,58 @@ void main() {
     },
   );
 
+  test(
+    'a newer outside observation uses the ledger source of the displayed count',
+    () async {
+      final repository = _FakeMusicStatsRepository(
+        overview: LibraryOverview.empty(isDemo: false),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          musicStatsRepositoryProvider.overrideWithValue(repository),
+          musicDataPreferencesFallbackProvider.overrideWithValue(
+            Future.value(null),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(musicStatsControllerProvider.future);
+      final time = DateTime(2026, 1, 18, 12);
+      const display = _librarySong;
+      final stored = LibraryTrack(
+        id: 'ledger-id',
+        title: display.title,
+        albumTitle: display.albumTitle,
+        artist: display.artist,
+        appleMusicStoreId: '123',
+        duration: display.duration,
+        playCount: 0,
+        skipCount: 0,
+        isCloudItem: true,
+        lastPlayedAt: time,
+      );
+      container.read(supplementalHistoryProvider.notifier).ingest([stored]);
+      container
+          .read(outsideLibraryPlaysProvider.notifier)
+          .record(display, at: time.add(const Duration(days: 1)));
+      final visible = container.read(visibleOutsideLibraryPlaysProvider).single;
+      final matched = container
+          .read(outsideHistoryCounterCatalogProvider)
+          .match(visible);
+      expect(visible.id, display.id);
+      expect(visible.lastPlayedAtIsObservation, isTrue);
+      expect(visible.playCount, 1);
+      expect(matched?.id, stored.id);
+      final replay = projectSongReplayHistory(
+        track: visible,
+        history: SnapshotHistory.empty,
+        events: container.read(supplementalHistoryProvider).calendarEvents,
+        resolvedAlias: matched,
+      );
+      expect(replay.exact.map((event) => event.playedAt), [time.toUtc()]);
+    },
+  );
+
   test('existing outside history follows current keyword and cached playlist filters', () async {
     final catalog = LibraryTrackCatalog();
     final repository = _FakeMusicStatsRepository(
