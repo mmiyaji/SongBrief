@@ -189,6 +189,7 @@ void main() {
       await tester.tap(control);
       await tester.pumpAndSettle();
       expect(outline, date == played ? findsOneWidget : findsNothing);
+      expect(guide, findsNothing);
       expect(marker, findsOneWidget);
       expect(find.descendant(of: control, matching: marker), findsOneWidget);
       final semantics = tester.widget<Semantics>(
