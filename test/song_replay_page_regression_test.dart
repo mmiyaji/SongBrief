@@ -18,6 +18,7 @@ const _song = LibraryTrack(
   title: 'Replay Pagination',
   artist: 'Test Artist',
   albumTitle: 'Test Album',
+  appleMusicStoreId: '8491291',
   duration: Duration(minutes: 4),
   playCount: 1000,
   skipCount: 0,
@@ -25,6 +26,62 @@ const _song = LibraryTrack(
 );
 
 void main() {
+  testWidgets('excluded plays note appears only in affected periods', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(428, 926);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final year = DateTime.now().year - 1;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appLanguageProvider.overrideWith(_English.new),
+          musicStatsControllerProvider.overrideWith(
+            () => _AmbiguousStats(year),
+          ),
+          playbackControllerProvider.overrideWith(_Playback.new),
+          supplementalHistoryProvider.overrideWith(_Ledger.new),
+          trackArtworkProvider.overrideWith((ref, id) async => null),
+          trackLyricsProvider.overrideWith((ref, id) async => null),
+        ],
+        child: const SongBriefApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final action = find.text('View all').first;
+    await tester.scrollUntilVisible(
+      action,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    final page = find.byKey(const ValueKey('song-replay-page'));
+    Finder within(Finder match) => find.descendant(of: page, matching: match);
+    final note = within(
+      find.byKey(const ValueKey('song-replay-unattributed-note')),
+    );
+    Future<void> tap(Finder control) async {
+      await tester.ensureVisible(control);
+      await tester.pumpAndSettle();
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+    }
+
+    expect(note, findsOneWidget);
+    expect(within(find.textContaining('synced counts')), findsNothing);
+    await tap(within(find.text('Month')));
+    expect(note, findsOneWidget);
+    await tap(within(find.byTooltip('Next period')));
+    expect(note, findsNothing);
+    await tap(within(find.text('All time')));
+    expect(note, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'open supplemental sheet and replay drop cleared ledger evidence',
     (tester) async {
@@ -251,6 +308,45 @@ class _Stats extends MusicStatsController {
     overview: LibraryOverview.fromTracks([_song], isDemo: false),
     snapshotHistory: SnapshotHistory.empty,
   );
+}
+
+class _AmbiguousStats extends MusicStatsController {
+  _AmbiguousStats(this.year);
+  final int year;
+
+  @override
+  Future<MusicStatsState> build() async {
+    final selected = _song.copyWith(
+      playCount: 4,
+      lastPlayedAt: DateTime(year, 3, 7),
+    );
+    final peer = _song.copyWith(id: 'replica', playCount: 3);
+    final overview = LibraryOverview.fromTracks([
+      selected,
+      peer,
+    ], isDemo: false);
+    return MusicStatsState(
+      authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+      overview: overview,
+      snapshotHistory: SnapshotHistory(
+        snapshots: [
+          DailyLibrarySnapshot.fromOverview(
+            LibraryOverview.fromTracks([
+              _song.copyWith(playCount: 2),
+              peer,
+            ], isDemo: false),
+            capturedAt: DateTime(year, 3, 1),
+            source: 'foreground',
+          ),
+          DailyLibrarySnapshot.fromOverview(
+            overview,
+            capturedAt: DateTime(year, 3, 8),
+            source: 'foreground',
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Playback extends PlaybackController {

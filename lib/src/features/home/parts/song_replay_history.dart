@@ -579,25 +579,39 @@ class _SongReplayPreview extends ConsumerWidget {
           ),
       ],
     );
-    final heading = Row(
-      children: [
-        Icon(Icons.bar_chart_rounded, size: 18, color: colors.primary),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            title,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-        TextButton(
+    final heading = LayoutBuilder(
+      builder: (context, bounds) {
+        final stacked =
+            bounds.maxWidth < 420 &&
+            MediaQuery.textScalerOf(context).scale(16) > 21;
+        final action = TextButton(
           onPressed: () => _showSongReplayHistory(context, track),
           child: Text(
             _t(context, 'View all', 'すべて見る', zh: '查看全部', ko: '모두 보기'),
           ),
-        ),
-      ],
+        );
+        final titleRow = Row(
+          children: [
+            Icon(Icons.bar_chart_rounded, size: 18, color: colors.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            if (!stacked) action,
+          ],
+        );
+        return stacked
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [titleRow, action],
+              )
+            : titleRow;
+      },
     );
     final chart = Column(
       key: inNowPlaying ? const ValueKey('now-playing-replay-chart') : null,
@@ -1040,13 +1054,17 @@ class _ReplayMonthCount extends StatelessWidget {
             ko: '예시 재생 횟수',
           )
         : _replayRecordedCountTitle(context);
+    final value =
+        count != null && Localizations.localeOf(context).languageCode == 'en'
+        ? MaterialLocalizations.of(context).formatDecimal(count!)
+        : _replayBinCountLabel(context, count);
     return Text.rich(
       TextSpan(
         children: [
           TextSpan(text: label),
           const TextSpan(text: '  '),
           TextSpan(
-            text: _replayBinCountLabel(context, count),
+            text: value,
             style: TextStyle(
               color: theme.colorScheme.onSurface,
               fontWeight: FontWeight.w700,

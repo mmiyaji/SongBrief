@@ -220,7 +220,7 @@ void main() {
       reason: 'vertical drag scrolls instead of selecting',
     );
     await select(zero);
-    expect(count('Recorded plays  0 plays'), findsOneWidget);
+    expect(count('Recorded plays  0'), findsOneWidget);
     await select(missing);
     expect(count('Not recorded'), findsOneWidget);
 
@@ -327,9 +327,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      scoped(
-        find.textContaining('Sample play count  3 plays', findRichText: true),
-      ),
+      scoped(find.textContaining('Sample play count  3', findRichText: true)),
       findsOneWidget,
     );
     expect(scoped(find.text('View all')), findsNothing);

@@ -159,6 +159,11 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                       interval.start.isBefore(periodEnd)),
         )
         .toList(growable: false);
+    final hasUnattributedPlays = history.ambiguousIntervals.any(
+      (window) =>
+          _period == _ReplayPeriod.all ||
+          window.$2.isAfter(periodStart) && window.$1.isBefore(periodEnd),
+    );
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final locale = Localizations.localeOf(context).toLanguageTag();
@@ -402,6 +407,25 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                 ),
                               ],
                             ),
+                            if (hasUnattributedPlays)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  _t(
+                                    context,
+                                    'Plays with an unclear recording are excluded.',
+                                    '音源を特定できない再生は集計外',
+                                    zh: '无法确认属于此曲目的播放未计入。',
+                                    ko: '이 곡의 재생인지 확인할 수 없는 기록은 횟수에 포함하지 않아요.',
+                                  ),
+                                  key: const ValueKey(
+                                    'song-replay-unattributed-note',
+                                  ),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
