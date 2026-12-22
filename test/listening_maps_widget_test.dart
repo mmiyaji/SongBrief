@@ -1,7 +1,12 @@
+import 'dart:ui' as ui;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+// The platform fake intercepts the public share_plus call without a native UI.
+// ignore: depend_on_referenced_packages
+import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
 import 'package:songbrief/src/app.dart';
 import 'package:songbrief/src/domain/library_overview.dart';
 import 'package:songbrief/src/domain/library_snapshot.dart';
@@ -936,10 +941,10 @@ void main() {
     );
     final recap = find.text('Recap highlights');
     await _scrollOverviewDisclosureIntoView(tester, recap);
-    expect(find.text('SongBrief Recap'), findsNothing);
+    expect(find.text('Recap'), findsNothing);
     await tester.tap(recap);
     await tester.pumpAndSettle();
-    expect(find.text('SongBrief Recap'), findsOneWidget);
+    expect(find.text('Recap'), findsOneWidget);
     expect(find.text('Week'), findsOneWidget);
     expect(find.text('Month'), findsOneWidget);
     expect(find.text('Summary'), findsOneWidget);
@@ -995,6 +1000,112 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('compact recap exports an opaque poster with selected privacy', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day - now.weekday);
+    const title = 'A Very Long Song Title That Must Wrap Without Truncation';
+    const artist = 'A Very Long Artist Name That Is Not Added To The Poster';
+    final track = _calendarTrack('poster-song', title, artist, 1);
+    final current = track.copyWith(playCount: 10, lastPlayedAt: now);
+    final before = LibraryOverview.fromTracks([track], isDemo: false);
+    final overview = LibraryOverview.fromTracks([current], isDemo: false);
+    final platform = _RecapSharePlatform();
+    final originalPlatform = SharePlatform.instance;
+    SharePlatform.instance = platform;
+    addTearDown(() => SharePlatform.instance = originalPlatform);
+    await _pumpOverview(
+      tester,
+      width: 360,
+      textScaleFactor: 1.55,
+      statsState: MusicStatsState(
+        authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+        overview: overview,
+        snapshotHistory: SnapshotHistory(
+          snapshots: [
+            DailyLibrarySnapshot.fromOverview(before, capturedAt: start),
+            DailyLibrarySnapshot.fromOverview(overview, capturedAt: now),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openOverviewDisclosure(tester, 'Recap highlights');
+    final poster = find.byKey(const ValueKey('recap-poster'));
+    Finder inPoster(Finder target) =>
+        find.descendant(of: poster, matching: target);
+    final song = inPoster(find.textContaining(title));
+    expect(song, findsWidgets);
+    for (final text in tester.widgetList<Text>(song)) {
+      expect(text.maxLines, isNull);
+      expect(text.overflow, isNot(TextOverflow.ellipsis));
+    }
+    expect(inPoster(find.text('Recap')), findsOneWidget);
+    expect(inPoster(find.text('SONGBRIEF')), findsOneWidget);
+    expect(inPoster(find.text(artist)), findsNothing);
+
+    Future<void> tap(Finder button) async {
+      await _scrollOverviewUntilVisible(tester, button);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pump();
+    }
+
+    Future<ui.Image> captured(int call, bool isShare) async {
+      for (var i = 0; i < 40 && platform.calls.length <= call; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump();
+      }
+      expect(platform.calls, hasLength(call + 1));
+      final params = platform.calls[call];
+      expect(params.fileNameOverrides, ['songbrief-recap-week.png']);
+      expect(params.files!.single.mimeType, 'image/png');
+      expect(params.title, isShare ? 'SongBrief Recap' : isNull);
+      return (await tester.runAsync(() async {
+        final bytes = await params.files!.single.readAsBytes();
+        final codec = await ui.instantiateImageCodec(bytes);
+        try {
+          return (await codec.getNextFrame()).image;
+        } finally {
+          codec.dispose();
+        }
+      }))!;
+    }
+
+    expect(inPoster(find.text('Save PNG')), findsNothing);
+    expect(inPoster(find.text('Share')), findsNothing);
+    final size = tester.getSize(poster);
+    await tap(find.text('Share'));
+    final visibleImage = await captured(0, true);
+    await tester.pumpAndSettle();
+    expect(visibleImage.width, (size.width * 3).ceil());
+    expect(visibleImage.height, (size.height * 3).ceil());
+
+    await tap(find.byTooltip('Hide song details'));
+    await tester.pumpAndSettle();
+    expect(song, findsNothing);
+    expect(inPoster(find.text('Hidden for sharing')), findsWidgets);
+    final privateSize = tester.getSize(poster);
+    await tap(find.text('Save PNG'));
+    final privateImage = await captured(1, false);
+    await tester.pumpAndSettle();
+    expect(privateImage.width, (privateSize.width * 3).ceil());
+    expect(privateImage.height, (privateSize.height * 3).ceil());
+    final alpha = await tester.runAsync(
+      () async =>
+          (await privateImage.toByteData(format: ui.ImageByteFormat.rawRgba))!
+              .getUint8(3),
+    );
+    expect(alpha, 255, reason: 'rounded card corners remain opaque on export');
+    visibleImage.dispose();
+    privateImage.dispose();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -1199,6 +1310,16 @@ void main() {
 
     expect(find.textContaining('Release decade songs'), findsOneWidget);
   });
+}
+
+class _RecapSharePlatform extends SharePlatform {
+  final calls = <ShareParams>[];
+
+  @override
+  Future<ShareResult> share(ShareParams params) async {
+    calls.add(params);
+    return const ShareResult('recap-test', ShareResultStatus.success);
+  }
 }
 
 Future<void> _openOverviewDisclosure(WidgetTester tester, String title) async {

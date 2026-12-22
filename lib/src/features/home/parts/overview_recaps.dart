@@ -240,14 +240,18 @@ class _RecapSummaryCardState extends State<_RecapSummaryCard> {
       throw StateError('Recap card is not ready.');
     }
     final image = await boundary.toImage(pixelRatio: 3);
-    final byteData = await image.toByteData(format: ImageByteFormat.png);
-    if (byteData == null) {
-      throw StateError('Could not encode recap image.');
+    try {
+      final byteData = await image.toByteData(format: ImageByteFormat.png);
+      if (byteData == null) {
+        throw StateError('Could not encode recap image.');
+      }
+      return byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
+    } finally {
+      image.dispose();
     }
-    return byteData.buffer.asUint8List(
-      byteData.offsetInBytes,
-      byteData.lengthInBytes,
-    );
   }
 
   Rect? _shareOrigin() {
@@ -403,345 +407,274 @@ class _RecapSummaryCardContent extends StatelessWidget {
       _RecapShareScope.month => month.newArtistCount,
       _RecapShareScope.summary => year.newArtistCount,
     };
-    final borderColor = Color.lerp(
-      theme.colorScheme.outlineVariant,
-      theme.colorScheme.primary,
-      0.24,
-    )!;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: _recapPosterBackground(theme),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: borderColor),
+    final periods = switch (shareScope) {
+      _RecapShareScope.week => [(_t(context, 'This week', '今週'), week)],
+      _RecapShareScope.month => [(_t(context, 'This month', '今月'), month)],
+      _RecapShareScope.summary => [
+        (_t(context, 'This week', '今週'), week),
+        (_t(context, 'This month', '今月'), month),
+        (_t(context, 'This year', '今年'), year),
+      ],
+    };
+    final hidden = _t(context, 'Hidden for sharing', '共有用に非表示');
+    final none = _t(context, 'None yet', 'まだありません');
+    final highlights = [
+      (
+        _t(context, 'Top song', 'トップ曲'),
+        topRecapTrack == null
+            ? none
+            : hideListeningDetails
+            ? hidden
+            : '${topRecapTrack.title} +${number.format(topRecapTrack.playDelta)}',
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: _recapPosterAccentFill(theme),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.34),
+      (
+        _t(context, 'New artists', '新しいアーティスト', zh: '新艺人', ko: '새 아티스트'),
+        number.format(newArtistCount),
+      ),
+      if (milestones.isNotEmpty)
+        (
+          _t(context, 'Next milestone', '次の節目'),
+          hideListeningDetails
+              ? hidden
+              : '${milestones.first.label} / ${milestones.first.daysLabel}',
+        ),
+      (
+        _t(context, 'Listening curve', '聴き方の変化'),
+        hideListeningDetails &&
+                (burnout.burnoutTrack != null || burnout.evergreenTrack != null)
+            ? hidden
+            : burnout.burnoutTrack?.title ??
+                  burnout.evergreenTrack?.title ??
+                  _t(context, 'No sharp change', '大きな変化なし'),
+      ),
+    ];
+    final colors = theme.colorScheme;
+    final label = theme.textTheme.labelMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final date = DateFormat.yMMMd(_localeName(context))
+        .format(overview.generatedAt);
+
+    // The canvas behind the rounded corners is opaque in the shared PNG.
+    return ColoredBox(
+      key: const ValueKey('recap-poster'),
+      color: colors.surface,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Color.lerp(colors.surface, colors.primary, .022),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: colors.outlineVariant),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  _t(context, 'Recap', 'リキャップ', zh: '回顾', ko: '리캡'),
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 3,
+                children: [
+                  Text(
+                    'SONGBRIEF',
+                    style: label?.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.1,
                     ),
                   ),
-                  child: Icon(
-                    Icons.auto_awesome_rounded,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  Text(date, style: label),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, bounds) {
+                  final tiles = [
+                    for (final (name, recap) in periods)
+                      _RecapPeriodLedger(title: name, recap: recap),
+                  ];
+                  if (bounds.maxWidth >= 670 &&
+                      MediaQuery.textScalerOf(context).scale(16) <= 21 &&
+                      tiles.length > 1) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final (i, tile) in tiles.indexed) ...[
+                          if (i > 0) const SizedBox(width: 18),
+                          Expanded(child: tile),
+                        ],
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        _t(context, 'SongBrief Recap', 'SongBriefリキャップ'),
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _t(context, 'Listening record summary', '聴取記録サマリー'),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Text(
-                  DateFormat.yMMMd(_localeName(context))
-                      .format(overview.generatedAt),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final allPeriodCards = [
-                  _RecapPeriodSummaryTile(
-                    title: _t(context, 'This week', '今週'),
-                    icon: Icons.date_range_rounded,
-                    recap: week,
-                  ),
-                  _RecapPeriodSummaryTile(
-                    title: _t(context, 'This month', '今月'),
-                    icon: Icons.calendar_view_month_rounded,
-                    recap: month,
-                  ),
-                  _RecapPeriodSummaryTile(
-                    title: _t(context, 'This year', '今年'),
-                    icon: Icons.event_available_rounded,
-                    recap: year,
-                  ),
-                ];
-                final periodCards = switch (shareScope) {
-                  _RecapShareScope.week => [allPeriodCards[0]],
-                  _RecapShareScope.month => [allPeriodCards[1]],
-                  _RecapShareScope.summary => allPeriodCards,
-                };
-                if (constraints.maxWidth >= 780) {
-                  return Row(
-                    children: [
-                      for (
-                        var index = 0;
-                        index < periodCards.length;
-                        index++
-                      ) ...[
-                        if (index > 0) const SizedBox(width: 10),
-                        Expanded(child: periodCards[index]),
+                      for (final (i, tile) in tiles.indexed) ...[
+                        if (i > 0) const Divider(height: 24),
+                        tile,
                       ],
                     ],
                   );
-                }
-                return Column(
-                  children: [
-                    for (
-                      var index = 0;
-                      index < periodCards.length;
-                      index++
-                    ) ...[
-                      if (index > 0) const SizedBox(height: 10),
-                      periodCards[index],
-                    ],
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 14),
-            _RecapPosterSection(
-              title: _t(context, 'Highlights', 'ハイライト'),
-              children: [
-                _RecapLine(
-                  icon: Icons.music_note_rounded,
-                  label: _t(context, 'Top song', 'トップ曲'),
-                  value: topRecapTrack == null
-                      ? _t(context, 'None yet', 'まだありません')
-                      : hideListeningDetails
-                      ? _t(context, 'Hidden for sharing', '共有用に非表示')
-                      : '${topRecapTrack.title} +${number.format(topRecapTrack.playDelta)}',
-                ),
-                const SizedBox(height: 10),
-                _RecapLine(
-                  icon: Icons.person_add_alt_rounded,
-                  label: _t(context, 'New artists', '新しく聴いたアーティスト'),
-                  value: number.format(newArtistCount),
-                ),
-                if (milestones.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  _RecapLine(
-                    icon: milestones.first.icon,
-                    label: _t(context, 'Next milestone', '次の節目'),
-                    value: hideListeningDetails
-                        ? _t(context, 'Hidden for sharing', '共有用に非表示')
-                        : '${milestones.first.label} / ${milestones.first.daysLabel}',
-                  ),
-                ],
-                const SizedBox(height: 10),
-                _RecapLine(
-                  icon: Icons.local_fire_department_rounded,
-                  label: _t(context, 'Listening curve', '聴き方の変化'),
-                  value:
-                      (hideListeningDetails &&
-                          (burnout.burnoutTrack != null ||
-                              burnout.evergreenTrack != null))
-                      ? _t(context, 'Hidden for sharing', '共有用に非表示')
-                      : burnout.burnoutTrack?.title ??
-                            burnout.evergreenTrack?.title ??
-                            _t(context, 'No sharp change', '大きな変化なし'),
-                ),
-              ],
-            ),
-            if (!week.hasData && !month.hasData && !year.hasData) ...[
+                },
+              ),
               const SizedBox(height: 14),
-              _AnalyticsEmptyState(
-                label: _t(
-                  context,
-                  'Recaps appear after daily listening records accumulate.',
-                  '日々の聴取記録がたまるとリキャップを表示します。',
+              const Divider(height: 1),
+              const SizedBox(height: 12),
+              Semantics(
+                header: true,
+                child: Text(
+                  _t(context, 'Highlights', 'ハイライト'),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
+              const SizedBox(height: 8),
+              for (final (i, (name, value)) in highlights.indexed) ...[
+                if (i > 0)
+                  Divider(
+                    height: 13,
+                    color: colors.outlineVariant.withValues(alpha: .54),
+                  ),
+                _RecapLine(label: name, value: value),
+              ],
+              if (!week.hasData && !month.hasData && !year.hasData) ...[
+                const SizedBox(height: 14),
+                _AnalyticsEmptyState(
+                  label: _t(
+                    context,
+                    'Recaps appear after daily listening records accumulate.',
+                    '日々の聴取記録がたまるとリキャップが表示されます。',
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _RecapPeriodSummaryTile extends StatelessWidget {
-  const _RecapPeriodSummaryTile({
-    required this.title,
-    required this.icon,
-    required this.recap,
-  });
+class _RecapPeriodLedger extends StatelessWidget {
+  const _RecapPeriodLedger({required this.title, required this.recap});
 
   final String title;
-  final IconData icon;
   final _PeriodRecap recap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final number = _numberFormat(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: _recapPosterTileFill(theme),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: Color.lerp(
-            theme.colorScheme.outlineVariant,
-            theme.colorScheme.primary,
-            0.18,
-          )!,
+    final known = recap.hasData;
+    final hours = _hoursLabel(recap.listeningSecondsDelta);
+    final label = theme.textTheme.labelMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Row(
-              children: [
-                Icon(icon, size: 19, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
             Text(
-              number.format(recap.playDelta),
-              style: theme.textTheme.headlineMedium?.copyWith(
+              known ? _playCountLabel(context, recap.playDelta) : '—',
+              style: theme.textTheme.headlineSmall?.copyWith(
                 color: theme.colorScheme.primary,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w800,
               ),
             ),
-            Text(
-              _t(context, 'new plays', '増加再生'),
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (recap.previousPlayDelta != null) ...[
-              const SizedBox(height: 4),
+            if (known)
               Text(
-                _periodComparisonLabel(context, recap),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                ),
+                _t(context, 'Recorded', '記録分', zh: '已记录', ko: '기록 기준'),
+                style: label,
               ),
-            ],
-            const SizedBox(height: 10),
-            _RecapLine(
-              icon: Icons.timer_rounded,
-              label: _t(context, 'Observed', '集計期間'),
-              value: recap.hasData
+          ],
+        ),
+        if (known && recap.previousPlayDelta != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(_periodComparisonLabel(context, recap), style: label),
+          ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 18,
+          runSpacing: 8,
+          children: [
+            _RecapMetric(
+              label: _t(context, 'Listening time', '聴取時間'),
+              value: known
+                  ? _t(
+                      context,
+                      '$hours h',
+                      '${hours}時間',
+                      zh: '$hours 小时',
+                      ko: '$hours시간',
+                    )
+                  : '—',
+            ),
+            _RecapMetric(
+              label: _t(context, 'Skips', 'スキップ'),
+              value: known ? number.format(recap.skipDelta) : '—',
+            ),
+            _RecapMetric(
+              label: _t(context, 'Observed', '集計日数', zh: '记录天数', ko: '기록 일수'),
+              value: known
                   ? _dayCountLabel(context, recap.observedDays)
                   : _t(context, 'Waiting', '待機中'),
             ),
-            const SizedBox(height: 8),
-            _RecapLine(
-              icon: Icons.schedule_rounded,
-              label: _t(context, 'Listening time', '聴取時間'),
-              value: _hoursLabel(recap.listeningSecondsDelta),
-            ),
-            const SizedBox(height: 8),
-            _RecapLine(
-              icon: Icons.skip_next_rounded,
-              label: _t(context, 'Skips', 'スキップ'),
-              value: number.format(recap.skipDelta),
-            ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
 
-class _RecapPosterSection extends StatelessWidget {
-  const _RecapPosterSection({required this.title, required this.children});
+class _RecapMetric extends StatelessWidget {
+  const _RecapMetric({required this.label, required this.value});
 
-  final String title;
-  final List<Widget> children;
+  final String label;
+  final String value;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: _recapPosterTileFill(theme),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.42),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-            const SizedBox(height: 12),
-            ...children,
-          ],
+        Text(
+          value,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
         ),
-      ),
+      ],
     );
   }
-}
-
-Color _recapPosterBackground(ThemeData theme) {
-  return Color.lerp(
-    theme.colorScheme.surface,
-    theme.colorScheme.primary,
-    theme.brightness == Brightness.dark ? 0.06 : 0.025,
-  )!;
-}
-
-Color _recapPosterTileFill(ThemeData theme) {
-  return Color.lerp(
-    theme.colorScheme.surfaceContainerHighest,
-    theme.colorScheme.primary,
-    theme.brightness == Brightness.dark ? 0.08 : 0.035,
-  )!;
-}
-
-Color _recapPosterAccentFill(ThemeData theme) {
-  return Color.lerp(
-    theme.colorScheme.surfaceContainerHighest,
-    theme.colorScheme.primary,
-    theme.brightness == Brightness.dark ? 0.18 : 0.1,
-  )!;
 }
 
 _TrackDeltaSummary? _strongestRecapTrack(
@@ -1117,48 +1050,45 @@ class _AlbumCompletionRow extends StatelessWidget {
 }
 
 class _RecapLine extends StatelessWidget {
-  const _RecapLine({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
+  const _RecapLine({required this.label, required this.value});
 
-  final IconData icon;
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: theme.colorScheme.primary),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        if (bounds.maxWidth < 260 ||
+            MediaQuery.textScalerOf(context).scale(16) >= 21) {
+          return _RecapMetric(label: label, value: value);
+        }
+        final theme = Theme.of(context);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: bounds.maxWidth * .44,
+              child: Text(
                 label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
+                style: theme.textTheme.labelMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
                 ),
               ),
-              Text(
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
                 value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w900,
+                textAlign: TextAlign.end,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-            ],
-          ),
-        ),
-      ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
