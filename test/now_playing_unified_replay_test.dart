@@ -176,6 +176,9 @@ void main() {
     final marker = scope(
       find.byKey(const ValueKey('song-replay-selected-marker')),
     );
+    final guide = scope(
+      find.byKey(const ValueKey('song-replay-selected-guide')),
+    );
     expect(outline, findsNothing);
     expect(marker, findsNothing);
     Future<void> select(DateTime date) async {
@@ -185,7 +188,8 @@ void main() {
       await tester.ensureVisible(control);
       await tester.tap(control);
       await tester.pumpAndSettle();
-      expect(outline, findsOneWidget);
+      expect(outline, date == played ? findsOneWidget : findsNothing);
+      expect(guide, date == played ? findsNothing : findsOneWidget);
       expect(marker, findsOneWidget);
       expect(find.descendant(of: control, matching: marker), findsOneWidget);
       final semantics = tester.widget<Semantics>(

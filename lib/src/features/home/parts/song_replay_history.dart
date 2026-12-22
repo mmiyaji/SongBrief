@@ -1201,6 +1201,7 @@ class _SelectableReplayMonthsState extends State<_SelectableReplayMonths> {
                         onTap: () => setState(() => _selected = month),
                         child: _ReplayPlotSelection(
                           selected: _selected == month,
+                          hasPlays: (count ?? 0) > 0,
                           child: Align(
                             alignment: Alignment.bottomCenter,
                             child: _ReplayMonthBar(
@@ -1233,9 +1234,14 @@ class _SelectableReplayMonthsState extends State<_SelectableReplayMonths> {
 /// height. In particular, the accent never turns an unknown or zero into
 /// what looks like a full-height play-count bar.
 class _ReplayPlotSelection extends StatelessWidget {
-  const _ReplayPlotSelection({required this.selected, required this.child});
+  const _ReplayPlotSelection({
+    required this.selected,
+    required this.hasPlays,
+    required this.child,
+  });
 
   final bool selected;
+  final bool hasPlays;
   final Widget child;
 
   @override
@@ -1245,18 +1251,33 @@ class _ReplayPlotSelection extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        ColoredBox(color: colors.primary.withValues(alpha: .08), child: child),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
-              key: const ValueKey('song-replay-selected-outline'),
-              decoration: BoxDecoration(
-                border: Border.all(color: colors.primary, width: 1.3),
-                borderRadius: BorderRadius.circular(5),
+        if (!hasPlays)
+          Center(
+            child: IgnorePointer(
+              child: SizedBox(
+                key: const ValueKey('song-replay-selected-guide'),
+                width: 1,
+                height: double.infinity,
+                child: ColoredBox(color: colors.primary.withValues(alpha: .36)),
               ),
             ),
           ),
-        ),
+        if (hasPlays)
+          ColoredBox(color: colors.primary.withValues(alpha: .08), child: child)
+        else
+          child,
+        if (hasPlays)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                key: const ValueKey('song-replay-selected-outline'),
+                decoration: BoxDecoration(
+                  border: Border.all(color: colors.primary, width: 1.3),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+            ),
+          ),
         Align(
           alignment: Alignment.topCenter,
           child: IgnorePointer(
