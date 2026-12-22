@@ -210,8 +210,10 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
             const columnGap = 28.0;
             // Fit actual available width rather than platform or device type.
             // Extremely large text gets the full-width, single-column layout.
+            final window = MediaQuery.sizeOf(context);
             final wide =
                 bounds.maxWidth >= 1000 &&
+                window.width > window.height &&
                 MediaQuery.textScalerOf(context).scale(16) <= 22;
             final pageWidth = math.min(bounds.maxWidth, wide ? 1140.0 : 760.0);
             final bodyWidth = math.max(0.0, pageWidth - outerPadding * 2);

@@ -1149,6 +1149,9 @@ void main() {
       tester.view.physicalSize = const Size(834, 1194);
       await tester.pumpAndSettle();
       expectStacked();
+      tester.view.physicalSize = const Size(1024, 1366);
+      await tester.pumpAndSettle();
+      expectStacked();
       expect(tester.takeException(), isNull);
       tester.view.physicalSize = const Size(320, 700);
       await tester.pumpAndSettle();
