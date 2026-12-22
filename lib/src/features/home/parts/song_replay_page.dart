@@ -204,204 +204,331 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
       ),
       body: SafeArea(
         top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: ListView(
-              key: const ValueKey('song-replay-page-scroll'),
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: [
-                Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: SizedBox.square(
-                        dimension: 64,
-                        child: _TrackArtworkImage(
-                          track: track,
-                          artwork: artwork,
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            const outerPadding = 16.0;
+            const columnGap = 28.0;
+            // Fit actual available width rather than platform or device type.
+            // Extremely large text gets the full-width, single-column layout.
+            final wide =
+                bounds.maxWidth >= 1000 &&
+                MediaQuery.textScalerOf(context).scale(16) <= 22;
+            final pageWidth = math.min(bounds.maxWidth, wide ? 1140.0 : 760.0);
+            final bodyWidth = math.max(0.0, pageWidth - outerPadding * 2);
+            final chartWidth = wide
+                ? ((bodyWidth - columnGap) * .55).floorToDouble()
+                : bodyWidth;
+            final listWidth = wide
+                ? bodyWidth - columnGap - chartWidth
+                : bodyWidth;
+            final month = _period == _ReplayPeriod.month
+                ? _monthSections(context, history, periodStart, exact, observed)
+                : null;
+            final chart =
+                month?.$1 ??
+                _bars(
+                  context,
+                  history,
+                  _period == _ReplayPeriod.year
+                      ? List.generate(12, (i) => DateTime(effectiveYear, i + 1))
+                      : List.generate(
+                          now.year - lowerYear + 1,
+                          (i) => DateTime(lowerYear + i),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            track.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleLarge,
-                          ),
-                          Text(
-                            track.artist,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 5,
-                  children: [
-                    _ReplayStat(
-                      label: outside
-                          ? _t(
-                              context,
-                              'Known total',
-                              '確認した累計',
-                              zh: '已知总计',
-                              ko: '확인된 누계',
-                            )
-                          : _t(context, 'Lifetime', '累計', zh: '总计', ko: '누계'),
-                      value: _playCountLabel(context, track.playCount),
-                    ),
-                    _ReplayStat(
-                      label: _t(
+                  annual: _period == _ReplayPeriod.all,
+                  plotHeight: wide ? 128 : 91,
+                );
+            final records = <Widget>[
+              if (month != null) ...[
+                if (!wide) const Divider(height: 14),
+                if (wide)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      _t(
                         context,
-                        'Dated plays',
-                        '日時がわかる記録',
-                        zh: '有日期的播放',
-                        ko: '날짜가 확인된 재생',
+                        'Selected day',
+                        '選んだ日の記録',
+                        zh: '所选日期的记录',
+                        ko: '선택한 날의 기록',
                       ),
-                      value: rangeCount == null
-                          ? _t(
-                              context,
-                              'Not recorded',
-                              '記録なし',
-                              zh: '无记录',
-                              ko: '기록 없음',
-                            )
-                          : _playCountLabel(context, rangeCount),
+                      style: theme.textTheme.titleMedium,
                     ),
-                  ],
+                  ),
+                month.$2,
+              ] else
+                ..._timeline(
+                  context,
+                  exact,
+                  annual: _period == _ReplayPeriod.all,
+                  leadingDivider: !wide,
                 ),
-                const SizedBox(height: 12),
-                SegmentedButton<_ReplayPeriod>(
-                  key: const ValueKey('song-replay-period'),
-                  showSelectedIcon: false,
-                  segments: [
-                    for (final period in _ReplayPeriod.values)
-                      ButtonSegment(
-                        value: period,
-                        label: Text(labels[period.index]),
-                      ),
-                  ],
-                  selected: {_period},
-                  onSelectionChanged: (selection) => setState(() {
-                    _period = selection.single;
-                    _day = null;
-                  }),
-                ),
-                if (_period != _ReplayPeriod.all) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: _t(
-                          context,
-                          'Previous period',
-                          '前の期間',
-                          zh: '上一个期间',
-                          ko: '이전 기간',
+              if (uncertain.isNotEmpty ||
+                  observed.isNotEmpty ||
+                  (track.playCount > 0 && exact.isEmpty))
+                _undated(context, uncertain, observed),
+            ];
+            final recordColumn = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: records,
+            );
+            return Center(
+              child: SizedBox(
+                width: pageWidth,
+                child: ListView(
+                  key: const ValueKey('song-replay-page-scroll'),
+                  padding: const EdgeInsets.fromLTRB(
+                    outerPadding,
+                    8,
+                    outerPadding,
+                    32,
+                  ),
+                  children: [
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: wide ? 760 : bodyWidth,
                         ),
-                        onPressed: !canMove(-1)
-                            ? null
-                            : () => setState(() {
-                                _anchor = offset(-1);
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: SizedBox.square(
+                                    dimension: 64,
+                                    child: _TrackArtworkImage(
+                                      track: track,
+                                      artwork: artwork,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        track.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.titleLarge,
+                                      ),
+                                      Text(
+                                        track.artist,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 16,
+                              runSpacing: 5,
+                              children: [
+                                _ReplayStat(
+                                  label: outside
+                                      ? _t(
+                                          context,
+                                          'Known total',
+                                          '確認した累計',
+                                          zh: '已知总计',
+                                          ko: '확인된 누계',
+                                        )
+                                      : _t(
+                                          context,
+                                          'Lifetime',
+                                          '累計',
+                                          zh: '总计',
+                                          ko: '누계',
+                                        ),
+                                  value: _playCountLabel(
+                                    context,
+                                    track.playCount,
+                                  ),
+                                ),
+                                _ReplayStat(
+                                  label: _t(
+                                    context,
+                                    'Dated plays',
+                                    '日時がわかる記録',
+                                    zh: '有日期的播放',
+                                    ko: '날짜가 확인된 재생',
+                                  ),
+                                  value: rangeCount == null
+                                      ? _t(
+                                          context,
+                                          'Not recorded',
+                                          '記録なし',
+                                          zh: '无记录',
+                                          ko: '기록 없음',
+                                        )
+                                      : _playCountLabel(context, rangeCount),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: wide ? 560 : bodyWidth,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SegmentedButton<_ReplayPeriod>(
+                              key: const ValueKey('song-replay-period'),
+                              showSelectedIcon: false,
+                              segments: [
+                                for (final period in _ReplayPeriod.values)
+                                  ButtonSegment(
+                                    value: period,
+                                    label: Text(labels[period.index]),
+                                  ),
+                              ],
+                              selected: {_period},
+                              onSelectionChanged: (selection) => setState(() {
+                                _period = selection.single;
                                 _day = null;
                               }),
-                        icon: const Icon(Icons.chevron_left),
-                      ),
-                      Expanded(
-                        child: TextButton(
-                          key: const ValueKey('song-replay-period-heading'),
-                          onPressed: () =>
-                              _choosePeriod(periodStart, lowerYear, now),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  _period == _ReplayPeriod.year
-                                      ? DateFormat.y(locale).format(periodStart)
-                                      : local.formatMonthYear(periodStart),
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.titleLarge,
-                                ),
-                              ),
-                              const SizedBox(width: 3),
-                              const Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 18,
+                            ),
+                            if (_period != _ReplayPeriod.all) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  IconButton(
+                                    tooltip: _t(
+                                      context,
+                                      'Previous period',
+                                      '前の期間',
+                                      zh: '上一个期间',
+                                      ko: '이전 기간',
+                                    ),
+                                    onPressed: !canMove(-1)
+                                        ? null
+                                        : () => setState(() {
+                                            _anchor = offset(-1);
+                                            _day = null;
+                                          }),
+                                    icon: const Icon(Icons.chevron_left),
+                                  ),
+                                  Expanded(
+                                    child: TextButton(
+                                      key: const ValueKey(
+                                        'song-replay-period-heading',
+                                      ),
+                                      onPressed: () => _choosePeriod(
+                                        periodStart,
+                                        lowerYear,
+                                        now,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              _period == _ReplayPeriod.year
+                                                  ? DateFormat.y(locale)
+                                                        .format(periodStart)
+                                                  : local.formatMonthYear(
+                                                      periodStart,
+                                                    ),
+                                              textAlign: TextAlign.center,
+                                              style: theme.textTheme.titleLarge,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 3),
+                                          const Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                            size: 18,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: _t(
+                                      context,
+                                      'Next period',
+                                      '次の期間',
+                                      zh: '下一个期间',
+                                      ko: '다음 기간',
+                                    ),
+                                    onPressed: !canMove(1)
+                                        ? null
+                                        : () => setState(() {
+                                            _anchor = offset(1);
+                                            _day = null;
+                                          }),
+                                    icon: const Icon(Icons.chevron_right),
+                                  ),
+                                ],
                               ),
                             ],
-                          ),
+                          ],
                         ),
                       ),
-                      IconButton(
-                        tooltip: _t(
-                          context,
-                          'Next period',
-                          '次の期間',
-                          zh: '下一个期间',
-                          ko: '다음 기간',
+                    ),
+                    SizedBox(height: wide ? 24 : 12),
+                    // Keep the same subtree and reading order across reflows.
+                    // The page has only one vertical scroll surface.
+                    Wrap(
+                      spacing: columnGap,
+                      runSpacing: 12,
+                      children: [
+                        SizedBox(
+                          key: const ValueKey('song-replay-chart-pane'),
+                          width: chartWidth,
+                          child: chart,
                         ),
-                        onPressed: !canMove(1)
-                            ? null
-                            : () => setState(() {
-                                _anchor = offset(1);
-                                _day = null;
-                              }),
-                        icon: const Icon(Icons.chevron_right),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 12),
-                if (_period == _ReplayPeriod.month)
-                  _monthChart(context, history, periodStart, exact, observed)
-                else
-                  _bars(
-                    context,
-                    history,
-                    _period == _ReplayPeriod.year
-                        ? List.generate(
-                            12,
-                            (i) => DateTime(effectiveYear, i + 1),
-                          )
-                        : List.generate(
-                            now.year - lowerYear + 1,
-                            (i) => DateTime(lowerYear + i),
+                        SizedBox(
+                          key: const ValueKey('song-replay-record-pane'),
+                          width: listWidth,
+                          child: Material(
+                            type: wide
+                                ? MaterialType.card
+                                : MaterialType.transparency,
+                            color: wide
+                                ? colors.surfaceContainerHighest.withValues(
+                                    alpha: .28,
+                                  )
+                                : null,
+                            shape: wide
+                                ? RoundedRectangleBorder(
+                                    side: BorderSide(
+                                      color: colors.outlineVariant,
+                                    ),
+                                    borderRadius: BorderRadius.circular(16),
+                                  )
+                                : null,
+                            child: Padding(
+                              padding: wide
+                                  ? const EdgeInsets.fromLTRB(16, 12, 16, 8)
+                                  : EdgeInsets.zero,
+                              child: recordColumn,
+                            ),
                           ),
-                    annual: _period == _ReplayPeriod.all,
-                  ),
-                const SizedBox(height: 12),
-                if (_period != _ReplayPeriod.month)
-                  ..._timeline(
-                    context,
-                    exact,
-                    annual: _period == _ReplayPeriod.all,
-                  ),
-                if (_period == _ReplayPeriod.month &&
-                    uncertain.isEmpty &&
-                    observed.isEmpty)
-                  const SizedBox(height: 3),
-                if (uncertain.isNotEmpty ||
-                    observed.isNotEmpty ||
-                    (track.playCount > 0 && exact.isEmpty))
-                  _undated(context, uncertain, observed),
-              ],
-            ),
-          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -412,6 +539,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     SongReplayHistory history,
     List<DateTime> dates, {
     required bool annual,
+    double plotHeight = 91,
   }) {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final colors = Theme.of(context).colorScheme;
@@ -449,15 +577,48 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
           children: [
             if (maxValue > 0)
               SizedBox(
-                width: 34,
-                child: _ReplayChartGuide(maximum: maxValue, labels: true),
+                width: math.max(
+                  34.0,
+                  MediaQuery.textScalerOf(context).scale(25),
+                ),
+                child: _ReplayChartGuide(
+                  maximum: maxValue,
+                  height: plotHeight,
+                  labels: true,
+                ),
               ),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, bounds) {
+                  final labelStyle =
+                      text.labelSmall ?? const TextStyle(fontSize: 11);
+                  final scaler = MediaQuery.textScalerOf(context);
+                  final direction = Directionality.of(context);
+                  final meter = TextPainter(
+                    textDirection: direction,
+                    textScaler: scaler,
+                    maxLines: 1,
+                  );
+                  var labelWidth = 0.0;
+                  for (final date in dates) {
+                    meter.text = TextSpan(
+                      text: format.format(date),
+                      style: labelStyle,
+                    );
+                    meter.layout();
+                    labelWidth = math.max(labelWidth, meter.width);
+                  }
+                  meter.dispose();
                   final width = annual
-                      ? math.max(bounds.maxWidth, dates.length * 54.0)
+                      ? math.max(
+                          bounds.maxWidth,
+                          dates.length.toDouble() *
+                              math.max(54.0, labelWidth + 12),
+                        )
                       : bounds.maxWidth;
+                  final labelStep = ((labelWidth + 4) / (width / bins.length))
+                      .ceil()
+                      .clamp(1, bins.length);
                   return SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     physics: width == bounds.maxWidth
@@ -473,13 +634,16 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                               right: 0,
                               top: 0,
                               child: IgnorePointer(
-                                child: _ReplayChartGuide(maximum: maxValue),
+                                child: _ReplayChartGuide(
+                                  maximum: maxValue,
+                                  height: plotHeight,
+                                ),
                               ),
                             ),
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              for (final (date, count) in bins)
+                              for (final (index, (date, count)) in bins.indexed)
                                 Expanded(
                                   child: Tooltip(
                                     message: <String>[
@@ -506,7 +670,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                       child: Column(
                                         children: [
                                           SizedBox(
-                                            height: 91,
+                                            height: plotHeight,
                                             child: Align(
                                               alignment: Alignment.bottomCenter,
                                               child: FractionallySizedBox(
@@ -516,7 +680,9 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                                       ? 1
                                                       : count == 0
                                                       ? 4
-                                                      : 90 * count / maxValue,
+                                                      : (plotHeight - 1) *
+                                                            count /
+                                                            maxValue,
                                                   decoration: BoxDecoration(
                                                     color: count == null
                                                         ? colors.outlineVariant
@@ -542,19 +708,18 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                             ),
                                           ),
                                           const SizedBox(height: 4),
-                                          ExcludeSemantics(
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
+                                          if (index % labelStep == 0)
+                                            ExcludeSemantics(
                                               child: Text(
                                                 format.format(date),
-                                                style: text.labelSmall?.copyWith(
+                                                maxLines: 1,
+                                                style: labelStyle.copyWith(
                                                   color: peak == date
                                                       ? colors.primary
                                                       : colors.onSurfaceVariant,
                                                 ),
                                               ),
                                             ),
-                                          ),
                                         ],
                                       ),
                                     ),
@@ -604,7 +769,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     );
   }
 
-  Widget _monthChart(
+  (Widget, Widget) _monthSections(
     BuildContext context,
     SongReplayHistory history,
     DateTime month,
@@ -641,7 +806,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     final selectedEntries = exact
         .where((event) => event.playedAt.toLocal().day == selectedDay)
         .toList(growable: false);
-    return Column(
+    final calendar = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
@@ -696,7 +861,11 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
             ),
           ],
         ),
-        const Divider(height: 24),
+      ],
+    );
+    final dayRecords = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         if (selectedDay != null && selectedEntries.length != 1)
           Text(
             DateFormat.MMMEd(locale)
@@ -738,6 +907,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
           ),
       ],
     );
+    return (calendar, dayRecords);
   }
 
   Widget _dayCell(
@@ -821,6 +991,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     BuildContext context,
     List<SupplementalListeningEvent> events, {
     required bool annual,
+    required bool leadingDivider,
   }) {
     final locale = Localizations.localeOf(context).toLanguageTag();
     final theme = Theme.of(context);
@@ -831,7 +1002,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     }
     int? previousYear;
     return [
-      const Divider(),
+      if (leadingDivider) const Divider(),
       Text(
         _t(
           context,
@@ -1051,8 +1222,13 @@ String _formatReplayDateTime(BuildContext context, DateTime time) {
 }
 
 class _ReplayChartGuide extends StatelessWidget {
-  const _ReplayChartGuide({required this.maximum, this.labels = false});
+  const _ReplayChartGuide({
+    required this.maximum,
+    required this.height,
+    this.labels = false,
+  });
   final int maximum;
+  final double height;
   final bool labels;
 
   @override
@@ -1061,7 +1237,7 @@ class _ReplayChartGuide extends StatelessWidget {
     final ticks = {0, if (maximum > 1) maximum ~/ 2, maximum};
     return ExcludeSemantics(
       child: SizedBox(
-        height: 91,
+        height: height,
         child: Stack(
           clipBehavior: Clip.none,
           children: [
@@ -1069,7 +1245,7 @@ class _ReplayChartGuide extends StatelessWidget {
               Positioned(
                 left: 0,
                 right: labels ? 4 : 0,
-                bottom: 90 * value / maximum - (labels ? 4 : 0),
+                bottom: (height - 1) * value / maximum - (labels ? 4 : 0),
                 child: labels
                     ? Text(
                         _numberFormat(context).format(value),

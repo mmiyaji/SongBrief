@@ -1021,6 +1021,30 @@ void main() {
       final page = find.byKey(const ValueKey('song-replay-page'));
       Finder onPage(Finder target) =>
           find.descendant(of: page, matching: target);
+      final chartPane = onPage(
+        find.byKey(const ValueKey('song-replay-chart-pane')),
+      );
+      final recordPane = onPage(
+        find.byKey(const ValueKey('song-replay-record-pane')),
+      );
+      void expectStacked() {
+        expect(
+          tester.getTopLeft(recordPane).dy,
+          greaterThan(tester.getBottomLeft(chartPane).dy),
+        );
+      }
+
+      void expectSideBySide() {
+        expect(
+          tester.getTopLeft(recordPane).dx,
+          greaterThan(tester.getTopRight(chartPane).dx),
+        );
+        expect(
+          tester.getTopLeft(recordPane).dy,
+          closeTo(tester.getTopLeft(chartPane).dy, 1),
+        );
+      }
+
       final preview = find.byKey(const ValueKey('song-replay-preview'));
       await tester.scrollUntilVisible(
         preview,
@@ -1034,6 +1058,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(onPage(find.text('Replay Fixture Song')), findsOneWidget);
       expect(onPage(find.text('6 plays')), findsOneWidget);
+      expectStacked();
 
       playback.emit(next);
       await tester.pumpAndSettle();
@@ -1076,17 +1101,54 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       tester.platformDispatcher.clearTextScaleFactorTestValue();
-      tester.view.physicalSize = const Size(1024, 844);
+      final march20 = onPage(
+        find.byKey(const ValueKey('song-replay-day-2024-3-20')),
+      );
+      await tester.ensureVisible(march20);
+      await tester.tap(march20);
       await tester.pumpAndSettle();
       expect(
-        tester
-            .getSize(
-              onPage(find.byKey(const ValueKey('song-replay-page-scroll'))),
-            )
-            .width,
-        lessThanOrEqualTo(760),
+        find.descendant(
+          of: recordPane,
+          matching: find.textContaining('Mar 20'),
+        ),
+        findsOneWidget,
       );
+      tester.view.physicalSize = const Size(1024, 768);
+      await tester.pumpAndSettle();
+      expectSideBySide();
+      expect(
+        find.descendant(
+          of: recordPane,
+          matching: find.textContaining('Mar 20'),
+        ),
+        findsOneWidget,
+      );
+
       expect(onPage(find.text('Replay Fixture Song')), findsOneWidget);
+      expect(
+        onPage(find.byKey(const ValueKey('song-replay-day-2024-3-31'))),
+        findsOneWidget,
+      );
+      tester.view.physicalSize = const Size(1194, 834);
+      await tester.pumpAndSettle();
+      expectSideBySide();
+      await tester.tap(onPage(find.text('All time')));
+      await tester.pumpAndSettle();
+      expectSideBySide();
+      await tester.tap(onPage(find.text('Year')));
+      await tester.pumpAndSettle();
+      expectSideBySide();
+      tester.platformDispatcher.textScaleFactorTestValue = 1.7;
+      await tester.pumpAndSettle();
+      expectStacked();
+      tester.view.physicalSize = const Size(500, 834);
+      await tester.pumpAndSettle();
+      expectStacked();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      tester.view.physicalSize = const Size(834, 1194);
+      await tester.pumpAndSettle();
+      expectStacked();
       expect(tester.takeException(), isNull);
       tester.view.physicalSize = const Size(320, 700);
       await tester.pumpAndSettle();
