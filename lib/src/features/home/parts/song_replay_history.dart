@@ -319,6 +319,24 @@ typedef _ReplayHistoryResult = (
   _ReplayAliasIdentity?,
 );
 
+LibraryTrack? _currentOutsideReplayEvidence(WidgetRef ref, LibraryTrack track) {
+  if (!ref.watch(supplementalHistoryIncludedProvider)) return null;
+  // The route may have opened from a recent row, Rankings, or Library.
+  // Resolve against their current scoped data rather than a frozen row.
+  return _outsidePlaybackHistoryMatch(
+        track,
+        ref.watch(visibleOutsideLibraryPlaysProvider),
+      ) ??
+      _outsidePlaybackHistoryMatch(
+        track,
+        ref.watch(countedOutsideTracksProvider),
+      ) ??
+      _outsidePlaybackHistoryMatch(
+        track,
+        ref.watch(librarySupplementalTracksProvider),
+      );
+}
+
 final _outsideReplayAliasProvider = Provider.autoDispose
     .family<LibraryTrack?, _ReplaySelection>((ref, selection) {
       final overview = ref.watch(
@@ -435,12 +453,7 @@ LibraryTrack _currentSelectedReplayTrack(
   final active = player != null && matchesSongReplayIdentity(selected, player)
       ? player
       : null;
-  final currentHistory = ref.watch(supplementalHistoryIncludedProvider)
-      ? _outsidePlaybackHistoryMatch(
-          selected,
-          ref.watch(visibleOutsideLibraryPlaysProvider),
-        )
-      : null;
+  final currentHistory = _currentOutsideReplayEvidence(ref, selected);
   final ledger = currentHistory == null
       ? null
       : ref
