@@ -204,11 +204,13 @@ jobs:
           flutter test --coverage
           dart run tool/coverage_report.dart coverage/lcov.info "$RUNNER_TEMP/coverage_report.md"
 
-      - name: Install CocoaPods dependencies
+      - name: Prepare iOS Swift packages
         run: |
           set -euo pipefail
-          # `find -execdir` ignores pod install failures, so run it directly.
-          (cd ios && pod install)
+          python3 tool/verify_ios_swiftpm.py plugins
+          flutter build ios --simulator --debug --config-only --no-pub
+          UPLOAD_SYMBOLS="$(python3 tool/verify_ios_swiftpm.py resolved)"
+          echo "CRASHLYTICS_UPLOAD_SYMBOLS=$UPLOAD_SYMBOLS" >> "$GITHUB_ENV"
 
       - name: Validate Crashlytics symbol uploader
         run: |
@@ -229,11 +231,7 @@ jobs:
               if config.get(key) != value:
                   raise SystemExit(f"Unexpected {key} in {service_file_path}")
           PY
-          UPLOAD_SYMBOLS="ios/Pods/FirebaseCrashlytics/upload-symbols"
-          if [ ! -x "$UPLOAD_SYMBOLS" ]; then
-            echo "Crashlytics upload-symbols was not installed at $UPLOAD_SYMBOLS."
-            exit 1
-          fi
+          test -x "$CRASHLYTICS_UPLOAD_SYMBOLS"
 
       - name: Run iOS unit tests
         run: |
@@ -265,6 +263,7 @@ jobs:
           fi
           xcodebuild test \
             -workspace ios/Runner.xcworkspace \
+            -clonedSourcePackagesDirPath "$PWD/build/ios/SourcePackages" \
             -scheme Runner \
             -configuration Debug \
             -sdk iphonesimulator \
@@ -441,7 +440,8 @@ jobs:
       - name: Upload dSYMs to Firebase Crashlytics
         run: |
           set -euo pipefail
-          UPLOAD_SYMBOLS="ios/Pods/FirebaseCrashlytics/upload-symbols"
+          UPLOAD_SYMBOLS="$(python3 tool/verify_ios_swiftpm.py resolved)"
+          test "$UPLOAD_SYMBOLS" = "$CRASHLYTICS_UPLOAD_SYMBOLS"
           DSYM_DIRECTORY="build/ios/archive/Runner.xcarchive/dSYMs"
           "$UPLOAD_SYMBOLS" \
             -gsp "ios/Runner/GoogleService-Info.plist" \

@@ -46,11 +46,9 @@ dependencies:
   screen_protector: ^1.5.2
   share_plus: ^13.2.0
   path_provider: ^2.1.6
-  # Pinned: later releases require Firebase iOS SDK 12.19.3+/13, which is not
-  # published to CocoaPods. Move to Swift Package Manager before upgrading.
-  firebase_core: 4.15.0
-  firebase_analytics: ^12.6.0
-  firebase_crashlytics: ^5.4.0
+  firebase_core: ^5.3.0
+  firebase_analytics: ^13.2.0
+  firebase_crashlytics: ^6.2.0
   package_info_plus: ^10.2.0
 
 dev_dependencies:
@@ -105,10 +103,9 @@ flutter_native_splash:
 # The following section is specific to Flutter packages.
 flutter:
   generate: true
-  # Keep iOS plugins on CocoaPods: the release workflow uploads Crashlytics
-  # symbols with ios/Pods/FirebaseCrashlytics/upload-symbols.
+  # Firebase Apple SDK 13+ is not published to CocoaPods.
   config:
-    enable-swift-package-manager: false
+    enable-swift-package-manager: true
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

@@ -75,10 +75,8 @@ jobs:
           dart run flutter_launcher_icons
           dart run flutter_native_splash:create
 
-      - name: Install CocoaPods dependencies
-        run: |
-          set -euo pipefail
-          (cd ios && pod install)
+      - name: Check iOS plugin Swift package support
+        run: python3 tool/verify_ios_swiftpm.py plugins
 
       - name: Build simulator app
         # Ads and Crashlytics stay off; with no Music library the app shows demo data.
@@ -88,6 +86,7 @@ jobs:
             --dart-define=SONGBRIEF_AD_MODE=off \
             --dart-define=SONGBRIEF_FIREBASE_CRASHLYTICS_ENABLED=false             --dart-define=SONGBRIEF_SCREENSHOT_MODE=true
           test -d build/ios/iphonesimulator/Runner.app
+          python3 tool/verify_ios_swiftpm.py resolved >/dev/null
 
       - name: Find and boot iPhone Duo simulator
         run: |
