@@ -94,6 +94,7 @@ class DailyLibrarySnapshot {
     required this.totalListeningSeconds,
     required this.tracks,
     this.filterSignature,
+    this.trackCountersSortedById = false,
   });
 
   final String dateKey;
@@ -104,6 +105,10 @@ class DailyLibrarySnapshot {
   final int totalSkipCount;
   final int totalListeningSeconds;
   final List<TrackCounterSnapshot> tracks;
+
+  /// Canonical readers normalize counters by ID for efficient point lookup.
+  /// Direct or external snapshots need not have this ordering.
+  final bool trackCountersSortedById;
   final String? filterSignature;
 
   bool hasCompatibleFilterProfileWith(DailyLibrarySnapshot other) {
@@ -128,6 +133,7 @@ class DailyLibrarySnapshot {
       totalSkipCount: overview.totalSkipCount,
       totalListeningSeconds: overview.totalListeningSeconds,
       tracks: List.unmodifiable(tracks),
+      trackCountersSortedById: true,
       filterSignature: filterSignature,
     );
   }
@@ -145,6 +151,7 @@ class DailyLibrarySnapshot {
       totalPlayCount: _readInt(json, 'totalPlayCount'),
       totalSkipCount: _readInt(json, 'totalSkipCount'),
       totalListeningSeconds: _readInt(json, 'totalListeningSeconds'),
+      trackCountersSortedById: true,
       tracks: includeTracks && rawTracks is List
           ? List.unmodifiable(
               _compactTrackCounters(

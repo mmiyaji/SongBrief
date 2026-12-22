@@ -126,7 +126,7 @@ void main() {
   testWidgets(
     'iPad replay reflow does not rescan a 5500-song history or reread the library',
     (tester) async {
-      tester.view.physicalSize = const Size(1194, 834);
+      tester.view.physicalSize = const Size(428, 926);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -182,17 +182,21 @@ void main() {
       final counters = _CountingCounters(
         native.map(TrackCounterSnapshot.fromTrack).toList(),
       );
-      DailyLibrarySnapshot snapshot(DateTime date, _CountingCounters tracked) =>
-          DailyLibrarySnapshot(
-            dateKey: snapshotDateKey(date),
-            capturedAt: date,
-            source: 'fixture',
-            trackCount: native.length,
-            totalPlayCount: 0,
-            totalSkipCount: 0,
-            totalListeningSeconds: 0,
-            tracks: tracked,
-          );
+      DailyLibrarySnapshot snapshot(
+        DateTime date,
+        _CountingCounters tracked, {
+        bool sorted = false,
+      }) => DailyLibrarySnapshot(
+        dateKey: snapshotDateKey(date),
+        capturedAt: date,
+        source: 'fixture',
+        trackCount: native.length,
+        totalPlayCount: 0,
+        totalSkipCount: 0,
+        totalListeningSeconds: 0,
+        tracks: tracked,
+        trackCountersSortedById: sorted,
+      );
       final stats = MusicStatsState(
         authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
         overview: LibraryOverview.fromTracks(native, isDemo: false),
@@ -231,6 +235,7 @@ void main() {
       );
 
       try {
+        final coldStart = Stopwatch()..start();
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -249,6 +254,55 @@ void main() {
             scrollable: find.byType(Scrollable).first,
           );
         }
+        final coldCounters = counters.reads;
+        final coldMilliseconds = coldStart.elapsedMilliseconds;
+        final methodsAfterWarm = List<String>.of(readsOnPlatform);
+        final detailTimes = <int>[];
+        Future<void> openSongSheet() async {
+          final timer = Stopwatch()..start();
+          await tester.tap(find.byTooltip('Show current track details'));
+          await tester.pumpAndSettle();
+          final sheet = find.byType(BottomSheet);
+          final preview = find.descendant(
+            of: sheet,
+            matching: find.byKey(const ValueKey('song-replay-preview')),
+          );
+          expect(preview, findsOneWidget);
+          await tester.ensureVisible(preview);
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(of: preview, matching: find.text('View all')),
+            findsOneWidget,
+          );
+          detailTimes.add(timer.elapsedMicroseconds);
+        }
+
+        Future<void> closeSongSheet() async {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+
+        for (var opening = 0; opening < 3; opening++) {
+          await openSongSheet();
+          expect(counters.reads, coldCounters);
+          expect(readsOnPlatform, methodsAfterWarm);
+          final sheetViewAll = find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('View all'),
+          );
+          if (opening == 0) {
+            await tester.tap(sheetViewAll);
+            await tester.pumpAndSettle();
+            expect(
+              find.byKey(const ValueKey('song-replay-page')),
+              findsOneWidget,
+            );
+            expect(counters.reads, coldCounters);
+            await closeSongSheet();
+          }
+          await closeSongSheet();
+        }
+
         await tester.ensureVisible(open);
         await tester.tap(open);
         await tester.pumpAndSettle();
@@ -308,24 +362,30 @@ void main() {
           );
         }
 
-        final newCounters = _CountingCounters(
-          native.map(TrackCounterSnapshot.fromTrack).toList(),
-        );
+        final sortedRows = native.map(TrackCounterSnapshot.fromTrack).toList()
+          ..sort((left, right) => left.id.compareTo(right.id));
+        final freshSources = [
+          for (var day = 1; day <= 12; day++) _CountingCounters(sortedRows),
+        ];
+        int freshReadCount() =>
+            freshSources.fold(0, (total, values) => total + values.reads);
         container.read(musicStatsControllerProvider.notifier).state = AsyncData(
           stats.withSnapshotHistory(
             SnapshotHistory(
-              snapshots: [snapshot(DateTime(2026, 3, 21), newCounters)],
+              snapshots: [
+                for (var i = 0; i < freshSources.length; i++)
+                  snapshot(
+                    DateTime(2026, 3, i + 21),
+                    freshSources[i],
+                    sorted: true,
+                  ),
+              ],
             ),
           ),
         );
         await tester.pumpAndSettle();
-        expect(newCounters.reads, greaterThanOrEqualTo(5500));
-        debugPrint(
-          'iPad replay cache: historical counter reads $warmedReads → '
-          '$warmedReads across all 5 reflows; new source read '
-          '${newCounters.reads} counters; platform library reads '
-          '${warmedPlatform.length} → ${readsOnPlatform.length}.',
-        );
+        expect(freshReadCount(), greaterThan(0));
+        expect(freshReadCount(), lessThan(5500));
         container.read(supplementalHistoryProvider.notifier).ingest([
           outside.copyWith(lastPlayedAt: DateTime(2026, 3, 20, 19, 21)),
         ]);
@@ -333,12 +393,68 @@ void main() {
         expect(inPage(find.text('2 plays')), findsOneWidget);
         expect(inPage(find.textContaining('Mar 20')), findsOneWidget);
         expect(inPage(find.text('7 plays')), findsOneWidget);
-        final updatedReads = newCounters.reads;
+        final updatedReads = freshReadCount();
         tester.view.physicalSize = const Size(834, 1194);
         await tester.pumpAndSettle();
         expect(inPage(find.text('7 plays')), findsOneWidget);
         expect(inPage(find.text('2 plays')), findsOneWidget);
-        expect(newCounters.reads, updatedReads);
+        expect(freshReadCount(), updatedReads);
+
+        await closeSongSheet();
+        tester.view.physicalSize = const Size(428, 926);
+        await tester.pumpAndSettle();
+        final playback = container.read(
+          playbackControllerProvider.notifier,
+        ) as _ExternalPlayback;
+        await openSongSheet();
+        final details = find.byType(BottomSheet);
+        final beforeSwitch = freshReadCount();
+        final clock = Stopwatch()..start();
+        for (final selected in native.take(10)) {
+          playback.show(selected);
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(of: details, matching: find.text(selected.title)),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: details,
+              matching: find.byKey(const ValueKey('song-replay-preview')),
+            ),
+            findsOneWidget,
+          );
+        }
+        final switchReads = freshReadCount() - beforeSwitch;
+        expect(
+          switchReads,
+          greaterThan(0),
+          reason: 'distinct tracks must read their counters',
+        );
+        expect(
+          switchReads,
+          lessThan(2500),
+          reason: 'binary lookups, not 5,500 rows × 12 × 10',
+        );
+        final beforeReturn = freshReadCount();
+        playback.show(outside);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('Stable Song'),
+          ),
+          findsOneWidget,
+        );
+        expect(freshReadCount(), beforeReturn);
+        debugPrint(
+          'Replay fixture: cold app + chart ready in $coldMilliseconds ms '
+          '($coldCounters legacy counter accesses); warm same-song sheet opens in '
+          '${detailTimes.take(3).map((us) => (us / 1000).toStringAsFixed(1)).join(', ')} ms; '
+          '10 switches + return in ${clock.elapsedMilliseconds} ms; '
+          '$switchReads native counter accesses; '
+          '${counters.reads - warmedReads} extra original accesses during reflows.',
+        );
         expect(readsOnPlatform, warmedPlatform);
         expect(tester.takeException(), isNull);
       } finally {
@@ -384,6 +500,14 @@ class _CountingCounters extends ListBase<TrackCounterSnapshot> {
 class _ExternalPlayback extends PlaybackController {
   _ExternalPlayback(this.song);
   final LibraryTrack song;
+
+  void show(LibraryTrack track) {
+    state = PlaybackState(
+      activeTrackId: track.id,
+      nowPlaying: track,
+      isPlaying: true,
+    );
+  }
 
   @override
   PlaybackState build() =>

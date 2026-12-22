@@ -53,6 +53,47 @@ bool matchesSongReplayIdentity(LibraryTrack track, LibraryTrack candidate) {
   return track.id == candidate.id || (id != null && id == otherId);
 }
 
+// Canonical snapshots are already sorted. Noncanonical snapshots are indexed
+// once for point lookups; weak keys let the index go with the history.
+final _replayUnsortedCounters =
+    Expando<Map<String, List<TrackCounterSnapshot>>>(
+      'replayUnsortedTrackCounters',
+    );
+
+List<TrackCounterSnapshot> _replayCounters(
+  DailyLibrarySnapshot snapshot,
+  String id,
+) {
+  if (!snapshot.trackCountersSortedById) {
+    final byId = _replayUnsortedCounters[snapshot] ??= () {
+      final index = <String, List<TrackCounterSnapshot>>{};
+      for (final counter in snapshot.tracks) {
+        (index[counter.id] ??= []).add(counter);
+      }
+      return index;
+    }();
+    return byId[id] ?? const [];
+  }
+  final counters = snapshot.tracks;
+  var low = 0;
+  var high = counters.length;
+  while (low < high) {
+    final mid = low + ((high - low) >> 1);
+    if (counters[mid].id.compareTo(id) < 0) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  final result = <TrackCounterSnapshot>[];
+  while (low < counters.length) {
+    final counter = counters[low++];
+    if (counter.id != id) break;
+    result.add(counter);
+  }
+  return result;
+}
+
 SongReplayHistory projectSongReplayHistory({
   required LibraryTrack track,
   required SnapshotHistory history,
@@ -91,9 +132,7 @@ SongReplayHistory projectSongReplayHistory({
         totalSkipCount: source.totalSkipCount,
         totalListeningSeconds: source.totalListeningSeconds,
         filterSignature: source.filterSignature,
-        tracks: source.tracks
-            .where((counter) => counter.id == track.id)
-            .toList(growable: false),
+        tracks: _replayCounters(source, track.id),
       ),
   ];
   // Every retained native last-play timestamp is evidence of one play,

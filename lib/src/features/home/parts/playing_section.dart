@@ -2867,18 +2867,31 @@ class _TrackDetailsPanel extends ConsumerWidget {
               ),
             ];
 
+            final replay = overview?.isDemo != true
+                ? _SongReplayPreview(track: track)
+                : null;
             if (compact) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [cards[0], const SizedBox(height: 10), cards[1]],
+                children: [
+                  cards[0],
+                  if (replay != null) ...[const SizedBox(height: 10), replay],
+                  const SizedBox(height: 10),
+                  cards[1],
+                ],
               );
             }
-
-            return Row(
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: cards[0]),
-                const SizedBox(width: 10),
-                Expanded(child: cards[1]),
+                Row(
+                  children: [
+                    Expanded(child: cards[0]),
+                    const SizedBox(width: 10),
+                    Expanded(child: cards[1]),
+                  ],
+                ),
+                if (replay != null) ...[const SizedBox(height: 10), replay],
               ],
             );
           },

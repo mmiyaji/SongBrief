@@ -1,35 +1,102 @@
 part of '../home_screen.dart';
 
+// Stable across display-only copies of the current player item.
+typedef _ReplayIdentity = (
+  String,
+  String?,
+  String,
+  String,
+  String,
+  DateTime?,
+  bool,
+);
+
+class _ReplaySelection {
+  _ReplaySelection(this.track);
+
+  final LibraryTrack track;
+  late final _ReplayIdentity identity = (
+    track.id,
+    validAppleMusicCatalogId(track.appleMusicStoreId),
+    track.title,
+    track.artist,
+    track.albumTitle,
+    track.lastPlayedAt,
+    track.lastPlayedAtIsObservation,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ReplaySelection && other.identity == identity;
+  @override
+  int get hashCode => identity.hashCode;
+}
+
+final _replayCatalogCopies = Expando<Map<String, Set<String>>>(
+  'replayCatalogCopies',
+);
+
+class _SongReplayProjectionCache {
+  _SongReplayProjectionCache(this.overview, this.history, this.events);
+
+  final LibraryOverview? overview;
+  final SnapshotHistory history;
+  final List<SupplementalListeningEvent> events;
+  final _recent = <_ReplayIdentity, SongReplayHistory>{};
+
+  SongReplayHistory forTrack(_ReplaySelection selection) {
+    final key = selection.identity;
+    final previous = _recent.remove(key);
+    if (previous != null) {
+      _recent[key] = previous;
+      return previous;
+    }
+    final library = overview;
+    final catalogId = key.$2;
+    final copies = library == null || library.isDemo || catalogId == null
+        ? const <String>{}
+        : (_replayCatalogCopies[library] ??= () {
+                final index = <String, Set<String>>{};
+                for (final track in library.tracks) {
+                  final id = validAppleMusicCatalogId(track.appleMusicStoreId);
+                  if (id != null) (index[id] ??= <String>{}).add(track.id);
+                }
+                return index;
+              }())[catalogId] ??
+              const <String>{};
+    final projection = projectSongReplayHistory(
+      track: selection.track,
+      history: library?.isDemo == true ? SnapshotHistory.empty : history,
+      events: library?.isDemo == true ? const [] : events,
+      inLibraryCopies: copies,
+    );
+    if (_recent.length >= 24) _recent.remove(_recent.keys.first);
+    _recent[key] = projection;
+    return projection;
+  }
+}
+
+final _replayProjectionCacheProvider = Provider<_SongReplayProjectionCache>((
+  ref,
+) {
+  final source = ref.watch(
+    musicStatsControllerProvider.select(
+      (state) => (state.value?.overview, state.value?.snapshotHistory),
+    ),
+  );
+  final events = ref.watch(supplementalHistoryIncludedProvider)
+      ? ref.watch(supplementalHistoryProvider).calendarEvents
+      : const <SupplementalListeningEvent>[];
+  return _SongReplayProjectionCache(
+    source.$1,
+    source.$2 ?? SnapshotHistory.empty,
+    events,
+  );
+});
+
 final _songReplayHistoryProvider = Provider.autoDispose
-    .family<SongReplayHistory, LibraryTrack>((ref, track) {
-      final stats = ref.watch(
-        musicStatsControllerProvider.select((state) => state.value),
-      );
-      if (stats?.overview.isDemo == true) {
-        return projectSongReplayHistory(
-          track: track,
-          history: SnapshotHistory.empty,
-          events: const [],
-        );
-      }
-      final events = ref.watch(supplementalHistoryIncludedProvider)
-          ? ref.watch(supplementalHistoryProvider).calendarEvents
-          : const <SupplementalListeningEvent>[];
-      final catalogId = validAppleMusicCatalogId(track.appleMusicStoreId);
-      final copies = <String>{
-        if (catalogId != null)
-          for (final candidate
-              in stats?.overview.tracks ?? const <LibraryTrack>[])
-            if (validAppleMusicCatalogId(candidate.appleMusicStoreId) ==
-                catalogId)
-              candidate.id,
-      };
-      return projectSongReplayHistory(
-        track: track,
-        history: stats?.snapshotHistory ?? SnapshotHistory.empty,
-        inLibraryCopies: copies,
-        events: events,
-      );
+    .family<SongReplayHistory, _ReplaySelection>((ref, selection) {
+      return ref.watch(_replayProjectionCacheProvider).forTrack(selection);
     });
 
 String _replayDateLabel(
@@ -45,7 +112,11 @@ String _replayDateLabel(
   );
   final date = demo == true
       ? track.lastPlayedAt
-      : ref.watch(_songReplayHistoryProvider(track)).exact.lastOrNull?.playedAt;
+      : ref
+            .watch(_songReplayHistoryProvider(_ReplaySelection(track)))
+            .exact
+            .lastOrNull
+            ?.playedAt;
   if (date == null && demo != true) {
     return _t(
       context,
@@ -63,14 +134,16 @@ String _replayDateLabel(
 }
 
 class _SongReplayPreview extends ConsumerWidget {
-  const _SongReplayPreview({required this.track, required this.historyPending});
+  const _SongReplayPreview({required this.track, this.historyPending = false});
 
   final LibraryTrack track;
   final bool historyPending;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final history = ref.watch(_songReplayHistoryProvider(track));
+    final history = ref.watch(
+      _songReplayHistoryProvider(_ReplaySelection(track)),
+    );
     final now = DateTime.now();
     final months = List.generate(12, (index) {
       final month = DateTime(now.year, now.month - 11 + index);
@@ -100,111 +173,111 @@ class _SongReplayPreview extends ConsumerWidget {
       ko: '날짜가 있는 재생 기록이 없습니다',
     );
     final locale = Localizations.localeOf(context).toLanguageTag();
-    return Card(
-      key: const ValueKey('song-replay-preview'),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.bar_chart_rounded, size: 18, color: colors.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
+    return Semantics(
+      container: true,
+      label: [title, track.title].join(' · '),
+      child: Card(
+        key: const ValueKey('song-replay-preview'),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.bar_chart_rounded,
+                    size: 18,
+                    color: colors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
+                  TextButton(
+                    onPressed: () => _showSongReplayHistory(context, track),
+                    child: Text(
+                      _t(context, 'View all', 'すべて見る', zh: '查看全部', ko: '모두 보기'),
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                subtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
                 ),
-                TextButton(
-                  onPressed: () => _showSongReplayHistory(context, track),
-                  child: Text(
-                    _t(context, 'View all', 'すべて見る', zh: '查看全部', ko: '모두 보기'),
+              ),
+              const SizedBox(height: 8),
+              if (!recorded)
+                Text(
+                  historyPending
+                      ? _t(
+                          context,
+                          'Loading play history…',
+                          '再生履歴を読み込み中…',
+                          zh: '正在加载播放历史…',
+                          ko: '재생 기록 불러오는 중…',
+                        )
+                      : unavailable,
+                  style: theme.textTheme.bodySmall,
+                )
+              else ...[
+                SizedBox(
+                  height: 48,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (final (month, count) in months)
+                        Expanded(
+                          child: _ReplayMonthBar(
+                            month: month,
+                            count: count,
+                            maximum: maxCount,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-            Text(
-              track.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            Text(
-              subtitle,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (!recorded)
-              Text(
-                historyPending
-                    ? _t(
-                        context,
-                        'Loading play history…',
-                        '再生履歴を読み込み中…',
-                        zh: '正在加载播放历史…',
-                        ko: '재생 기록 불러오는 중…',
-                      )
-                    : unavailable,
-                style: theme.textTheme.bodySmall,
-              )
-            else ...[
-              SizedBox(
-                height: 48,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                const SizedBox(height: 3),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    for (final (month, count) in months)
-                      Expanded(
-                        child: _ReplayMonthBar(
-                          month: month,
-                          count: count,
-                          maximum: maxCount,
-                        ),
+                    for (final month in [
+                      months.first.$1,
+                      months[5].$1,
+                      months.last.$1,
+                    ])
+                      Text(
+                        DateFormat.MMM(locale).format(month),
+                        style: theme.textTheme.labelSmall,
                       ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 3),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  for (final month in [
-                    months.first.$1,
-                    months[5].$1,
-                    months.last.$1,
-                  ])
-                    Text(
-                      DateFormat.MMM(locale).format(month),
-                      style: theme.textTheme.labelSmall,
-                    ),
-                ],
-              ),
-              if (months.any((bin) => bin.$2 == null))
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    _t(
-                      context,
-                      '— Not recorded',
-                      '— 記録なし',
-                      zh: '— 无记录',
-                      ko: '— 기록 없음',
-                    ),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                if (months.any((bin) => bin.$2 == null))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      _t(
+                        context,
+                        '— Not recorded',
+                        '— 記録なし',
+                        zh: '— 无记录',
+                        ko: '— 기록 없음',
+                      ),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

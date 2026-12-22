@@ -166,6 +166,25 @@ void main() {
         find.descendant(of: sheet, matching: find.text('At least 100')),
         findsOneWidget,
       );
+      final supplementalReplay = find.descendant(
+        of: sheet,
+        matching: find.byKey(const ValueKey('song-replay-preview')),
+      );
+      expect(supplementalReplay, findsOneWidget);
+      expect(
+        find.descendant(
+          of: supplementalReplay,
+          matching: find.text('View all'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: supplementalReplay,
+          matching: find.text('Supplemental song'),
+        ),
+        findsNothing,
+      );
       Navigator.of(tester.element(sheet)).pop();
       await tester.pumpAndSettle();
 
