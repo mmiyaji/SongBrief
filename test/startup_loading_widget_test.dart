@@ -207,9 +207,8 @@ void main() {
       expect(find.byType(NavigationRail), findsOneWidget);
       expect(find.text('Startup song'), findsWidgets);
       expect(find.text('Reading your library'), findsNothing);
-      expect(find.text('Listening trend'), findsOneWidget);
-      expect(find.text('Loading your listening history'), findsOneWidget);
-      final chart = find.byKey(const ValueKey('trend-chart-skeleton'));
+      expect(find.text('This song’s play history'), findsOneWidget);
+      final chart = find.byKey(const ValueKey('song-replay-preview-loading'));
       final chartWave = find.ancestor(
         of: chart,
         matching: find.byType(ShaderMask),
@@ -226,7 +225,6 @@ void main() {
       );
       await tester.pump();
       expect(chartWave, findsNothing);
-      expect(find.text('Loading your listening history'), findsOneWidget);
       tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
       final sections = container.read(homeSectionProvider.notifier);
       sections.setSection(HomeSection.overview);

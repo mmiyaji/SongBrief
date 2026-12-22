@@ -98,7 +98,7 @@ void main() {
     expect(_tooltipStartingWith('Demo mode'), findsOneWidget);
     expect(find.text('Skyline Echo'), findsWidgets);
     expect(find.text('Plays'), findsWidgets);
-    expect(find.text('Listening trend'), findsOneWidget);
+    expect(find.text('This song’s play history'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Lyrics'),
       250,
@@ -155,7 +155,7 @@ void main() {
     expect(find.text('SongBrief'), findsOneWidget);
     expect(find.text('Skyline Echo'), findsWidgets);
     expect(find.text('再生回数'), findsWidgets);
-    expect(find.text('再生傾向'), findsOneWidget);
+    expect(find.text('この曲の再生履歴'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('最近再生した曲'),
       250,
@@ -965,7 +965,9 @@ void main() {
           find.descendant(
             of: preview,
             matching: find.text(
-              language == AppLanguage.japanese ? '再生履歴' : 'Play history',
+              language == AppLanguage.japanese
+                  ? 'この曲の再生履歴'
+                  : 'This song’s play history',
             ),
           ),
           findsOneWidget,
@@ -1460,144 +1462,6 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-
-  testWidgets('opens trend calculation details from the info button', (
-    tester,
-  ) async {
-    await _pumpApp(tester, AppLanguage.english);
-    await tester.pumpAndSettle();
-
-    await tester.ensureVisible(find.byTooltip('About this trend'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('About this trend'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('How this trend is calculated'), findsOneWidget);
-    expect(
-      find.textContaining('compares daily listening records'),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('uses current library state as a provisional trend record', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day, 16);
-    final yesterday = today.subtract(const Duration(days: 1));
-    final currentTrack = LibraryTrack(
-      id: 'provisional-track',
-      title: 'Provisional Song',
-      artist: 'SongBrief Artist',
-      albumTitle: 'SongBrief Album',
-      duration: const Duration(minutes: 3),
-      playCount: 10,
-      skipCount: 0,
-      lastPlayedAt: today,
-      isCloudItem: false,
-    );
-    final currentOverview = LibraryOverview.fromTracks([
-      currentTrack,
-    ], isDemo: false);
-    final yesterdayOverview = LibraryOverview.fromTracks([
-      currentTrack.copyWith(lastPlayedAt: yesterday),
-    ], isDemo: false);
-    final stats = MusicStatsState(
-      authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
-      overview: currentOverview,
-      snapshotHistory: SnapshotHistory.empty.withSnapshot(
-        DailyLibrarySnapshot.fromOverview(
-          yesterdayOverview,
-          capturedAt: yesterday,
-        ),
-      ),
-      snapshotRecordingEnabled: true,
-    );
-
-    await _pumpApp(tester, AppLanguage.english, statsState: stats);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Provisional Song'), findsWidgets);
-    expect(find.text('Listening trend'), findsOneWidget);
-    expect(find.text('1'), findsOneWidget);
-  });
-
-  testWidgets('uses last played date when provisional trend delta is zero', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day, 16);
-    final yesterday = today.subtract(const Duration(days: 1));
-    final previousDay = today.subtract(const Duration(days: 2));
-    final currentTrack = LibraryTrack(
-      id: 'recent-fallback-track',
-      title: 'Recent Fallback Song',
-      artist: 'SongBrief Artist',
-      albumTitle: 'SongBrief Album',
-      duration: const Duration(minutes: 3),
-      playCount: 10,
-      skipCount: 0,
-      lastPlayedAt: yesterday,
-      isCloudItem: false,
-    );
-    final previousTrack = currentTrack.copyWith(lastPlayedAt: previousDay);
-    final stats = MusicStatsState(
-      authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
-      overview: LibraryOverview.fromTracks([currentTrack], isDemo: false),
-      snapshotHistory: SnapshotHistory.empty.withSnapshot(
-        DailyLibrarySnapshot.fromOverview(
-          LibraryOverview.fromTracks([previousTrack], isDemo: false),
-          capturedAt: previousDay,
-        ),
-      ),
-      snapshotRecordingEnabled: true,
-    );
-
-    await _pumpApp(tester, AppLanguage.english, statsState: stats);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Recent Fallback Song'), findsWidgets);
-    expect(find.text('Listening trend'), findsOneWidget);
-    expect(find.text('1'), findsOneWidget);
-  });
-
-  testWidgets('selects the first trend range with recent playback', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    final stats = _trendStats(
-      lastPlayedAt: now.subtract(const Duration(days: 14)),
-    );
-
-    await _pumpApp(tester, AppLanguage.english, statsState: stats);
-    await tester.pumpAndSettle();
-
-    final tab = tester.widget<Semantics>(
-      find.byKey(const ValueKey(TrendRange.month)),
-    );
-    expect(tab.properties.selected, isTrue);
-  });
-
-  testWidgets('shows a useful empty trend beyond the last year', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    final stats = _trendStats(
-      lastPlayedAt: now.subtract(const Duration(days: 400)),
-    );
-
-    await _pumpApp(tester, AppLanguage.english, statsState: stats);
-    await tester.pumpAndSettle();
-
-    final tab = tester.widget<Semantics>(
-      find.byKey(const ValueKey(TrendRange.year)),
-    );
-    expect(tab.properties.selected, isTrue);
-    expect(
-      find.text('This song has not been played in the last year.'),
-      findsOneWidget,
-    );
-  });
 
   testWidgets('shows the actual play-count rank in the track header', (
     tester,
@@ -2210,7 +2074,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Listening trend'), findsNothing);
+      expect(find.text('This song’s play history'), findsNothing);
 
       container
           .read(homeSectionProvider.notifier)

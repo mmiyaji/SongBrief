@@ -757,13 +757,11 @@ class _LoadingSkeleton extends StatefulWidget {
     required this.label,
     required this.child,
     this.showStatus = false,
-    this.highlightOpacity = 0.34,
   });
 
   final String label;
   final Widget child;
   final bool showStatus;
-  final double highlightOpacity;
 
   @override
   State<_LoadingSkeleton> createState() => _LoadingSkeletonState();
@@ -863,9 +861,7 @@ class _LoadingSkeletonState extends State<_LoadingSkeleton>
                             end: Alignment(center + halfBand, 0),
                             colors: [
                               highlight.withValues(alpha: 0),
-                              highlight.withValues(
-                                alpha: widget.highlightOpacity,
-                              ),
+                              highlight.withValues(alpha: 0.34),
                               highlight.withValues(alpha: 0),
                             ],
                           ).createShader(bounds),
@@ -2863,250 +2859,6 @@ DateTime _mondayOfWeek(DateTime date) {
   return localDay.subtract(Duration(days: localDay.weekday - DateTime.monday));
 }
 
-List<_TrackTrendValue> _trackTrendValues({
-  required BuildContext context,
-  required String trackId,
-  required SnapshotHistory history,
-  DailyLibrarySnapshot? provisionalCurrentSnapshot,
-  required TrendRange range,
-  required Map<DailyLibrarySnapshot, TrackCounterSnapshot?> trackCounters,
-}) {
-  final buckets = _trackTrendBuckets(context, range);
-  final values = List<int>.filled(buckets.length, 0);
-  final snapshots = _snapshotsWithProvisionalCurrent(
-    history,
-    provisionalCurrentSnapshot,
-  );
-
-  if (snapshots.length >= 2) {
-    for (var index = 1; index < snapshots.length; index++) {
-      final current = snapshots[index];
-      final currentDay = _localDateOnly(current.capturedAt);
-      final bucketIndex = buckets.indexWhere(
-        (bucket) => bucket.contains(currentDay),
-      );
-      if (bucketIndex < 0) {
-        continue;
-      }
-
-      values[bucketIndex] += _trackPlayDeltaBetween(
-        previous: snapshots[index - 1],
-        current: current,
-        trackId: trackId,
-        trackCounters: trackCounters,
-        bucket: buckets[bucketIndex],
-        allowRecentFallback:
-            provisionalCurrentSnapshot != null &&
-            current.dateKey == provisionalCurrentSnapshot.dateKey,
-      );
-    }
-  }
-
-  _applyProvisionalRecentPlayFallback(
-    values: values,
-    buckets: buckets,
-    provisionalCurrentSnapshot: provisionalCurrentSnapshot,
-    trackId: trackId,
-    trackCounters: trackCounters,
-  );
-
-  return [
-    for (final indexed in buckets.indexed)
-      _TrackTrendValue(label: indexed.$2.label, playDelta: values[indexed.$1]),
-  ];
-}
-
-List<DailyLibrarySnapshot> _snapshotsWithProvisionalCurrent(
-  SnapshotHistory history,
-  DailyLibrarySnapshot? provisionalCurrentSnapshot,
-) {
-  final provisionalDateKey = provisionalCurrentSnapshot?.dateKey;
-  final snapshots = <DailyLibrarySnapshot>[
-    for (final snapshot in history.snapshots)
-      if (snapshot.dateKey != provisionalDateKey) snapshot,
-    ?provisionalCurrentSnapshot,
-  ]..sort((a, b) => a.dateKey.compareTo(b.dateKey));
-  return List.unmodifiable(snapshots);
-}
-
-List<_TrackTrendBucket> _trackTrendBuckets(
-  BuildContext context,
-  TrendRange range,
-) {
-  final today = _localDateOnly(DateTime.now());
-  return switch (range) {
-    TrendRange.week => [
-      for (var offset = 6; offset >= 0; offset--)
-        _TrackTrendBucket(
-          start: today.subtract(Duration(days: offset)),
-          end: today.subtract(Duration(days: offset)),
-          label: _weekdayShortLabel(
-            context,
-            today.subtract(Duration(days: offset)).weekday,
-          ),
-        ),
-    ],
-    TrendRange.month => [
-      for (var offset = 3; offset >= 0; offset--)
-        _TrackTrendBucket(
-          start: today.subtract(Duration(days: offset * 7 + 6)),
-          end: today.subtract(Duration(days: offset * 7)),
-          label: offset == 0
-              ? _t(context, 'This week', '今週')
-              : _t(
-                  context,
-                  '${offset + 1}w',
-                  '${offset + 1}週',
-                  zh: '${offset + 1}周',
-                  ko: '${offset + 1}주',
-                ),
-        ),
-    ],
-    TrendRange.year => [
-      for (var offset = 11; offset >= 0; offset--)
-        _monthTrendBucket(
-          context: context,
-          monthStart: DateTime(today.year, today.month - offset),
-          isCurrentMonth: offset == 0,
-          today: today,
-        ),
-    ],
-  };
-}
-
-_TrackTrendBucket _monthTrendBucket({
-  required BuildContext context,
-  required DateTime monthStart,
-  required bool isCurrentMonth,
-  required DateTime today,
-}) {
-  final end = isCurrentMonth
-      ? today
-      : DateTime(monthStart.year, monthStart.month + 1, 0);
-  final label = isCurrentMonth
-      ? _t(context, 'This month', '今月')
-      : DateFormat.MMM(_localeName(context)).format(monthStart);
-  return _TrackTrendBucket(start: monthStart, end: end, label: label);
-}
-
-int _trackPlayDeltaBetween({
-  required DailyLibrarySnapshot previous,
-  required DailyLibrarySnapshot current,
-  required String trackId,
-  required _TrackTrendBucket bucket,
-  required bool allowRecentFallback,
-  required Map<DailyLibrarySnapshot, TrackCounterSnapshot?> trackCounters,
-}) {
-  final previousTrack = _trackSnapshotById(
-    previous,
-    trackId,
-    cache: trackCounters,
-  );
-  final currentTrack = _trackSnapshotById(
-    current,
-    trackId,
-    cache: trackCounters,
-  );
-  if (currentTrack == null) {
-    return 0;
-  }
-  if (previousTrack == null) {
-    return allowRecentFallback
-        ? _recentPlayFallbackDelta(currentTrack, bucket)
-        : 0;
-  }
-  final delta = currentTrack.playCount - previousTrack.playCount;
-  if (delta > 0) {
-    return delta;
-  }
-  return allowRecentFallback
-      ? _recentPlayFallbackDelta(currentTrack, bucket)
-      : 0;
-}
-
-int _recentPlayFallbackDelta(
-  TrackCounterSnapshot track,
-  _TrackTrendBucket bucket,
-) {
-  final lastPlayedAt = track.lastPlayedAt;
-  if (lastPlayedAt == null) {
-    return 0;
-  }
-  return bucket.contains(_localDateOnly(lastPlayedAt)) ? 1 : 0;
-}
-
-void _applyProvisionalRecentPlayFallback({
-  required List<int> values,
-  required List<_TrackTrendBucket> buckets,
-  required DailyLibrarySnapshot? provisionalCurrentSnapshot,
-  required String trackId,
-  required Map<DailyLibrarySnapshot, TrackCounterSnapshot?> trackCounters,
-}) {
-  if (provisionalCurrentSnapshot == null || values.any((value) => value > 0)) {
-    return;
-  }
-
-  final track = _trackSnapshotById(
-    provisionalCurrentSnapshot,
-    trackId,
-    cache: trackCounters,
-  );
-  final lastPlayedAt = track?.lastPlayedAt;
-  if (lastPlayedAt == null) {
-    return;
-  }
-
-  final playedDay = _localDateOnly(lastPlayedAt);
-  final bucketIndex = buckets.indexWhere(
-    (bucket) => bucket.contains(playedDay),
-  );
-  if (bucketIndex >= 0) {
-    values[bucketIndex] = math.max(values[bucketIndex], 1);
-  }
-}
-
-TrackCounterSnapshot? _trackSnapshotById(
-  DailyLibrarySnapshot snapshot,
-  String trackId, {
-  Map<DailyLibrarySnapshot, TrackCounterSnapshot?>? cache,
-}) {
-  if (cache != null) {
-    return cache.putIfAbsent(
-      snapshot,
-      () => _trackSnapshotById(snapshot, trackId),
-    );
-  }
-  for (final track in snapshot.tracks) {
-    if (track.id == trackId) {
-      return track;
-    }
-  }
-  return null;
-}
-
-class _TrackTrendBucket {
-  const _TrackTrendBucket({
-    required this.start,
-    required this.end,
-    required this.label,
-  });
-
-  final DateTime start;
-  final DateTime end;
-  final String label;
-
-  bool contains(DateTime date) {
-    return !date.isBefore(start) && !date.isAfter(end);
-  }
-}
-
-class _TrackTrendValue {
-  const _TrackTrendValue({required this.label, required this.playDelta});
-
-  final String label;
-  final int playDelta;
-}
-
 class _AdaptiveValueText extends StatelessWidget {
   const _AdaptiveValueText({
     required this.value,
@@ -3214,32 +2966,6 @@ String _trendRangeLabel(BuildContext context, TrendRange range) {
     TrendRange.week => _t(context, '7 days', '7日間', zh: '7天', ko: '7일'),
     TrendRange.month => _t(context, '4 weeks', '4週間', zh: '4周', ko: '4주'),
     TrendRange.year => _t(context, '1 year', '1年間', zh: '1年', ko: '1년'),
-  };
-}
-
-String _trendNoPlaysLabel(BuildContext context, TrendRange range) {
-  return switch (range) {
-    TrendRange.week => _t(
-      context,
-      'No plays for this song in the last 7 days.',
-      'この曲は直近7日間再生されていません。',
-      zh: '这首歌在最近 7 天内没有播放记录。',
-      ko: '이 곡은 최근 7일 동안 재생되지 않았습니다.',
-    ),
-    TrendRange.month => _t(
-      context,
-      'No plays for this song in the last 4 weeks.',
-      'この曲は直近4週間再生されていません。',
-      zh: '这首歌在最近 4 周内没有播放记录。',
-      ko: '이 곡은 최근 4주 동안 재생되지 않았습니다.',
-    ),
-    TrendRange.year => _t(
-      context,
-      'This song has not been played in the last year.',
-      'この曲は直近1年間再生されていません。',
-      zh: '这首歌在最近 1 年内没有播放记录。',
-      ko: '이 곡은 최근 1년 동안 재생되지 않았습니다.',
-    ),
   };
 }
 

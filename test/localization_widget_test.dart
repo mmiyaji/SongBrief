@@ -150,7 +150,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('재생 중'), findsWidgets);
-    expect(find.text('재생 추세'), findsOneWidget);
+    expect(find.text('이 곡의 재생 기록'), findsOneWidget);
     expect(find.text('가사'), findsOneWidget);
     expect(find.text('재생 횟수'), findsWidgets);
   });
@@ -194,7 +194,7 @@ Future<void> _expectRankingInfo(WidgetTester tester, String caption) async {
 const _expectedEnglish = <HomeSection, List<String>>{
   HomeSection.playing: [
     'Playing',
-    'Listening trend',
+    'This song’s play history',
     'Recently played songs',
     'Plays',
   ],
@@ -234,7 +234,7 @@ const _expectedEnglish = <HomeSection, List<String>>{
 };
 
 const _expectedJapanese = <HomeSection, List<String>>{
-  HomeSection.playing: ['再生中', '再生傾向', '最近再生した曲', '再生回数'],
+  HomeSection.playing: ['再生中', 'この曲の再生履歴', '最近再生した曲', '再生回数'],
   HomeSection.overview: ['概要', '総再生回数', '日々の聴取記録', 'ライブラリ分布', 'リスニング洞察'],
   HomeSection.rankings: ['ランキング', 'トップ曲', '曲', 'アーティスト', 'アルバム', '最近'],
   HomeSection.library: ['ライブラリ', '曲', 'プレイリスト', '並び替え'],

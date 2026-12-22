@@ -513,10 +513,15 @@ String _replayDateLabel(
 }
 
 class _SongReplayPreview extends ConsumerWidget {
-  const _SongReplayPreview({required this.track, this.historyPending = false});
+  const _SongReplayPreview({
+    required this.track,
+    this.historyPending = false,
+    this.inNowPlaying = false,
+  });
 
   final LibraryTrack track;
   final bool historyPending;
+  final bool inNowPlaying;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -540,7 +545,15 @@ class _SongReplayPreview extends ConsumerWidget {
       1,
       (max, bin) => math.max(max, bin.$2 ?? 0),
     );
-    final title = _t(context, 'Play history', '再生履歴', zh: '播放历史', ko: '재생 기록');
+    final title = inNowPlaying
+        ? _t(
+            context,
+            'This song’s play history',
+            'この曲の再生履歴',
+            zh: '这首歌的播放历史',
+            ko: '이 곡의 재생 기록',
+          )
+        : _t(context, 'Play history', '再生履歴', zh: '播放历史', ko: '재생 기록');
     final subtitle = _t(
       context,
       'Dated plays · Last 12 months',
@@ -556,6 +569,120 @@ class _SongReplayPreview extends ConsumerWidget {
       ko: '날짜가 있는 재생 기록이 없습니다',
     );
     final locale = Localizations.localeOf(context).toLanguageTag();
+    final heading = Row(
+      children: [
+        Icon(Icons.bar_chart_rounded, size: 18, color: colors.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: () => _showSongReplayHistory(context, track),
+          child: Text(
+            _t(context, 'View all', 'すべて見る', zh: '查看全部', ko: '모두 보기'),
+          ),
+        ),
+      ],
+    );
+    final chart = Column(
+      key: inNowPlaying ? const ValueKey('now-playing-replay-chart') : null,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          subtitle,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (!recorded && pending)
+          _LoadingSkeleton(
+            label: _replayLoadingLabel(context),
+            child: const SizedBox(
+              key: ValueKey('song-replay-preview-loading'),
+              height: 48,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _SkeletonBlock(
+                  width: double.infinity,
+                  height: 36,
+                  radius: 8,
+                ),
+              ),
+            ),
+          )
+        else if (!recorded)
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(unavailable, style: theme.textTheme.bodySmall),
+            ),
+          )
+        else
+          SizedBox(
+            height: 48,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final (month, count) in months)
+                  Expanded(
+                    child: _ReplayMonthBar(
+                      month: month,
+                      count: count,
+                      maximum: maxCount,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 3),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (final month in [months.first.$1, months[5].$1, months.last.$1])
+              Text(
+                DateFormat.MMM(locale).format(month),
+                style: theme.textTheme.labelSmall,
+              ),
+          ],
+        ),
+        Visibility(
+          visible: recorded && months.any((bin) => bin.$2 == null),
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              _t(
+                context,
+                '— Not recorded',
+                '— 記録なし',
+                zh: '— 无记录',
+                ko: '— 기록 없음',
+              ),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    if (inNowPlaying) {
+      return _FlatNowPlayingReplay(
+        heading: heading,
+        chart: chart,
+        recent: _latestReplayDays(history.exact),
+        pending: pending,
+      );
+    }
     return Semantics(
       container: true,
       label: [title, track.title].join(' · '),
@@ -565,119 +692,208 @@ class _SongReplayPreview extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.bar_chart_rounded,
-                    size: 18,
-                    color: colors.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => _showSongReplayHistory(context, track),
-                    child: Text(
-                      _t(context, 'View all', 'すべて見る', zh: '查看全部', ko: '모두 보기'),
-                    ),
-                  ),
-                ],
-              ),
-              Text(
-                subtitle,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (!recorded && pending)
-                _LoadingSkeleton(
-                  label: _replayLoadingLabel(context),
-                  child: const SizedBox(
-                    key: ValueKey('song-replay-preview-loading'),
-                    height: 48,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: _SkeletonBlock(
-                        width: double.infinity,
-                        height: 36,
-                        radius: 8,
-                      ),
-                    ),
-                  ),
-                )
-              else if (!recorded)
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(unavailable, style: theme.textTheme.bodySmall),
-                  ),
-                )
-              else
-                SizedBox(
-                  height: 48,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      for (final (month, count) in months)
-                        Expanded(
-                          child: _ReplayMonthBar(
-                            month: month,
-                            count: count,
-                            maximum: maxCount,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 3),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  for (final month in [
-                    months.first.$1,
-                    months[5].$1,
-                    months.last.$1,
-                  ])
-                    Text(
-                      DateFormat.MMM(locale).format(month),
-                      style: theme.textTheme.labelSmall,
-                    ),
-                ],
-              ),
-              Visibility(
-                visible: recorded && months.any((bin) => bin.$2 == null),
-                maintainState: true,
-                maintainAnimation: true,
-                maintainSize: true,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    _t(
-                      context,
-                      '— Not recorded',
-                      '— 記録なし',
-                      zh: '— 无记录',
-                      ko: '— 기록 없음',
-                    ),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            children: [heading, chart],
           ),
         ),
       ),
+    );
+  }
+}
+
+// Entries are sorted oldest to newest. Jump to the preceding local day
+// instead of walking every play on a day with lots of recorded listens.
+List<SupplementalListeningEvent> _latestReplayDays(
+  List<SupplementalListeningEvent> exact,
+) {
+  final days = <SupplementalListeningEvent>[];
+  var end = exact.length;
+  while (end > 0 && days.length < 3) {
+    final newest = exact[end - 1];
+    days.add(newest);
+    final local = newest.playedAt.toLocal();
+    final midnight = DateTime(local.year, local.month, local.day);
+    var low = 0;
+    var high = end - 1;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (exact[mid].playedAt.isBefore(midnight)) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    end = low;
+  }
+  return days;
+}
+
+class _FlatNowPlayingReplay extends StatelessWidget {
+  const _FlatNowPlayingReplay({
+    required this.heading,
+    required this.chart,
+    required this.recent,
+    required this.pending,
+  });
+
+  final Widget heading;
+  final Widget chart;
+  final List<SupplementalListeningEvent> recent;
+  final bool pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final outline = Theme.of(context).colorScheme.outlineVariant;
+    return Semantics(
+      container: true,
+      child: Column(
+        key: const ValueKey('song-replay-preview'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Divider(height: 1, color: outline),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 5, 18, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                heading,
+                const SizedBox(height: 4),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final size = MediaQuery.sizeOf(context);
+                    final wide =
+                        constraints.maxWidth >= 640 &&
+                        size.width > size.height &&
+                        MediaQuery.textScalerOf(context).scale(16) <= 22;
+                    final recentPane = _NowPlayingRecentReplay(
+                      recent: recent,
+                      pending: pending,
+                    );
+                    if (!wide) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          chart,
+                          Divider(height: 24, color: outline),
+                          recentPane,
+                        ],
+                      );
+                    }
+                    const gap = 36.0;
+                    final chartWidth = (constraints.maxWidth - gap) * .58;
+                    return Stack(
+                      children: [
+                        PositionedDirectional(
+                          key: const ValueKey('now-playing-replay-divider'),
+                          start: chartWidth + gap / 2,
+                          top: 0,
+                          bottom: 0,
+                          width: 1,
+                          child: ColoredBox(color: outline),
+                        ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(width: chartWidth, child: chart),
+                            const SizedBox(width: gap),
+                            Expanded(child: recentPane),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NowPlayingRecentReplay extends StatelessWidget {
+  const _NowPlayingRecentReplay({required this.recent, required this.pending});
+
+  final List<SupplementalListeningEvent> recent;
+  final bool pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final note = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final local = MaterialLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    // Include the year outside the current calendar year, especially when all
+    // displayed plays precede the trailing chart's time window.
+    final year = DateTime.now().year;
+    final thisYear = DateFormat.MMMEd(locale);
+    final older = DateFormat.yMMMd(locale);
+    return Column(
+      key: const ValueKey('now-playing-replay-recent'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _t(
+            context,
+            'Recent play dates',
+            '最近聴いた日',
+            zh: '最近播放日期',
+            ko: '최근 들은 날',
+          ),
+          style: note,
+        ),
+        const SizedBox(height: 5),
+        if (recent.isEmpty && pending)
+          _LoadingSkeleton(
+            label: _replayLoadingLabel(context),
+            child: const _SkeletonRows(count: 3),
+          )
+        else if (recent.isEmpty)
+          Text(
+            _t(
+              context,
+              'No confirmed play dates yet',
+              '日時がわかる記録はまだありません',
+              zh: '暂无可确认日期的播放记录',
+              ko: '날짜가 확인된 재생 기록이 없습니다',
+            ),
+            style: note,
+          )
+        else
+          for (final (index, event) in recent.indexed) ...[
+            if (index > 0) const Divider(height: 1),
+            Padding(
+              key: ValueKey('now-playing-replay-date-$index'),
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Builder(
+                builder: (context) {
+                  final at = event.playedAt.toLocal();
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          (at.year == year ? thisYear : older).format(at),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        local.formatTimeOfDay(
+                          TimeOfDay.fromDateTime(at),
+                          alwaysUse24HourFormat:
+                              MediaQuery.alwaysUse24HourFormatOf(context),
+                        ),
+                        style: note,
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+      ],
     );
   }
 }
