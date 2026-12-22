@@ -30,6 +30,70 @@ DailyLibrarySnapshot snapshot(DateTime at, LibraryTrack track) =>
     );
 
 void main() {
+  for (final (label, middle) in [
+    (
+      'selected row absent then returns',
+      [
+        [song('b', '123', 10)],
+        [song('a', '123', 8)],
+      ],
+    ),
+    (
+      'selected row resets',
+      [
+        [song('a', '123', 7)],
+      ],
+    ),
+    (
+      'both selected and peer are absent',
+      [
+        [song('other', '123', 4)],
+        [song('a', '123', 8)],
+      ],
+    ),
+  ]) {
+    test('replica risk survives when $label', () async {
+      final start = DateTime(2026, 2, 1);
+      final later = DateTime(2026, 2, 5, 12);
+      final next = song('a', '123', 10, lastPlayed: later);
+      final rows = [
+        [song('a', '123', 8), song('b', '123', 10)],
+        ...middle,
+        [next],
+      ];
+      final history = SnapshotHistory(
+        snapshots: [
+          for (final (index, source) in rows.indexed)
+            DailyLibrarySnapshot.fromOverview(
+              LibraryOverview.fromTracks(source, isDemo: false),
+              capturedAt: index == rows.length - 1
+                  ? later.add(const Duration(hours: 1))
+                  : start.add(Duration(days: index)),
+            ),
+        ],
+      );
+      final prepared = await prepareAmbiguousReplayWindows(
+        history,
+        next.id,
+        isCurrent: () => true,
+        yieldWork: () async {},
+      );
+      final data = projectSongReplayHistory(
+        track: next,
+        history: history,
+        events: const [],
+        preparedNative: prepared,
+      );
+      expect(data.ambiguousIntervals, isNotEmpty);
+      expect(
+        data.intervals,
+        isEmpty,
+        reason: 'raw increases cannot establish additional undated plays',
+      );
+      expect(data.exact.map((event) => event.playedAt), [later]);
+    });
+  }
+
   test(
     'counter catch-up after a replica disappears still stays ambiguous',
     () async {

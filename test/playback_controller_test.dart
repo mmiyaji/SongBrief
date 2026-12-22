@@ -355,7 +355,7 @@ void main() {
       final visible = container.read(visibleOutsideLibraryPlaysProvider).single;
       final matched = container
           .read(outsideHistoryCounterCatalogProvider)
-          .match(visible);
+          .matchPlaybackTrack(visible);
       expect(visible.id, display.id);
       expect(visible.lastPlayedAtIsObservation, isTrue);
       expect(visible.playCount, 1);
@@ -369,6 +369,59 @@ void main() {
       expect(replay.exact.map((event) => event.playedAt), [time.toUtc()]);
     },
   );
+
+  test('an unidentified outside song cannot borrow dates from either known release', () async {
+    final repository = _FakeMusicStatsRepository(
+      overview: LibraryOverview.empty(isDemo: false),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        musicStatsRepositoryProvider.overrideWithValue(repository),
+        musicDataPreferencesFallbackProvider.overrideWithValue(
+          Future.value(null),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(musicStatsControllerProvider.future);
+    final rows = [
+      for (final (id, album) in [('123', 'Album A'), ('456', 'Album B')])
+        LibraryTrack(
+          id: id,
+          appleMusicStoreId: id,
+          title: 'Same Title',
+          artist: 'Artist',
+          albumTitle: album,
+          duration: const Duration(minutes: 3),
+          playCount: 1,
+          skipCount: 0,
+          isCloudItem: true,
+          lastPlayedAt: DateTime(2026, 1, 17),
+        ),
+    ];
+    container.read(supplementalHistoryProvider.notifier).ingest(rows);
+    final unidentified = LibraryTrack(
+      id: 'now-playing',
+      title: 'Same Title',
+      artist: 'Artist',
+      albumTitle: 'Unknown Album',
+      duration: const Duration(minutes: 3),
+      playCount: 0,
+      skipCount: 0,
+      isCloudItem: true,
+    );
+    final catalog = container.read(outsideHistoryCounterCatalogProvider);
+    expect(catalog.matchPlaybackTrack(unidentified), isNull);
+    expect(catalog.matchPlaybackTrack(rows.first)?.id, '123');
+    expect(catalog.matchPlaybackTrack(rows.last)?.id, '456');
+    final replay = projectSongReplayHistory(
+      track: unidentified,
+      history: SnapshotHistory.empty,
+      events: container.read(supplementalHistoryProvider).calendarEvents,
+      resolvedAlias: catalog.matchPlaybackTrack(unidentified),
+    );
+    expect(replay.exact, isEmpty);
+  });
 
   test('existing outside history follows current keyword and cached playlist filters', () async {
     final catalog = LibraryTrackCatalog();

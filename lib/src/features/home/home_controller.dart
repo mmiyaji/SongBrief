@@ -901,19 +901,23 @@ final outsideLibraryPlaysProvider =
       OutsideLibraryPlaysController.new,
     );
 
+final _outsideHistoryCounterRowsProvider = Provider<List<LibraryTrack>>(
+  (ref) => ref.watch(supplementalHistoryProvider).tracks,
+);
+
 // Both count and date must use the actual ledger row, not its display alias.
 final outsideHistoryCounterCatalogProvider = Provider<LibraryTrackCatalog>((
   ref,
 ) {
   return LibraryTrackCatalog()
-    ..replace(ref.watch(supplementalHistoryProvider).tracks);
+    ..replace(ref.watch(_outsideHistoryCounterRowsProvider));
 });
 
 final visibleOutsideLibraryPlaysProvider = Provider<List<LibraryTrack>>((ref) {
   if (!ref.watch(supplementalHistoryIncludedProvider)) return const [];
   final observed = ref.watch(outsideLibraryPlaysProvider);
   final recent = ref.watch(recentAppleMusicPlaysProvider);
-  final countedTracks = ref.watch(supplementalHistoryProvider).tracks;
+  final countedTracks = ref.watch(_outsideHistoryCounterRowsProvider);
   // Prefer the latest real timestamp; undated service rows retain API order.
   final candidates = [...observed, ...recent, ...countedTracks].indexed.toList()
     ..sort((a, b) {
@@ -939,7 +943,7 @@ final visibleOutsideLibraryPlaysProvider = Provider<List<LibraryTrack>>((ref) {
               !filters.excludes(track),
         )
         .map((track) {
-          final count = counted.match(track)?.playCount ?? 0;
+          final count = counted.matchPlaybackTrack(track)?.playCount ?? 0;
           return track.copyWith(playCount: count);
         }),
   );

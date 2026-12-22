@@ -191,35 +191,20 @@ final _replayPeerKeys = Expando<Set<(String, String)>>(
   'possibleReplayPeerKeys',
 );
 
-typedef _ReplayPeerWindow = (
-  DailyLibrarySnapshot,
-  TrackCounterSnapshot,
-  DailyLibrarySnapshot,
-  TrackCounterSnapshot,
-);
+typedef _ReplayCounterSample = (DailyLibrarySnapshot, TrackCounterSnapshot?);
 
-Iterable<_ReplayPeerWindow?> _candidateReplayWindows(
+Iterable<_ReplayCounterSample?> _replayCounterSamples(
   SnapshotHistory history,
   String id,
   Map<DailyLibrarySnapshot, List<TrackCounterSnapshot>> ownCounters, {
   required bool Function() isCurrent,
 }) sync* {
-  List<TrackCounterSnapshot>? baseline;
-  DailyLibrarySnapshot? previous;
   for (final (index, current) in history.snapshots.indexed) {
     if (!isCurrent()) return;
     if (index != 0 && (index & 63) == 0) yield null;
+    if (!isCurrent()) return;
     final counters = ownCounters[current] ??= _replayCounters(current, id);
-    if (previous != null &&
-        baseline!.length == 1 &&
-        counters.length == 1 &&
-        previous.hasCompatibleFilterProfileWith(current) &&
-        current.capturedAt.isAfter(previous.capturedAt) &&
-        counters.single.playCount >= baseline.single.playCount) {
-      yield (previous, baseline.single, current, counters.single);
-    }
-    previous = current;
-    baseline = counters;
+    yield (current, counters.firstOrNull);
   }
 }
 
@@ -273,27 +258,30 @@ Future<ReplayNativePreparation> prepareAmbiguousReplayWindows(
   }
 
   var replicaWasSeen = false;
-  for (final window in _candidateReplayWindows(
-    history,
-    id,
-    ownCounters,
-    isCurrent: isCurrent,
-  )) {
-    if (!isCurrent()) break;
-    if (window == null) {
-      if (budget.elapsedMicroseconds >= 4000) {
-        await yieldWork();
-        if (!isCurrent()) break;
-        budget.reset();
+  if (history.snapshots.length > 1) {
+    for (final sample in _replayCounterSamples(
+      history,
+      id,
+      ownCounters,
+      isCurrent: isCurrent,
+    )) {
+      if (!isCurrent()) break;
+      if (sample == null) {
+        if (budget.elapsedMicroseconds >= 4000) {
+          await yieldWork();
+          if (!isCurrent()) break;
+          budget.reset();
+        }
+        continue;
       }
-      continue;
+      final (source, selected) = sample;
+      // The fact that this identity had a peer survives both a counter reset
+      // and a snapshot where that ID (or its peer) was no longer present.
+      replicaWasSeen =
+          replicaWasSeen ||
+          (selected != null && await hasPeer(source, selected));
+      if (replicaWasSeen) result.add(source);
     }
-    final (before, left, after, right) = window;
-    replicaWasSeen =
-        replicaWasSeen ||
-        await hasPeer(before, left) ||
-        isCurrent() && await hasPeer(after, right);
-    if (replicaWasSeen) result.add(after);
   }
   return ReplayNativePreparation(result, ownCounters);
 }
@@ -338,23 +326,24 @@ SongReplayHistory projectSongReplayHistory({
       () {
         var replicaWasSeen = false;
         final marked = <DailyLibrarySnapshot>{};
-        for (final window in _candidateReplayWindows(
-          history,
-          track.id,
-          ownCounters,
-          isCurrent: () => true,
-        )) {
-          if (window == null) continue;
-          final (before, left, after, right) = window;
-          replicaWasSeen =
-              replicaWasSeen ||
-              before.tracks.any(
-                (counter) => isPossibleReplayCounterPeer(left, counter),
-              ) ||
-              after.tracks.any(
-                (counter) => isPossibleReplayCounterPeer(right, counter),
-              );
-          if (replicaWasSeen) marked.add(after);
+        if (history.snapshots.length > 1) {
+          for (final sample in _replayCounterSamples(
+            history,
+            track.id,
+            ownCounters,
+            isCurrent: () => true,
+          )) {
+            if (sample == null) continue;
+            final (source, selected) = sample;
+            replicaWasSeen =
+                replicaWasSeen ||
+                (selected != null &&
+                    source.tracks.any(
+                      (counter) =>
+                          isPossibleReplayCounterPeer(selected, counter),
+                    ));
+            if (replicaWasSeen) marked.add(source);
+          }
         }
         return marked;
       }();

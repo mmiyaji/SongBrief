@@ -335,7 +335,7 @@ final _outsideReplayAliasProvider = Provider.autoDispose
       );
       final ledgerRow = ref
           .watch(outsideHistoryCounterCatalogProvider)
-          .match(displayed ?? selection.track);
+          .matchPlaybackTrack(displayed ?? selection.track);
       return ledgerRow ??
           (displayed?.id == selection.track.id ? null : displayed);
     });

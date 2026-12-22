@@ -1231,8 +1231,6 @@ void main() {
       expect(Theme.of(tester.element(page)).brightness, Brightness.light);
       await tester.tap(inPage(find.text('月')).first);
       await tester.pumpAndSettle();
-      await tester.tap(inPage(find.byTooltip('前の期間')));
-      await tester.pumpAndSettle();
       final observed = inPage(
         find.byKey(
           ValueKey(
