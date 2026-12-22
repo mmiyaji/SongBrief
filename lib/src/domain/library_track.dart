@@ -44,6 +44,7 @@ class LibraryTrack {
   int get listeningSeconds => duration.inSeconds * playCount;
 
   LibraryTrack copyWith({
+    String? id,
     int? playCount,
     int? skipCount,
     DateTime? lastPlayedAt,
@@ -52,7 +53,7 @@ class LibraryTrack {
     String? appleMusicUrl,
   }) {
     return LibraryTrack(
-      id: id,
+      id: id ?? this.id,
       title: title,
       artist: artist,
       albumTitle: albumTitle,
@@ -219,6 +220,17 @@ String knownHistoryAlbum(LibraryTrack track) {
     ' ',
   );
   return album == 'unknown album' ? '' : album;
+}
+
+(String, String?, String?) historyReleaseIdentity(LibraryTrack track) {
+  final catalog = validAppleMusicCatalogId(track.appleMusicStoreId);
+  return (
+    track.id,
+    catalog,
+    catalog == null && isWeakNowPlayingHistoryId(track.id)
+        ? knownHistoryAlbum(track)
+        : null,
+  );
 }
 
 bool hasSameReplayTrackId(LibraryTrack first, LibraryTrack second) {

@@ -298,11 +298,34 @@ class LibraryOverview {
   /// entries and unaffected group indexes. Only supplemental songs are indexed
   /// and sorted from scratch; sorted native lists are merged in linear time.
   LibraryOverview withSupplementalTracks(List<LibraryTrack> supplemental) {
+    final weakReleases = <String, Set<(String, String?, String?)>>{};
+    for (final track in supplemental) {
+      if (isWeakNowPlayingHistoryId(track.id)) {
+        weakReleases
+            .putIfAbsent(track.id, () => {})
+            .add(historyReleaseIdentity(track));
+      }
+    }
     final seen = <String>{};
-    final additions = [
-      for (final track in supplemental)
-        if (!_tracksById.containsKey(track.id) && seen.add(track.id)) track,
-    ];
+    final additions = <LibraryTrack>[];
+    for (final track in supplemental) {
+      final (rawId, catalog, album) = historyReleaseIdentity(track);
+      // Browsing/ranking indexes still require unique IDs. Give only known
+      // releases sharing a synthetic ID temporary, disjoint index keys.
+      // Neither the underlying ledger IDs nor native IDs are rewritten.
+      final collision = (weakReleases[rawId]?.length ?? 0) > 1;
+      final String? discriminator = catalog != null
+          ? 'catalog:$catalog'
+          : album == null || album.isEmpty
+          ? null
+          : 'album:$album';
+      final id = collision && discriminator != null
+          ? 'history-release:${Uri.encodeComponent(rawId)}:${Uri.encodeComponent(discriminator)}'
+          : rawId;
+      if (!_tracksById.containsKey(id) && seen.add(id)) {
+        additions.add(id == rawId ? track : track.copyWith(id: id));
+      }
+    }
     if (additions.isEmpty) return this;
     final extra = LibraryOverview.fromTracks(additions, isDemo: isDemo);
     final byId = Map<String, LibraryTrack>.unmodifiable({
@@ -560,9 +583,8 @@ int _compareTrackRecentDesc(LibraryTrack a, LibraryTrack b) {
 }
 
 int _compareTrackTitle(LibraryTrack a, LibraryTrack b) {
-  final byTitle = _normalizeSearchText(
-    a.title,
-  ).compareTo(_normalizeSearchText(b.title));
+  final byTitle = _normalizeSearchText(a.title)
+      .compareTo(_normalizeSearchText(b.title));
   if (byTitle != 0) {
     return byTitle;
   }

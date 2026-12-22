@@ -58,11 +58,16 @@ LibraryTabOverview _buildLibraryTabOverview(
   final overview =
       input.baseOverview ??
       LibraryOverview.fromTracks(input.libraryTracks!, isDemo: input.isDemo);
+  final songsOverview = overview.withSupplementalTracks(
+    input.supplementalTracks,
+  );
   return (
     overview: overview,
-    songsOverview: overview.withSupplementalTracks(input.supplementalTracks),
+    songsOverview: songsOverview,
     supplementalTrackIds: Set.unmodifiable(
-      input.supplementalTracks.map((track) => track.id),
+      songsOverview.tracks
+          .skip(overview.tracks.length)
+          .map((track) => track.id),
     ),
   );
 }
@@ -107,14 +112,17 @@ final librarySupplementalTracksProvider = Provider<List<LibraryTrack>>((ref) {
   final counted = ref.watch(countedOutsideTracksProvider);
   if (counted.isEmpty) return const [];
   final catalog = LibraryTrackCatalog()..replace(counted);
-  final byId = {for (final track in counted) track.id: track};
+  final byId = {
+    for (final track in counted) historyReleaseIdentity(track): track,
+  };
   for (final recent in ref.watch(recentListeningTracksProvider)) {
-    final match = catalog.match(recent);
+    final match = catalog.matchSupplementalHistoryTrack(recent);
     if (match == null || recent.lastPlayedAt == null) continue;
-    final current = byId[match.id]!;
+    final key = historyReleaseIdentity(match);
+    final current = byId[key]!;
     final date = current.lastPlayedAt;
     if (date == null || !recent.lastPlayedAt!.isBefore(date)) {
-      byId[match.id] = current.copyWith(
+      byId[key] = current.copyWith(
         lastPlayedAt: recent.lastPlayedAt,
         lastPlayedAtIsObservation: recent.lastPlayedAtIsObservation,
       );
@@ -171,20 +179,9 @@ RecentListeningEvidence buildRecentListeningEvidence({
   final nativeCatalog = LibraryTrackCatalog()..replace(nativeOverview.tracks);
   final outsideCatalog = LibraryTrackCatalog()..replace(visibleOutsideTracks);
   final observedCatalog = LibraryTrackCatalog()..replace(observedTracks);
-  (String, String?, String?) outsideReleaseKey(LibraryTrack track) {
-    final catalog = validAppleMusicCatalogId(track.appleMusicStoreId);
-    return (
-      track.id,
-      catalog,
-      catalog == null && isWeakNowPlayingHistoryId(track.id)
-          ? knownHistoryAlbum(track)
-          : null,
-    );
-  }
-
   final outsideById = {
     for (final track in visibleOutsideTracks)
-      outsideReleaseKey(track):
+      historyReleaseIdentity(track):
           observedCatalog.matchSupplementalHistoryTrack(track)?.lastPlayedAt ==
                   track.lastPlayedAt &&
               track.lastPlayedAt != null
@@ -227,7 +224,7 @@ RecentListeningEvidence buildRecentListeningEvidence({
     if (outside != null) {
       applyDate(
         outsideById,
-        outsideReleaseKey(outside),
+        historyReleaseIdentity(outside),
         row.lastPlayedAt,
         observation: observation,
       );
@@ -313,7 +310,7 @@ RecentListeningEvidence buildRecentListeningEvidence({
         ...libraryTracks.where((track) => track.lastPlayedAt != null),
         for (final track in visibleOutsideTracks)
           if (matchNative(track) == null)
-            outsideById[outsideReleaseKey(track)]!,
+            outsideById[historyReleaseIdentity(track)]!,
       ].indexed.toList()..sort((a, b) {
         final aTime = a.$2.lastPlayedAt;
         final bTime = b.$2.lastPlayedAt;
