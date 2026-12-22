@@ -1292,7 +1292,8 @@ void main() {
         listen: false,
       );
       await tester.tap(opener);
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 340));
 
       final sheet = find.byType(BottomSheet);
       Finder inSheet(Finder target) =>
@@ -1313,7 +1314,12 @@ void main() {
         lessThanOrEqualTo(tester.getTopLeft(links).dy),
       );
       expect(inPreview('History Placement Song'), findsNothing);
-      expect(inPreview('Loading play history…'), findsOneWidget);
+      final previewLoading = find.descendant(
+        of: preview,
+        matching: find.byKey(const ValueKey('song-replay-preview-loading')),
+      );
+      expect(previewLoading, findsOneWidget);
+      final previewHeight = tester.getSize(preview).height;
       expect(inPreview('No dated plays recorded'), findsNothing);
       final controller = container.read(musicStatsControllerProvider.notifier);
       final viewAll = inPreview('View all');
@@ -1324,12 +1330,34 @@ void main() {
       final page = find.byKey(const ValueKey('song-replay-page'));
       Finder inPage(String text) =>
           find.descendant(of: page, matching: find.text(text));
-      expect(inPage('Loading play history…'), findsOneWidget);
+      final pageLoading = find.descendant(
+        of: page,
+        matching: find.byKey(const ValueKey('song-replay-page-loading')),
+      );
+      expect(pageLoading, findsOneWidget);
+      final pageChart = find.byKey(const ValueKey('song-replay-chart-pane'));
+      final pendingChartHeight = tester.getSize(pageChart).height;
+      final motion = find.descendant(
+        of: pageChart,
+        matching: find.byType(ShaderMask),
+      );
+      expect(motion, findsNothing);
+      await tester.pump(const Duration(milliseconds: 425));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(motion, findsOneWidget);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pump();
+      expect(motion, findsNothing);
       expect(inPage('No dated plays recorded here.'), findsNothing);
       expect(inPage('0 plays'), findsNothing);
       restore.complete(null);
       await tester.pumpAndSettle();
-      expect(inPage('Loading play history…'), findsNothing);
+      expect(pageLoading, findsNothing);
+      expect(tester.getSize(pageChart).height, closeTo(pendingChartHeight, .1));
       expect(inPage('No dated plays recorded here.'), findsOneWidget);
 
       controller.state = AsyncData(
@@ -1350,10 +1378,12 @@ void main() {
       for (var i = 0; i < 30 && inPage('1 play').evaluate().isEmpty; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
-      expect(inPage('Loading play history…'), findsNothing);
+      expect(pageLoading, findsNothing);
       expect(inPage('1 play'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      expect(previewLoading, findsNothing);
+      expect(tester.getSize(preview).height, closeTo(previewHeight, .1));
       expect(
         find.descendant(
           of: preview,

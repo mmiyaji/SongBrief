@@ -13,6 +13,7 @@ import 'package:songbrief/src/domain/music_stats_state.dart';
 import 'package:songbrief/src/features/home/home_controller.dart';
 import 'package:songbrief/src/features/home/supplemental_history_controller.dart';
 import 'package:songbrief/src/settings/app_preferences.dart';
+import 'package:songbrief/src/settings/music_data_preferences_storage.dart';
 
 void main() {
   testWidgets(
@@ -210,6 +211,9 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          musicDataPreferencesFallbackProvider.overrideWithValue(
+            Future.value(null),
+          ),
           musicStatsControllerProvider.overrideWith(
             () => _StatsController(stats),
           ),
@@ -432,25 +436,23 @@ void main() {
           playback.show(selected);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 16));
-          await tester.pumpAndSettle();
           final loading = find.descendant(
             of: details,
-            matching: find.text('Loading play history…'),
+            matching: find.byKey(const ValueKey('song-replay-preview-loading')),
           );
-          for (var i = 0; i < 30 && loading.evaluate().isNotEmpty; i++) {
+          for (var i = 0; i < 90 && loading.evaluate().isNotEmpty; i++) {
             await tester.pump(const Duration(milliseconds: 16));
           }
           expect(
             find.descendant(of: details, matching: find.text(selected.title)),
             findsOneWidget,
           );
-          expect(
-            find.descendant(
-              of: details,
-              matching: find.byKey(const ValueKey('song-replay-preview')),
-            ),
-            findsOneWidget,
+          final selectedPreview = find.descendant(
+            of: details,
+            matching: find.byKey(const ValueKey('song-replay-preview')),
           );
+          expect(selectedPreview, findsOneWidget);
+          expect(loading, findsNothing, reason: selected.id);
         }
         final switchReads = freshReadCount() - beforeSwitch;
         expect(
@@ -583,7 +585,10 @@ void main() {
         Finder inside(Finder target) =>
             find.descendant(of: sheet, matching: target);
         expect(inside(find.text(a.title)), findsOneWidget);
-        expect(inside(find.text('Loading play history…')), findsOneWidget);
+        expect(
+          inside(find.byKey(const ValueKey('song-replay-preview-loading'))),
+          findsOneWidget,
+        );
         expect(inside(find.text('No dated plays recorded')), findsNothing);
         expect(
           counters.reads,

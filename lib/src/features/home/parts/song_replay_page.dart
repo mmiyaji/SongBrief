@@ -248,10 +248,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                 );
             final records = <Widget>[
               if (pendingWithoutDates)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(_replayLoadingLabel(context)),
-                )
+                const _SkeletonRows(count: 2)
               else if (month != null) ...[
                 if (!wide) const Divider(height: 14),
                 if (wide)
@@ -516,7 +513,31 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                           key: const ValueKey('song-replay-chart-pane'),
                           width: chartWidth,
                           child: pendingWithoutDates
-                              ? const SizedBox.shrink()
+                              ? _LoadingSkeleton(
+                                  label: _replayLoadingLabel(context),
+                                  child: Stack(
+                                    key: const ValueKey(
+                                      'song-replay-page-loading',
+                                    ),
+                                    children: [
+                                      // Reserve the same chart size while data arrives.
+                                      IgnorePointer(
+                                        child: Opacity(
+                                          opacity: 0,
+                                          child: chart,
+                                        ),
+                                      ),
+                                      const Positioned.fill(
+                                        child: Center(
+                                          child: _SkeletonBlock(
+                                            height: 64,
+                                            radius: 8,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
                               : chart,
                         ),
                         SizedBox(

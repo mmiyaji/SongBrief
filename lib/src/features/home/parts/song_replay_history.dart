@@ -344,12 +344,27 @@ class _SongReplayPreview extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              if (!recorded)
-                Text(
-                  pending ? _replayLoadingLabel(context) : unavailable,
-                  style: theme.textTheme.bodySmall,
+              if (!recorded && pending)
+                _LoadingSkeleton(
+                  label: _replayLoadingLabel(context),
+                  child: const SizedBox(
+                    key: ValueKey('song-replay-preview-loading'),
+                    height: 48,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: _SkeletonBlock(height: 36, radius: 8),
+                    ),
+                  ),
                 )
-              else ...[
+              else if (!recorded)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(unavailable, style: theme.textTheme.bodySmall),
+                  ),
+                )
+              else
                 SizedBox(
                   height: 48,
                   child: Row(
@@ -366,38 +381,42 @@ class _SongReplayPreview extends ConsumerWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 3),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    for (final month in [
-                      months.first.$1,
-                      months[5].$1,
-                      months.last.$1,
-                    ])
-                      Text(
-                        DateFormat.MMM(locale).format(month),
-                        style: theme.textTheme.labelSmall,
-                      ),
-                  ],
-                ),
-                if (months.any((bin) => bin.$2 == null))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      _t(
-                        context,
-                        '— Not recorded',
-                        '— 記録なし',
-                        zh: '— 无记录',
-                        ko: '— 기록 없음',
-                      ),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
+              const SizedBox(height: 3),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  for (final month in [
+                    months.first.$1,
+                    months[5].$1,
+                    months.last.$1,
+                  ])
+                    Text(
+                      DateFormat.MMM(locale).format(month),
+                      style: theme.textTheme.labelSmall,
+                    ),
+                ],
+              ),
+              Visibility(
+                visible: recorded && months.any((bin) => bin.$2 == null),
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    _t(
+                      context,
+                      '— Not recorded',
+                      '— 記録なし',
+                      zh: '— 无记录',
+                      ko: '— 기록 없음',
+                    ),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
-              ],
+                ),
+              ),
             ],
           ),
         ),
