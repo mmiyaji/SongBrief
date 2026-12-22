@@ -1072,6 +1072,35 @@ void main() {
         find.byKey(const ValueKey('song-replay-year-2024')),
       );
       await tester.ensureVisible(annual);
+      await tester.pumpAndSettle();
+      await tester.longPress(annual);
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(find.text('2024 · 1 play', findRichText: true), findsOneWidget);
+      expect(
+        onPage(find.byKey(const ValueKey('song-replay-year-2024'))),
+        findsOneWidget,
+      );
+      Tooltip.dismissAllToolTips();
+      await tester.pumpAndSettle();
+      final unknownYear = onPage(
+        find.byKey(const ValueKey('song-replay-year-2025')),
+      );
+      await tester.ensureVisible(unknownYear);
+      await tester.pumpAndSettle();
+      await tester.longPress(unknownYear);
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(
+        find.text('2025 · Not recorded', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        onPage(find.byKey(const ValueKey('song-replay-year-2025'))),
+        findsOneWidget,
+      );
+      Tooltip.dismissAllToolTips();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(annual);
+      await tester.pumpAndSettle();
       await tester.tap(annual);
       await tester.pumpAndSettle();
       expect(onPage(find.text('2024')), findsWidgets);

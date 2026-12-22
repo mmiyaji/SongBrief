@@ -731,107 +731,121 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                 for (final (index, (date, count))
                                     in bins.indexed)
                                   Expanded(
-                                    child: Semantics(
-                                      label: annual
-                                          ? format.format(date)
-                                          : MaterialLocalizations.of(context)
-                                                .formatMonthYear(date),
-                                      selected: annual
-                                          ? null
-                                          : selectedMonth == date,
-                                      value: _replayBinCountLabel(
+                                    child: _ReplayAnnualTooltip(
+                                      enabled: annual,
+                                      date: format.format(date),
+                                      count: _replayBinCountLabel(
                                         context,
                                         count,
                                       ),
-                                      child: InkWell(
-                                        key: ValueKey(
-                                          _replayKey(
-                                            annual ? 'year' : 'month',
-                                            date,
-                                          ),
-                                        ),
-                                        onTap:
-                                            !annual && date.isAfter(latestMonth)
+                                      child: Semantics(
+                                        label: annual
+                                            ? format.format(date)
+                                            : MaterialLocalizations.of(context)
+                                                  .formatMonthYear(date),
+                                        selected: annual
                                             ? null
-                                            : annual
-                                            ? () => drill(date)
-                                            : () => selectMonth(date),
-                                        borderRadius: BorderRadius.circular(5),
+                                            : selectedMonth == date,
+                                        value: _replayBinCountLabel(
+                                          context,
+                                          count,
+                                        ),
+                                        child: InkWell(
+                                          key: ValueKey(
+                                            _replayKey(
+                                              annual ? 'year' : 'month',
+                                              date,
+                                            ),
+                                          ),
+                                          onTap:
+                                              !annual &&
+                                                  date.isAfter(latestMonth)
+                                              ? null
+                                              : annual
+                                              ? () => drill(date)
+                                              : () => selectMonth(date),
+                                          borderRadius: BorderRadius.circular(
+                                            5,
+                                          ),
 
-                                        child: Column(
-                                          children: [
-                                            SizedBox(
-                                              height: plotHeight,
-                                              child: DecoratedBox(
-                                                decoration: BoxDecoration(
-                                                  color: selectedMonth == date
-                                                      ? colors.primary
-                                                            .withValues(
-                                                              alpha: .12,
-                                                            )
-                                                      : null,
-                                                  borderRadius:
-                                                      BorderRadius.circular(4),
-                                                ),
-                                                child: Align(
-                                                  alignment:
-                                                      Alignment.bottomCenter,
-                                                  child: FractionallySizedBox(
-                                                    widthFactor: .63,
-                                                    child: Container(
-                                                      height: count == null
-                                                          ? 1
-                                                          : count == 0
-                                                          ? 4
-                                                          : (plotHeight - 1) *
-                                                                count /
-                                                                maxValue,
-                                                      decoration: BoxDecoration(
-                                                        color:
-                                                            selectedMonth ==
-                                                                date
-                                                            ? colors.primary
-                                                            : count == null
-                                                            ? colors
-                                                                  .outlineVariant
+                                          child: Column(
+                                            children: [
+                                              SizedBox(
+                                                height: plotHeight,
+                                                child: DecoratedBox(
+                                                  decoration: BoxDecoration(
+                                                    color: selectedMonth == date
+                                                        ? colors.primary
+                                                              .withValues(
+                                                                alpha: .12,
+                                                              )
+                                                        : null,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          4,
+                                                        ),
+                                                  ),
+                                                  child: Align(
+                                                    alignment:
+                                                        Alignment.bottomCenter,
+                                                    child: FractionallySizedBox(
+                                                      widthFactor: .63,
+                                                      child: Container(
+                                                        height: count == null
+                                                            ? 1
                                                             : count == 0
-                                                            ? colors
-                                                                  .onSurfaceVariant
-                                                            : peak == null ||
-                                                                  peak == date
-                                                            ? colors.primary
-                                                            : colors.primary
-                                                                  .withValues(
-                                                                    alpha: .58,
-                                                                  ),
-                                                        borderRadius:
-                                                            const BorderRadius.vertical(
-                                                              top:
-                                                                  Radius.circular(
-                                                                    3,
-                                                                  ),
-                                                            ),
+                                                            ? 4
+                                                            : (plotHeight - 1) *
+                                                                  count /
+                                                                  maxValue,
+                                                        decoration: BoxDecoration(
+                                                          color:
+                                                              selectedMonth ==
+                                                                  date
+                                                              ? colors.primary
+                                                              : count == null
+                                                              ? colors
+                                                                    .outlineVariant
+                                                              : count == 0
+                                                              ? colors
+                                                                    .onSurfaceVariant
+                                                              : peak == null ||
+                                                                    peak == date
+                                                              ? colors.primary
+                                                              : colors.primary
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          .58,
+                                                                    ),
+                                                          borderRadius:
+                                                              const BorderRadius.vertical(
+                                                                top:
+                                                                    Radius.circular(
+                                                                      3,
+                                                                    ),
+                                                              ),
+                                                        ),
                                                       ),
                                                     ),
                                                   ),
                                                 ),
                                               ),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            if (index % labelStep == 0)
-                                              ExcludeSemantics(
-                                                child: Text(
-                                                  format.format(date),
-                                                  maxLines: 1,
-                                                  style: labelStyle.copyWith(
-                                                    color: peak == date
-                                                        ? colors.primary
-                                                        : colors
-                                                              .onSurfaceVariant,
+                                              const SizedBox(height: 4),
+                                              if (index % labelStep == 0)
+                                                ExcludeSemantics(
+                                                  child: Text(
+                                                    format.format(date),
+                                                    maxLines: 1,
+                                                    style: labelStyle.copyWith(
+                                                      color: peak == date
+                                                          ? colors.primary
+                                                          : colors
+                                                                .onSurfaceVariant,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1428,6 +1442,29 @@ String _formatReplayDateTime(BuildContext context, DateTime time) {
     alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
   );
   return [label, clock].join(' · ');
+}
+
+class _ReplayAnnualTooltip extends StatelessWidget {
+  const _ReplayAnnualTooltip({
+    required this.enabled,
+    required this.date,
+    required this.count,
+    required this.child,
+  });
+
+  final bool enabled;
+  final String date;
+  final String count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => enabled
+      ? Tooltip(
+          excludeFromSemantics: true,
+          message: '$date · $count',
+          child: child,
+        )
+      : child;
 }
 
 class _DetailedReplayMonthChart extends StatefulWidget {
