@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application")
-    // Flutter applies the compatible Kotlin plugin with android.builtInKotlin=false.
+    // Apply Flutter after the Android plugin; AGP provides built-in Kotlin.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
