@@ -6,7 +6,7 @@ import 'package:songbrief/src/settings/app_preferences.dart';
 import 'package:songbrief/src/theme/app_theme.dart';
 
 void main() {
-  test('uses Prism and Dark by default without saving the fallback', () async {
+  test('defaults to Prism and follows the system appearance without saving the fallback', () async {
     SharedPreferences.setMockInitialValues({});
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -14,14 +14,14 @@ void main() {
     expect(container.read(themeStyleProvider), SongBriefThemeStyle.prism);
     expect(
       container.read(themeBrightnessProvider),
-      SongBriefThemeBrightness.dark,
+      SongBriefThemeBrightness.system,
     );
     expect(container.read(appLanguageProvider), AppLanguage.system);
     await _drainPreferenceRestore();
     expect(container.read(themeStyleProvider), SongBriefThemeStyle.prism);
     expect(
       container.read(themeBrightnessProvider),
-      SongBriefThemeBrightness.dark,
+      SongBriefThemeBrightness.system,
     );
     final preferences = await SharedPreferences.getInstance();
     expect(preferences.getString('songbrief_theme_style_v1'), isNull);
@@ -50,10 +50,10 @@ void main() {
     expect(container.read(appLanguageProvider), AppLanguage.japanese);
   });
 
-  test('keeps explicitly chosen Mono and System on upgrade', () async {
+  test('keeps explicitly chosen Mono and Dark on upgrade', () async {
     SharedPreferences.setMockInitialValues({
       'songbrief_theme_style_v1': 'mono',
-      'songbrief_theme_brightness_v1': 'system',
+      'songbrief_theme_brightness_v1': 'dark',
     });
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -64,7 +64,7 @@ void main() {
     expect(container.read(themeStyleProvider), SongBriefThemeStyle.mono);
     expect(
       container.read(themeBrightnessProvider),
-      SongBriefThemeBrightness.system,
+      SongBriefThemeBrightness.dark,
     );
   });
 

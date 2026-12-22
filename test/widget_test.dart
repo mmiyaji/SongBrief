@@ -1708,7 +1708,7 @@ void main() {
 
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
-      ThemeMode.dark,
+      ThemeMode.system,
     );
 
     final defaultTheme = tester

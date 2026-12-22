@@ -96,7 +96,7 @@ class ThemeBrightnessController extends Notifier<SongBriefThemeBrightness> {
   @override
   SongBriefThemeBrightness build() {
     _restore();
-    return SongBriefThemeBrightness.dark;
+    return SongBriefThemeBrightness.system;
   }
 
   void setBrightness(SongBriefThemeBrightness brightness) {

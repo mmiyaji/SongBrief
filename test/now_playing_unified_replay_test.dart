@@ -499,9 +499,7 @@ Future<_Playback> _pump(
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-  SharedPreferences.setMockInitialValues({
-    'songbrief_theme_brightness_v1': 'system',
-  });
+  SharedPreferences.setMockInitialValues({});
   final player = _Playback();
   await tester.pumpWidget(
     ProviderScope(
