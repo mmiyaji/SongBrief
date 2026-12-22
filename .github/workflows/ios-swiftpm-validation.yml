@@ -188,8 +188,7 @@ jobs:
             -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -only-testing:RunnerTests \
-            -parallel-testing-enabled NO \
-            CODE_SIGNING_ALLOWED=NO
+            -parallel-testing-enabled NO
 
       - name: Save resolved dependency lock only
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
