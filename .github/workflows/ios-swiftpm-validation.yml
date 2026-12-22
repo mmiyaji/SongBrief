@@ -49,6 +49,7 @@ jobs:
       - name: Prepare exact Flutter dependencies
         run: |
           set -euo pipefail
+          python3 tool/verify_ios_swiftpm.py lock --firebase-version "$EXPECTED_FIREBASE_APPLE_SDK"
           flutter pub get --enforce-lockfile
           dart run flutter_launcher_icons
           dart run flutter_native_splash:create
@@ -92,6 +93,7 @@ jobs:
             --dart-define=SONGBRIEF_PRIVATE_DIAGNOSTICS=false
           test -d build/ios/iphonesimulator/Runner.app
           python3 tool/verify_ios_swiftpm.py resolved
+          python3 tool/verify_ios_swiftpm.py lock --firebase-version "$EXPECTED_FIREBASE_APPLE_SDK"
           python3 <<'PY'
           import plistlib
           from pathlib import Path
@@ -110,53 +112,6 @@ jobs:
           for key, value in expected.items():
               if settings.get(key) is not value:
                   raise SystemExit(f"Unsigned QA app is missing the native telemetry override: {key}.")
-          PY
-
-      - name: Record and validate Swift package resolution
-        run: |
-          set -euo pipefail
-          python3 <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          from urllib.parse import urlsplit
-
-          expected = os.environ["EXPECTED_FIREBASE_APPLE_SDK"]
-          output = Path(os.environ["RUNNER_TEMP"]) / "songbrief-swiftpm-lock"
-          found = False
-          for workspace in (
-              Path("ios/Runner.xcworkspace"),
-              Path("ios/Runner.xcodeproj/project.xcworkspace"),
-          ):
-              lock = workspace / "xcshareddata/swiftpm/Package.resolved"
-              if not lock.is_file():
-                  continue
-              raw = lock.read_bytes()
-              pins = json.loads(raw)["pins"]
-              firebase = [pin for pin in pins if pin["identity"] == "firebase-ios-sdk"]
-              if len(firebase) != 1 or firebase[0]["state"].get("version") != expected:
-                  raise SystemExit(f"{lock}: expected exactly one Firebase Apple SDK {expected} pin.")
-              for pin in pins:
-                  # Export a dependency-only lock. Reject private/local paths,
-                  # login data, and URL queries before copying source metadata.
-                  source = urlsplit(pin["location"])
-                  if (
-                      pin["kind"] != "remoteSourceControl"
-                      or source.scheme != "https"
-                      or source.hostname != "github.com"
-                      or source.username is not None
-                      or source.password is not None
-                      or source.query
-                      or source.fragment
-                  ):
-                      raise SystemExit(f"{lock}: unexpected source format for {pin['identity']}.")
-              destination = output / lock
-              destination.parent.mkdir(parents=True, exist_ok=True)
-              destination.write_bytes(raw)
-              print(f"{lock}: verified {len(pins)} Swift packages, Firebase Apple SDK {expected}.")
-              found = True
-          if not found:
-              raise SystemExit("Xcode did not write Package.resolved to either Runner workspace.")
           PY
 
       - name: Run native iOS unit tests
@@ -189,6 +144,13 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -only-testing:RunnerTests \
             -parallel-testing-enabled NO
+
+      - name: Verify exact Swift package locks after tests
+        run: |
+          set -euo pipefail
+          python3 tool/verify_ios_swiftpm.py lock \
+            --firebase-version "$EXPECTED_FIREBASE_APPLE_SDK" \
+            --output "$RUNNER_TEMP/songbrief-swiftpm-lock"
 
       - name: Save resolved dependency lock only
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
