@@ -673,7 +673,7 @@ class _RecapPeriodLedger extends StatelessWidget {
                   ? _t(
                       context,
                       _playCountLabel(context, recap.playDelta),
-                      '${playCount}回再生',
+                      '$playCount回再生',
                       zh: '播放 $playCount 次',
                       ko: '$playCount회 재생',
                     )
@@ -721,7 +721,7 @@ class _RecapPeriodLedger extends StatelessWidget {
                   ? _t(
                       context,
                       '$hours h',
-                      '${hours}時間',
+                      '$hours時間',
                       zh: '$hours 小时',
                       ko: '$hours시간',
                     )
