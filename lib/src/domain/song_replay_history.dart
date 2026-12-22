@@ -72,7 +72,9 @@ SongReplayHistory projectSongReplayHistory({
     );
   }
   final lastPlayed = track.lastPlayedAt;
-  if (lastPlayed != null && !track.lastPlayedAtIsObservation) {
+  if (lastPlayed != null &&
+      !track.lastPlayedAtIsObservation &&
+      !observed.containsKey(lastPlayed.microsecondsSinceEpoch)) {
     exact.putIfAbsent(
       lastPlayed.microsecondsSinceEpoch,
       () => SupplementalListeningEvent(track: track, playedAt: lastPlayed),

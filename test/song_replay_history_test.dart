@@ -70,6 +70,27 @@ void main() {
     expect(track.playCount, 6);
   });
 
+  test(
+    'an unflagged track timestamp matching an observation remains unverified',
+    () {
+      final observed = DateTime(2026, 2, 1, 18);
+      final track = song('native', '123', 6, lastPlayed: observed);
+      final data = projectSongReplayHistory(
+        track: track,
+        history: SnapshotHistory.empty,
+        events: [
+          SupplementalListeningEvent(
+            track: track,
+            playedAt: observed,
+            isObservation: true,
+          ),
+        ],
+      );
+      expect(data.exact, isEmpty);
+      expect(data.observed.single.playedAt, observed);
+    },
+  );
+
   test('shared catalog IDs cannot transfer events between independently known copies', () {
     final track = song('library-a', '123', 6);
     final projected = projectSongReplayHistory(
