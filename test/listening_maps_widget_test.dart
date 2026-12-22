@@ -4,9 +4,11 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 // The platform fake intercepts the public share_plus call without a native UI.
 // ignore: depend_on_referenced_packages
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:songbrief/src/app.dart';
 import 'package:songbrief/src/domain/library_overview.dart';
 import 'package:songbrief/src/domain/library_snapshot.dart';
@@ -1005,6 +1007,7 @@ void main() {
   testWidgets('compact recap exports an opaque poster with selected privacy', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({});
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day - now.weekday);
     const title = 'A Very Long Song Title That Must Wrap Without Truncation';
@@ -1020,7 +1023,6 @@ void main() {
     await _pumpOverview(
       tester,
       width: 360,
-      textScaleFactor: 1.55,
       statsState: MusicStatsState(
         authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
         overview: overview,
@@ -1035,6 +1037,10 @@ void main() {
     await tester.pumpAndSettle();
     await _openOverviewDisclosure(tester, 'Recap highlights');
     final poster = find.byKey(const ValueKey('recap-poster'));
+    await tester.ensureVisible(poster);
+    await tester.pumpAndSettle();
+    tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+    await tester.pumpAndSettle();
     Finder inPoster(Finder target) =>
         find.descendant(of: poster, matching: target);
     final song = inPoster(find.textContaining(title));
@@ -1055,7 +1061,11 @@ void main() {
       await tester.pump();
     }
 
-    Future<ui.Image> captured(int call, bool isShare) async {
+    Future<ui.Image> captured(
+      int call,
+      bool isShare, {
+      bool sample = false,
+    }) async {
       for (var i = 0; i < 40 && platform.calls.length <= call; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 15)),
@@ -1064,9 +1074,17 @@ void main() {
       }
       expect(platform.calls, hasLength(call + 1));
       final params = platform.calls[call];
-      expect(params.fileNameOverrides, ['songbrief-recap-week.png']);
+      expect(params.fileNameOverrides, [
+        sample ? 'songbrief-sample-recap-week.png' : 'songbrief-recap-week.png',
+      ]);
       expect(params.files!.single.mimeType, 'image/png');
-      expect(params.title, isShare ? 'SongBrief Recap' : isNull);
+      expect(
+        params.title,
+        isShare
+            ? (sample ? 'SongBrief Sample Recap' : 'SongBrief Recap')
+            : isNull,
+      );
+      if (sample) expect(params.text, 'A sample SongBrief listening recap');
       return (await tester.runAsync(() async {
         final bytes = await params.files!.single.readAsBytes();
         final codec = await ui.instantiateImageCodec(bytes);
@@ -1106,7 +1124,137 @@ void main() {
     visibleImage.dispose();
     privateImage.dispose();
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    final demoOverview = LibraryOverview.fromTracks([current], isDemo: true);
+    await _pumpOverview(
+      tester,
+      width: 430,
+      statsState: MusicStatsState(
+        authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+        overview: demoOverview,
+        snapshotHistory: SnapshotHistory(
+          snapshots: [
+            DailyLibrarySnapshot.fromOverview(
+              LibraryOverview.fromTracks([track], isDemo: true),
+              capturedAt: start,
+              source: 'demo',
+            ),
+            DailyLibrarySnapshot.fromOverview(
+              demoOverview,
+              capturedAt: now,
+              source: 'demo',
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openOverviewDisclosure(tester, 'Recap highlights');
+    final sampleLabel = inPoster(
+      find.byKey(const ValueKey('recap-sample-label')),
+    );
+    expect(sampleLabel, findsOneWidget);
+    expect(tester.widget<Text>(sampleLabel).data, 'Sample data');
+    await tap(find.text('Share'));
+    final sampleImage = await captured(2, true, sample: true);
+    sampleImage.dispose();
+    expect(tester.takeException(), isNull);
   });
+
+  for (final (language, title) in [
+    (AppLanguage.japanese, 'リキャップ'),
+    (AppLanguage.chineseSimplified, '回顾'),
+    (AppLanguage.korean, '리캡'),
+  ]) {
+    testWidgets('large poster title is localized in ${language.name}', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      await _pumpOverview(tester, width: 390, language: language);
+      await tester.pumpAndSettle();
+      final disclosure = find.byKey(
+        const PageStorageKey<String>('overview-recap-disclosure'),
+      );
+      await _scrollOverviewDisclosureIntoView(tester, disclosure);
+      await tester.tap(disclosure);
+      await tester.pumpAndSettle();
+      final poster = find.byKey(const ValueKey('recap-poster'));
+      await tester.ensureVisible(poster);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: poster, matching: find.text(title)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'recap reports the measured boundary and keeps unknown apart from zero',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final now = DateTime.now();
+      final friday = DateTime(now.year, now.month, now.day - now.weekday - 2);
+      final skipped = _calendarTrack(
+        'only-skips',
+        'Skip-only track',
+        'Artist',
+        2,
+      );
+      final updated = skipped.copyWith(skipCount: 6);
+      final old = LibraryOverview.fromTracks([skipped], isDemo: false);
+      final overview = LibraryOverview.fromTracks([updated], isDemo: false);
+      final baseline = DailyLibrarySnapshot.fromOverview(
+        old,
+        capturedAt: friday,
+      );
+      final latest = DailyLibrarySnapshot.fromOverview(
+        overview,
+        capturedAt: now,
+      );
+      for (final known in [false, true]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await _pumpOverview(
+          tester,
+          statsState: MusicStatsState(
+            authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+            overview: overview,
+            snapshotHistory: SnapshotHistory(
+              snapshots: [if (known) baseline, latest],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _openOverviewDisclosure(tester, 'Recap highlights');
+        final poster = find.byKey(const ValueKey('recap-poster'));
+        Finder within(Finder target) =>
+            find.descendant(of: poster, matching: target);
+        final range = within(
+          find.byKey(const ValueKey('recap-measured-range')),
+        );
+        expect(within(find.textContaining('Skip-only track')), findsNothing);
+        if (known) {
+          expect(within(find.text('0 plays')), findsOneWidget);
+          final format = friday.year == now.year
+              ? DateFormat.MMMd('en')
+              : DateFormat.yMMMd('en');
+          expect(
+            tester.widget<Text>(range).data,
+            'Measured ${format.format(friday)} – ${format.format(now)}',
+          );
+        } else {
+          expect(range, findsNothing);
+          expect(within(find.text('0 plays')), findsNothing);
+          expect(within(find.text('Not enough records')), findsNWidgets(3));
+          expect(within(find.text('No sharp change')), findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
 
   testWidgets(
     'recap counts first-heard artists for the selected share period',
@@ -1370,6 +1518,7 @@ Future<void> _pumpOverview(
   List<LibraryTrack>? tracks,
   bool snapshotRecordingEnabled = false,
   MusicStatsState? statsState,
+  AppLanguage language = AppLanguage.english,
   double width = 900,
   double textScaleFactor = 1,
 }) {
@@ -1384,7 +1533,7 @@ Future<void> _pumpOverview(
     ProviderScope(
       overrides: [
         appLanguageProvider.overrideWith(
-          () => _FixedLanguageController(AppLanguage.english),
+          () => _FixedLanguageController(language),
         ),
         homeSectionProvider.overrideWith(
           () => _FixedHomeSectionController(HomeSection.overview),

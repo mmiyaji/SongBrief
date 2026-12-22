@@ -136,7 +136,9 @@ class _RecapSummaryCardState extends State<_RecapSummaryCard> {
   bool _hideListeningDetails = false;
   _RecapShareScope _shareScope = _RecapShareScope.week;
 
-  String get _fileStem => 'songbrief-recap-${_shareScope.name}';
+  String get _fileStem => widget.overview.isDemo
+      ? 'songbrief-sample-recap-${_shareScope.name}'
+      : 'songbrief-recap-${_shareScope.name}';
 
   @override
   Widget build(BuildContext context) {
@@ -148,18 +150,35 @@ class _RecapSummaryCardState extends State<_RecapSummaryCard> {
             Expanded(
               child: SegmentedButton<_RecapShareScope>(
                 showSelectedIcon: false,
+                style: const ButtonStyle(
+                  padding: WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                ),
                 segments: [
                   ButtonSegment(
                     value: _RecapShareScope.week,
-                    label: Text(_t(context, 'Week', '週間')),
+                    label: Text(
+                      _t(context, 'Week', '週間'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   ButtonSegment(
                     value: _RecapShareScope.month,
-                    label: Text(_t(context, 'Month', '月間')),
+                    label: Text(
+                      _t(context, 'Month', '月間'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   ButtonSegment(
                     value: _RecapShareScope.summary,
-                    label: Text(_t(context, 'Summary', '総合')),
+                    label: Text(
+                      _t(context, 'Summary', '総合'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
                 selected: {_shareScope},
@@ -331,14 +350,30 @@ class _RecapSummaryCardState extends State<_RecapSummaryCard> {
       failureEn: 'Could not share the recap image.',
       failureJa: 'リキャップ画像を共有できませんでした。',
       action: () async {
-        final title = _t(context, 'SongBrief Recap', 'SongBriefリキャップ');
-        final shareText = _t(
-          context,
-          'My SongBrief ${_shareScope.name} listening recap',
-          'SongBriefの${_recapShareScopeLabel(context, _shareScope)}リキャップ',
-          zh: '我的 SongBrief ${_recapShareScopeLabel(context, _shareScope)}收听回顾',
-          ko: '나의 SongBrief ${_recapShareScopeLabel(context, _shareScope)} 청취 리캡',
-        );
+        final title = widget.overview.isDemo
+            ? _t(
+                context,
+                'SongBrief Sample Recap',
+                'SongBrief リキャップ（サンプル）',
+                zh: 'SongBrief 回顾示例',
+                ko: 'SongBrief 리캡 예시',
+              )
+            : _t(context, 'SongBrief Recap', 'SongBriefリキャップ');
+        final shareText = widget.overview.isDemo
+            ? _t(
+                context,
+                'A sample SongBrief listening recap',
+                'SongBriefのリキャップ見本',
+                zh: 'SongBrief 收听回顾示例',
+                ko: 'SongBrief 청취 리캡 예시',
+              )
+            : _t(
+                context,
+                'My SongBrief ${_shareScope.name} listening recap',
+                'SongBriefの${_recapShareScopeLabel(context, _shareScope)}リキャップ',
+                zh: '我的 SongBrief ${_recapShareScopeLabel(context, _shareScope)}收听回顾',
+                ko: '나의 SongBrief ${_recapShareScopeLabel(context, _shareScope)} 청취 리캡',
+              );
         final unavailableMessage = _t(
           context,
           'Sharing is not available on this device.',
@@ -402,10 +437,10 @@ class _RecapSummaryCardContent extends StatelessWidget {
       _RecapShareScope.month => month.topTrack,
       _RecapShareScope.summary => _strongestRecapTrack(week, month, year),
     };
-    final newArtistCount = switch (shareScope) {
-      _RecapShareScope.week => week.newArtistCount,
-      _RecapShareScope.month => month.newArtistCount,
-      _RecapShareScope.summary => year.newArtistCount,
+    final artistRecap = switch (shareScope) {
+      _RecapShareScope.week => week,
+      _RecapShareScope.month => month,
+      _RecapShareScope.summary => year,
     };
     final periods = switch (shareScope) {
       _RecapShareScope.week => [(_t(context, 'This week', '今週'), week)],
@@ -418,18 +453,30 @@ class _RecapSummaryCardContent extends StatelessWidget {
     };
     final hidden = _t(context, 'Hidden for sharing', '共有用に非表示');
     final none = _t(context, 'None yet', 'まだありません');
+    final noData = _t(
+      context,
+      'Not enough records',
+      '記録がまだ不足',
+      zh: '记录不足',
+      ko: '기록 부족',
+    );
+    final hasPeriodRecords = periods.any((item) => item.$2.hasData);
     final highlights = [
       (
         _t(context, 'Top song', 'トップ曲'),
-        topRecapTrack == null
+        !hasPeriodRecords
+            ? noData
+            : topRecapTrack == null
             ? none
             : hideListeningDetails
             ? hidden
-            : '${topRecapTrack.title} +${number.format(topRecapTrack.playDelta)}',
+            : '${topRecapTrack.title} ${_recapSignedPlays(context, topRecapTrack.playDelta)}',
       ),
       (
         _t(context, 'New artists', '新しいアーティスト', zh: '新艺人', ko: '새 아티스트'),
-        number.format(newArtistCount),
+        artistRecap.hasData
+            ? number.format(artistRecap.newArtistCount)
+            : noData,
       ),
       if (milestones.isNotEmpty)
         (
@@ -440,8 +487,11 @@ class _RecapSummaryCardContent extends StatelessWidget {
         ),
       (
         _t(context, 'Listening curve', '聴き方の変化'),
-        hideListeningDetails &&
-                (burnout.burnoutTrack != null || burnout.evergreenTrack != null)
+        !burnout.hasEvidence || !hasPeriodRecords
+            ? noData
+            : hideListeningDetails &&
+                  (burnout.burnoutTrack != null ||
+                      burnout.evergreenTrack != null)
             ? hidden
             : burnout.burnoutTrack?.title ??
                   burnout.evergreenTrack?.title ??
@@ -491,7 +541,28 @@ class _RecapSummaryCardContent extends StatelessWidget {
                       letterSpacing: 1.1,
                     ),
                   ),
-                  Text(date, style: label),
+                  Text(
+                    _t(
+                      context,
+                      'As of $date',
+                      '$date 時点',
+                      zh: '截至 $date',
+                      ko: '$date 기준',
+                    ),
+                    style: label,
+                  ),
+                  if (overview.isDemo)
+                    Text(
+                      _t(
+                        context,
+                        'Sample data',
+                        'サンプルデータ',
+                        zh: '示例数据',
+                        ko: '예시 데이터',
+                      ),
+                      key: const ValueKey('recap-sample-label'),
+                      style: label?.copyWith(fontWeight: FontWeight.w800),
+                    ),
                 ],
               ),
               const SizedBox(height: 10),
@@ -578,6 +649,8 @@ class _RecapPeriodLedger extends StatelessWidget {
     final number = _numberFormat(context);
     final known = recap.hasData;
     final hours = _hoursLabel(recap.listeningSecondsDelta);
+    final periodLabel = recap.measurementLabel(_localeName(context));
+    final playCount = number.format(recap.playDelta);
     final label = theme.textTheme.labelMedium?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
@@ -596,7 +669,15 @@ class _RecapPeriodLedger extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              known ? _playCountLabel(context, recap.playDelta) : '—',
+              known
+                  ? _t(
+                      context,
+                      _playCountLabel(context, recap.playDelta),
+                      '${playCount}回再生',
+                      zh: '播放 $playCount 次',
+                      ko: '$playCount회 재생',
+                    )
+                  : '—',
               style: theme.textTheme.headlineSmall?.copyWith(
                 color: theme.colorScheme.primary,
                 fontWeight: FontWeight.w800,
@@ -609,6 +690,21 @@ class _RecapPeriodLedger extends StatelessWidget {
               ),
           ],
         ),
+        if (periodLabel != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(
+              _t(
+                context,
+                'Measured $periodLabel',
+                '集計範囲 $periodLabel',
+                zh: '统计范围 $periodLabel',
+                ko: '집계 범위 $periodLabel',
+              ),
+              key: const ValueKey('recap-measured-range'),
+              style: label,
+            ),
+          ),
         if (known && recap.previousPlayDelta != null)
           Padding(
             padding: const EdgeInsets.only(top: 3),
@@ -636,7 +732,13 @@ class _RecapPeriodLedger extends StatelessWidget {
               value: known ? number.format(recap.skipDelta) : '—',
             ),
             _RecapMetric(
-              label: _t(context, 'Observed', '集計日数', zh: '记录天数', ko: '기록 일수'),
+              label: _t(
+                context,
+                'Elapsed days',
+                '経過日数',
+                zh: '跨度天数',
+                ko: '경과 일수',
+              ),
               value: known
                   ? _dayCountLabel(context, recap.observedDays)
                   : _t(context, 'Waiting', '待機中'),
@@ -1112,6 +1214,8 @@ class _PeriodRecap {
     required this.listeningSecondsDelta,
     required this.observedDays,
     required this.newArtistCount,
+    this.measuredFrom,
+    this.measuredThrough,
     this.previousPlayDelta,
     this.topTrack,
   });
@@ -1124,12 +1228,21 @@ class _PeriodRecap {
   final int? previousPlayDelta;
   final _TrackDeltaSummary? topTrack;
 
-  bool get hasData =>
-      observedDays > 0 ||
-      playDelta > 0 ||
-      skipDelta > 0 ||
-      listeningSecondsDelta > 0 ||
-      topTrack != null;
+  final DateTime? measuredFrom;
+  final DateTime? measuredThrough;
+
+  bool get hasData => measuredFrom != null && measuredThrough != null;
+
+  String? measurementLabel(String locale) {
+    final from = measuredFrom?.toLocal();
+    final until = measuredThrough?.toLocal();
+    if (from == null || until == null) return null;
+    final format = from.year == until.year
+        ? DateFormat.MMMd(locale)
+        : DateFormat.yMMMd(locale);
+    if (DateUtils.isSameDay(from, until)) return format.format(from);
+    return '${format.format(from)} – ${format.format(until)}';
+  }
 }
 
 String _periodComparisonLabel(BuildContext context, _PeriodRecap recap) {
@@ -1138,14 +1251,23 @@ String _periodComparisonLabel(BuildContext context, _PeriodRecap recap) {
     return '';
   }
   final difference = recap.playDelta - previous;
-  final prefix = difference > 0 ? '+' : '';
+  final signed = _recapSignedPlays(context, difference);
   return _t(
     context,
-    '$prefix$difference vs previous period',
-    '前期間比 $prefix$difference',
-    zh: '较上一周期 $prefix$difference',
-    ko: '이전 기간 대비 $prefix$difference',
+    '$signed vs prior measurements',
+    '前の集計との差 $signed',
+    zh: '与上次统计相比 $signed',
+    ko: '이전 집계와 차이 $signed',
   );
+}
+
+String _recapSignedPlays(BuildContext context, int value) {
+  final sign = value > 0
+      ? '+'
+      : value < 0
+      ? '−'
+      : '';
+  return '$sign${_playCountLabel(context, value.abs())}';
 }
 
 class _TrackDeltaSummary {
@@ -1177,11 +1299,13 @@ class _MilestoneForecast {
 class _BurnoutSummary {
   const _BurnoutSummary({
     required this.description,
+    this.hasEvidence = false,
     this.burnoutTrack,
     this.evergreenTrack,
   });
 
   final String description;
+  final bool hasEvidence;
   final _TrackDeltaSummary? burnoutTrack;
   final _TrackDeltaSummary? evergreenTrack;
 }
@@ -1292,19 +1416,24 @@ _PeriodRecap _periodRecap({
               .toList(growable: false),
         ).latestDeltaSince(previousPeriodStart)?.totalPlayDelta
       : null;
-  final topTrack = delta.trackDeltas.isEmpty
+  final firstPlayed = delta.trackDeltas
+      .where((item) => item.playDelta > 0)
+      .firstOrNull;
+  final topTrack = firstPlayed == null
       ? null
       : _TrackDeltaSummary(
-          id: delta.trackDeltas.first.id,
-          title: delta.trackDeltas.first.title,
-          artist: delta.trackDeltas.first.artist,
-          playDelta: delta.trackDeltas.first.playDelta,
+          id: firstPlayed.id,
+          title: firstPlayed.title,
+          artist: firstPlayed.artist,
+          playDelta: firstPlayed.playDelta,
         );
   return _PeriodRecap(
     playDelta: delta.totalPlayDelta,
     skipDelta: delta.totalSkipDelta,
     listeningSecondsDelta: delta.totalListeningSecondsDelta,
     observedDays: delta.observedDays,
+    measuredFrom: baseline.capturedAt,
+    measuredThrough: delta.current.capturedAt,
     newArtistCount: firstArtistListeningDates
         .where((date) => !date.isBefore(periodStart))
         .length,
@@ -1537,6 +1666,7 @@ _BurnoutSummary _burnoutSummary(
       ? null
       : evergreenCandidates.first;
   return _BurnoutSummary(
+    hasEvidence: true,
     burnoutTrack: toSummary(burnout),
     evergreenTrack: toSummary(evergreen),
     description: burnout == null
