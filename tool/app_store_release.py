@@ -24,6 +24,10 @@ WHATS_NEW = {
         "ja": "動作の安定性を向上しました。",
         "en-US": "Improved app stability.",
     },
+    "1.2.15": {
+        "ja": "画面表示や操作性を改善しました。",
+        "en-US": "Improved the interface and usability.",
+    },
 }
 
 MANUAL_RELEASE = "MANUAL"
