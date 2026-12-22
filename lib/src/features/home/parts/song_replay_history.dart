@@ -1180,7 +1180,12 @@ class _SelectableReplayMonthsState extends State<_SelectableReplayMonths> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (widget.placeholder case final placeholder?)
-          placeholder
+          Padding(
+            padding: const EdgeInsets.only(
+              bottom: _ReplayPlotSelection.markerHeight,
+            ),
+            child: placeholder,
+          )
         else
           SizedBox(
             height: 48 + _ReplayPlotSelection.markerHeight,
