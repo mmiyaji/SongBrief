@@ -47,6 +47,7 @@ class LibraryTrack {
     int? playCount,
     int? skipCount,
     DateTime? lastPlayedAt,
+    bool clearLastPlayedAt = false,
     bool? lastPlayedAtIsObservation,
     String? appleMusicUrl,
   }) {
@@ -64,9 +65,12 @@ class LibraryTrack {
       duration: duration,
       playCount: playCount ?? this.playCount,
       skipCount: skipCount ?? this.skipCount,
-      lastPlayedAt: lastPlayedAt ?? this.lastPlayedAt,
+      lastPlayedAt: clearLastPlayedAt
+          ? null
+          : lastPlayedAt ?? this.lastPlayedAt,
       lastPlayedAtIsObservation:
-          lastPlayedAtIsObservation ?? this.lastPlayedAtIsObservation,
+          !clearLastPlayedAt &&
+          (lastPlayedAtIsObservation ?? this.lastPlayedAtIsObservation),
       isCloudItem: isCloudItem,
       lyrics: lyrics,
       playlistNames: playlistNames,
@@ -207,31 +211,82 @@ bool sameHistoryTrack(LibraryTrack a, LibraryTrack b) {
       aAlbum == bAlbum;
 }
 
+bool isWeakNowPlayingHistoryId(String id) => id.startsWith('now-playing:');
+
+String knownHistoryAlbum(LibraryTrack track) {
+  final album = track.albumTitle.trim().toLowerCase().replaceAll(
+    RegExp(r'\s+'),
+    ' ',
+  );
+  return album == 'unknown album' ? '' : album;
+}
+
+bool hasSameReplayTrackId(LibraryTrack first, LibraryTrack second) {
+  if (first.id != second.id) return false;
+  if (!isWeakNowPlayingHistoryId(first.id)) return true;
+  final album = knownHistoryAlbum(first);
+  return album.isNotEmpty && album == knownHistoryAlbum(second);
+}
+
 /// Keeps the first (newest) representative without comparing every song with
 /// every preceding song. Unknown albums match any album of the same song.
-List<LibraryTrack> uniqueHistoryTracks(Iterable<LibraryTrack> tracks) {
+List<LibraryTrack> uniqueHistoryTracks(
+  Iterable<LibraryTrack> tracks, {
+  bool preserveVerifiedReleases = false,
+}) {
   String normalize(String value) =>
       value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-  final ids = <String>{};
+  final rows = preserveVerifiedReleases
+      ? tracks.toList(growable: false)
+      : tracks;
+  final releasesByAlbum = <(String, String, String), Set<String>>{};
+  if (preserveVerifiedReleases) {
+    for (final row in rows) {
+      final store = validAppleMusicCatalogId(row.appleMusicStoreId);
+      final album = knownHistoryAlbum(row);
+      if (store != null && album.isNotEmpty) {
+        final key = (normalize(row.artist), normalize(row.title), album);
+        releasesByAlbum.putIfAbsent(key, () => <String>{}).add(store);
+      }
+    }
+  }
+  final ids = <(String, String)>{};
   final storeIds = <String>{};
   final albumsBySong = <(String, String), Set<String>>{};
   final albumsWithoutStoreId = <(String, String), Set<String>>{};
   final result = <LibraryTrack>[];
-  for (final track in tracks) {
-    if (ids.contains(track.id)) continue;
+  for (final track in rows) {
     final storeId = validAppleMusicCatalogId(track.appleMusicStoreId);
+    final weak =
+        preserveVerifiedReleases && isWeakNowPlayingHistoryId(track.id);
+    final album = knownHistoryAlbum(track);
+    final identityHint = preserveVerifiedReleases
+        ? storeId ?? (weak ? album : '')
+        : '';
+    final idKey = (track.id, identityHint);
+    if (ids.contains(idKey)) continue;
     if (storeId != null && storeIds.contains(storeId)) continue;
     final key = (normalize(track.artist), normalize(track.title));
-    final rawAlbum = normalize(track.albumTitle);
-    final album = rawAlbum == 'unknown album' ? '' : rawAlbum;
     final albums = storeId == null
         ? albumsBySong[key]
         : albumsWithoutStoreId[key];
-    if (albums != null &&
-        (album.isEmpty || albums.contains('') || albums.contains(album))) {
+    final verifiedRelease = preserveVerifiedReleases && storeId != null;
+    // A newer untagged row may represent a release only if its album is
+    // known and this is the one independently identified release for it.
+    if (verifiedRelease &&
+        album.isNotEmpty &&
+        releasesByAlbum[(key.$1, key.$2, album)]?.length == 1 &&
+        albumsWithoutStoreId[key]?.contains(album) == true) {
       continue;
     }
-    ids.add(track.id);
+    if (!verifiedRelease &&
+        albums != null &&
+        (album.isEmpty ||
+            (!preserveVerifiedReleases && albums.contains('')) ||
+            albums.contains(album))) {
+      continue;
+    }
+    ids.add(idKey);
     if (storeId != null) storeIds.add(storeId);
     albumsBySong.putIfAbsent(key, () => <String>{}).add(album);
     if (storeId == null) {

@@ -335,7 +335,7 @@ final _outsideReplayAliasProvider = Provider.autoDispose
       );
       final ledgerRow = ref
           .watch(outsideHistoryCounterCatalogProvider)
-          .matchPlaybackTrack(displayed ?? selection.track);
+          .matchSupplementalHistoryTrack(displayed ?? selection.track);
       return ledgerRow ??
           (displayed?.id == selection.track.id ? null : displayed);
     });
@@ -417,6 +417,48 @@ String _replayLoadingLabel(BuildContext context) => _t(
   zh: '正在加载播放历史…',
   ko: '재생 기록 불러오는 중…',
 );
+
+// A route owns its selected identity, not a frozen copy of the evidence.
+// History removal/opt-out must invalidate the date and count on open routes.
+LibraryTrack _currentSelectedReplayTrack(
+  WidgetRef ref,
+  LibraryTrack selected,
+  LibraryOverview? overview,
+) {
+  final native = overview?.trackById(selected.id);
+  if (native != null && matchesSongReplayIdentity(selected, native)) {
+    return native;
+  }
+  final player = ref.watch(
+    playbackControllerProvider.select((playback) => playback.nowPlaying),
+  );
+  final active = player != null && matchesSongReplayIdentity(selected, player)
+      ? player
+      : null;
+  final currentHistory = ref.watch(supplementalHistoryIncludedProvider)
+      ? _outsidePlaybackHistoryMatch(
+          selected,
+          ref.watch(visibleOutsideLibraryPlaysProvider),
+        )
+      : null;
+  final ledger = currentHistory == null
+      ? null
+      : ref
+            .watch(outsideHistoryCounterCatalogProvider)
+            .matchSupplementalHistoryTrack(currentHistory);
+  final shelf = ledger ?? currentHistory;
+  final dateSource = active?.lastPlayedAt != null ? active : shelf;
+  return selected.copyWith(
+    playCount: math.max(active?.playCount ?? 0, currentHistory?.playCount ?? 0),
+    skipCount: active?.skipCount ?? 0,
+    clearLastPlayedAt: dateSource?.lastPlayedAt == null,
+    lastPlayedAt: dateSource?.lastPlayedAt,
+    lastPlayedAtIsObservation: dateSource?.lastPlayedAtIsObservation ?? false,
+  );
+}
+
+String _replayNotRecorded(BuildContext context) =>
+    _t(context, 'Not recorded', '記録なし', zh: '无记录', ko: '기록 없음');
 
 String _replayDateLabel(
   BuildContext context,

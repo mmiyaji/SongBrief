@@ -3410,17 +3410,9 @@ LibraryTrack? _outsidePlaybackHistoryMatch(
     if (storeId != null && candidateStoreId != null) {
       return storeId == candidateStoreId;
     }
-    return track.id == candidate.id;
+    return hasSameReplayTrackId(track, candidate);
   }).firstOrNull;
-  String knownAlbum(LibraryTrack row) {
-    final album = row.albumTitle.trim().toLowerCase().replaceAll(
-      RegExp(r'\s+'),
-      ' ',
-    );
-    return album == 'unknown album' ? '' : album;
-  }
-
-  final album = knownAlbum(track);
+  final album = knownHistoryAlbum(track);
   return matchingIdentity ??
       (album.isEmpty
           ? null
@@ -3430,7 +3422,7 @@ LibraryTrack? _outsidePlaybackHistoryMatch(
                       null) {
                 return false;
               }
-              return knownAlbum(candidate) == album &&
+              return knownHistoryAlbum(candidate) == album &&
                   sameHistoryTrack(candidate, track);
             }).singleOrNull);
 }

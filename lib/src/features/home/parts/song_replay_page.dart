@@ -108,19 +108,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     final overview = ref.watch(
       musicStatsControllerProvider.select((s) => s.value?.overview),
     );
-    final selected = widget.selected;
-    final matchingId = overview?.trackById(selected.id);
-    final native =
-        matchingId != null && matchesSongReplayIdentity(selected, matchingId)
-        ? matchingId
-        : null;
-    final track =
-        native ??
-        _withPlaybackCountFromHistory(
-          overview,
-          selected,
-          ref.watch(visibleOutsideLibraryPlaysProvider),
-        )!;
+    final track = _currentSelectedReplayTrack(ref, widget.selected, overview);
     final selection = _ReplaySelection(track);
     final replay = ref.watch(_songReplayHistoryProvider(selection));
     final history =
@@ -392,10 +380,12 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                           zh: '总计',
                                           ko: '누계',
                                         ),
-                                  value: _playCountLabel(
-                                    context,
-                                    track.playCount,
-                                  ),
+                                  value: outside && track.playCount == 0
+                                      ? _replayNotRecorded(context)
+                                      : _playCountLabel(
+                                          context,
+                                          track.playCount,
+                                        ),
                                 ),
                                 _ReplayStat(
                                   label: _t(

@@ -25,6 +25,96 @@ const _song = LibraryTrack(
 );
 
 void main() {
+  testWidgets(
+    'open supplemental sheet and replay drop cleared ledger evidence',
+    (tester) async {
+      tester.view.physicalSize = const Size(1024, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final ledger = _Ledger();
+      final time = DateTime.now().subtract(const Duration(days: 1));
+      final external = LibraryTrack(
+        id: 'ledger-only-def',
+        title: 'Ledger-only track',
+        artist: 'Fixture',
+        albumTitle: 'Album',
+        appleMusicStoreId: '84920',
+        duration: const Duration(minutes: 4),
+        playCount: 0,
+        skipCount: 0,
+        isCloudItem: true,
+      );
+      final saved = SupplementalListeningHistory.empty().ingest([
+        external.copyWith(lastPlayedAt: time),
+        external.copyWith(
+          lastPlayedAt: time.subtract(const Duration(minutes: 30)),
+        ),
+      ]);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProvider.overrideWith(_English.new),
+            musicStatsControllerProvider.overrideWith(_Stats.new),
+            playbackControllerProvider.overrideWith(_Playback.new),
+            supplementalHistoryProvider.overrideWith(() => ledger),
+            trackArtworkProvider.overrideWith((ref, id) async => null),
+            trackLyricsProvider.overrideWith((ref, id) async => null),
+          ],
+          child: const SongBriefApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      ledger.setHistory(saved);
+      await tester.pumpAndSettle();
+      final row = find.text(external.title);
+      await tester.scrollUntilVisible(
+        row,
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      final detail = find.byType(BottomSheet).last;
+      final playCount = find.descendant(
+        of: detail,
+        matching: find.text('At least 2'),
+      );
+      expect(playCount, findsOneWidget);
+      await tester.ensureVisible(playCount);
+      await tester.tap(playCount);
+      await tester.pumpAndSettle();
+      final page = find.byKey(const ValueKey('song-replay-page'));
+      Finder inPage(Finder target) =>
+          find.descendant(of: page, matching: target);
+      expect(inPage(find.text(external.title)), findsOneWidget);
+      expect(inPage(find.text('2 plays')), findsNWidgets(2));
+      ledger.setHistory(
+        const SupplementalListeningHistory.empty().clearThrough(DateTime.now()),
+      );
+      await tester.pumpAndSettle();
+      expect(inPage(find.text(external.title)), findsOneWidget);
+      expect(inPage(find.text('2 plays')), findsNothing);
+      expect(inPage(find.text('1 play')), findsNothing);
+      expect(
+        inPage(find.text('No dated plays recorded here.')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: detail, matching: find.text('At least 2')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: detail, matching: find.text('Time unavailable')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('song replay restores older year and bounds dated rows', (
     tester,
   ) async {

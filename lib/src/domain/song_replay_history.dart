@@ -58,7 +58,8 @@ bool matchesSongReplayIdentity(LibraryTrack track, LibraryTrack candidate) {
   final otherId = validAppleMusicCatalogId(candidate.appleMusicStoreId);
   if (id != null && otherId != null && id != otherId) return false;
   // Distinct copies in the library must not be folded into one timeline.
-  return track.id == candidate.id || (id != null && id == otherId);
+  return hasSameReplayTrackId(track, candidate) ||
+      (id != null && id == otherId);
 }
 
 /// Supports an alias already resolved unambiguously by the playback counter.
@@ -75,9 +76,7 @@ bool matchesResolvedSongReplayIdentity(
     return false;
   }
   if (matchesSongReplayIdentity(track, candidate)) return true;
-  return alias != null &&
-      alias.id == candidate.id &&
-      sameHistoryTrack(alias, candidate);
+  return alias != null && matchesSongReplayIdentity(alias, candidate);
 }
 
 // Canonical snapshots are already sorted. Noncanonical snapshots are indexed

@@ -929,7 +929,10 @@ final visibleOutsideLibraryPlaysProvider = Provider<List<LibraryTrack>>((ref) {
       final comparison = bTime.compareTo(aTime);
       return comparison == 0 ? a.$1.compareTo(b.$1) : comparison;
     });
-  final plays = uniqueHistoryTracks(candidates.map((entry) => entry.$2));
+  final plays = uniqueHistoryTracks(
+    candidates.map((entry) => entry.$2),
+    preserveVerifiedReleases: true,
+  );
   final filters = ref.watch(libraryFilterPreferencesProvider);
   final repository = ref.watch(musicStatsRepositoryProvider);
   final counted = ref.watch(outsideHistoryCounterCatalogProvider);
@@ -943,7 +946,8 @@ final visibleOutsideLibraryPlaysProvider = Provider<List<LibraryTrack>>((ref) {
               !filters.excludes(track),
         )
         .map((track) {
-          final count = counted.matchPlaybackTrack(track)?.playCount ?? 0;
+          final count =
+              counted.matchSupplementalHistoryTrack(track)?.playCount ?? 0;
           return track.copyWith(playCount: count);
         }),
   );

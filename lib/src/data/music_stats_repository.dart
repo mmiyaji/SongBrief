@@ -81,6 +81,22 @@ class LibraryTrackCatalog {
     return matches.length == 1 ? matches.single : null;
   }
 
+  /// A synthetic now-playing id omits the album; it is not a ledger key
+  /// that can identify a release by itself.
+  LibraryTrack? matchSupplementalHistoryTrack(LibraryTrack track) {
+    final store = _validStoreId(track.appleMusicStoreId);
+    if (store != null) return _byAppleMusicStoreId[store];
+    if (!isWeakNowPlayingHistoryId(track.id)) {
+      final idMatch = _byId[track.id];
+      if (idMatch != null) return idMatch;
+    }
+    final album = _normalizedAlbum(track.albumTitle);
+    if (album.isEmpty) return null;
+    return _byDescription[_description(track)]
+        ?.where((candidate) => _normalizedAlbum(candidate.albumTitle) == album)
+        .singleOrNull;
+  }
+
   static String _normalizedAlbum(String value) {
     final album = value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
     return album == 'unknown album' ? '' : album;

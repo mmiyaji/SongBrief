@@ -401,7 +401,7 @@ void main() {
     ];
     container.read(supplementalHistoryProvider.notifier).ingest(rows);
     final unidentified = LibraryTrack(
-      id: 'now-playing',
+      id: 'now-playing:Same Title|Artist',
       title: 'Same Title',
       artist: 'Artist',
       albumTitle: 'Unknown Album',
@@ -410,15 +410,29 @@ void main() {
       skipCount: 0,
       isCloudItem: true,
     );
+    container
+        .read(outsideLibraryPlaysProvider.notifier)
+        .record(unidentified, at: DateTime(2026, 1, 18));
+    final visible = container.read(visibleOutsideLibraryPlaysProvider);
+    expect(
+      visible.map((row) => row.appleMusicStoreId).whereType<String>(),
+      unorderedEquals(['123', '456']),
+    );
+    expect(
+      visible
+          .where((row) => row.appleMusicStoreId != null)
+          .every((row) => row.playCount == 1),
+      isTrue,
+    );
     final catalog = container.read(outsideHistoryCounterCatalogProvider);
-    expect(catalog.matchPlaybackTrack(unidentified), isNull);
-    expect(catalog.matchPlaybackTrack(rows.first)?.id, '123');
-    expect(catalog.matchPlaybackTrack(rows.last)?.id, '456');
+    expect(catalog.matchSupplementalHistoryTrack(unidentified), isNull);
+    expect(catalog.matchSupplementalHistoryTrack(rows.first)?.id, '123');
+    expect(catalog.matchSupplementalHistoryTrack(rows.last)?.id, '456');
     final replay = projectSongReplayHistory(
       track: unidentified,
       history: SnapshotHistory.empty,
       events: container.read(supplementalHistoryProvider).calendarEvents,
-      resolvedAlias: catalog.matchPlaybackTrack(unidentified),
+      resolvedAlias: catalog.matchSupplementalHistoryTrack(unidentified),
     );
     expect(replay.exact, isEmpty);
   });

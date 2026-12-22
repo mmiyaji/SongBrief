@@ -30,6 +30,38 @@ DailyLibrarySnapshot snapshot(DateTime at, LibraryTrack track) =>
     );
 
 void main() {
+  test(
+    'synthetic id alone cannot establish a release or hide verified albums',
+    () {
+      LibraryTrack row(String album, {String? store}) => LibraryTrack(
+        id: 'now-playing:Shared title|Artist',
+        title: 'Shared title',
+        artist: 'Artist',
+        albumTitle: album,
+        appleMusicStoreId: store,
+        duration: const Duration(minutes: 3),
+        playCount: 1,
+        skipCount: 0,
+        isCloudItem: true,
+      );
+      final weak = row('Unknown Album');
+      final first = row('Album A', store: '123');
+      final second = row('Album B', store: '456');
+      expect(matchesSongReplayIdentity(weak, first), isFalse);
+      expect(matchesSongReplayIdentity(weak, second), isFalse);
+      expect(matchesSongReplayIdentity(row('Album A'), first), isTrue);
+      expect(matchesSongReplayIdentity(first, second), isFalse);
+      expect(
+        uniqueHistoryTracks([
+          weak,
+          first,
+          second,
+        ], preserveVerifiedReleases: true),
+        [weak, first, second],
+      );
+    },
+  );
+
   for (final (label, middle) in [
     (
       'selected row absent then returns',

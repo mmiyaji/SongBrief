@@ -1681,11 +1681,10 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
       });
     });
 
-    final overview = widget.isSupplemental
-        ? null
-        : ref.watch(
-            musicStatsControllerProvider.select((s) => s.value?.overview),
-          );
+    final currentOverview = ref.watch(
+      musicStatsControllerProvider.select((s) => s.value?.overview),
+    );
+    final overview = widget.isSupplemental ? null : currentOverview;
     final displayedTrack =
         (_followsPlayback && overview != null
             ? _playbackTrack(overview, ref.read(playbackControllerProvider))
@@ -1693,7 +1692,7 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
         overview?.trackById(_displayedTrack.id) ??
         _displayedTrack;
     final track = widget.isSupplemental
-        ? displayedTrack
+        ? _currentSelectedReplayTrack(ref, displayedTrack, currentOverview)
         : _withPlaybackCountFromHistory(
             overview,
             displayedTrack,
@@ -2850,7 +2849,9 @@ class _TrackDetailsPanel extends ConsumerWidget {
                         ko: '기록에서 확인한 재생 횟수',
                       )
                     : _t(context, 'Plays', '再生回数'),
-                value: isSupplemental
+                value: isSupplemental && track.playCount == 0
+                    ? _replayNotRecorded(context)
+                    : isSupplemental
                     ? _t(
                         context,
                         'At least $playCount',
