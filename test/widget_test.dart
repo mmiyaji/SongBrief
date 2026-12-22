@@ -799,6 +799,7 @@ void main() {
         isCloudItem: true,
       );
 
+      var knownHistoryCount = 6;
       final playback = _ChangingTrackPlaybackController();
       final libraryTrack = song('library-copy', '99', 10, skips: 4);
       await _pumpApp(
@@ -812,7 +813,12 @@ void main() {
         playbackControllerBuilder: () => playback,
         outsideLibraryPlaysBuilder: () => [
           song('other-catalog-id', '456', 27),
-          song('history-id', '123', 6, lastPlayed: DateTime(2026, 12, 20)),
+          song(
+            'history-id',
+            '123',
+            knownHistoryCount,
+            lastPlayed: DateTime(2026, 12, 20),
+          ),
           song('native-zero-history', '789', 0),
         ],
       );
@@ -870,9 +876,20 @@ void main() {
       await tester.tap(find.byTooltip('Show current track details'));
       await tester.pumpAndSettle();
       expect(inSheet('6 plays'), findsOneWidget);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byTooltip('Show current track details')),
+        listen: false,
+      );
+      knownHistoryCount = 7;
+      container.invalidate(visibleOutsideLibraryPlaysProvider);
+      await tester.pumpAndSettle();
+      expect(inSheet('7 plays'), findsOneWidget);
+      expect(inSheet('6 plays'), findsNothing);
+      expect(inSheet('None'), findsOneWidget);
+      expect(find.text('7 plays'), findsNWidgets(2));
       playback.emit(song('player-id', '999', 0));
       await tester.pumpAndSettle();
-      expect(inSheet('6 plays'), findsNothing);
+      expect(inSheet('7 plays'), findsNothing);
       expect(inSheet('0 plays'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
