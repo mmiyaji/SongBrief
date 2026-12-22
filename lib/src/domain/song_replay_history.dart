@@ -1,0 +1,168 @@
+import 'library_snapshot.dart';
+import 'library_track.dart';
+import 'listening_activity.dart';
+import 'supplemental_listening_history.dart';
+
+class SongHistoryInterval {
+  const SongHistoryInterval(
+    this.start,
+    this.end,
+    this.undatedPlays,
+    this.nativePlays,
+  );
+  final DateTime start;
+  final DateTime end;
+  final int undatedPlays;
+  final int nativePlays;
+}
+
+class SongReplayHistory {
+  const SongReplayHistory(this.exact, this.observed, this.intervals);
+  final List<SupplementalListeningEvent> exact;
+  final List<SupplementalListeningEvent> observed;
+  final List<SongHistoryInterval> intervals;
+
+  /// Missing evidence is null, not zero. A zero requires uninterrupted
+  /// native zero-count coverage across the entire bucket.
+  int? countFor(DateTime start, DateTime end) {
+    final count = exact
+        .where(
+          (event) =>
+              !event.playedAt.isBefore(start) && event.playedAt.isBefore(end),
+        )
+        .length;
+    if (count > 0) return count;
+    var coveredThrough = start;
+    for (final interval in intervals) {
+      if (interval.nativePlays != 0 || interval.end.isBefore(coveredThrough)) {
+        continue;
+      }
+      if (interval.start.isAfter(coveredThrough)) return null;
+      if (interval.end.isAfter(coveredThrough)) coveredThrough = interval.end;
+      if (!coveredThrough.isBefore(end)) return 0;
+    }
+    return null;
+  }
+}
+
+bool matchesSongReplayIdentity(LibraryTrack track, LibraryTrack candidate) {
+  final id = validAppleMusicCatalogId(track.appleMusicStoreId);
+  final otherId = validAppleMusicCatalogId(candidate.appleMusicStoreId);
+  if (id != null && otherId != null && id != otherId) return false;
+  // Distinct copies in the library must not be folded into one timeline.
+  return track.id == candidate.id || (id != null && id == otherId);
+}
+
+SongReplayHistory projectSongReplayHistory({
+  required LibraryTrack track,
+  required SnapshotHistory history,
+  required List<SupplementalListeningEvent> events,
+  Set<String> inLibraryCopies = const {},
+}) {
+  final exact = <int, SupplementalListeningEvent>{};
+  final observed = <int, SupplementalListeningEvent>{};
+  for (final event in events) {
+    if (!matchesSongReplayIdentity(track, event.track)) continue;
+    // Identical catalog IDs can refer to independent copies in the library.
+    // Do not assign a catalog-only alias to either copy without a unique row.
+    if (event.track.id != track.id && inLibraryCopies.length > 1) continue;
+    (event.isObservation ? observed : exact).putIfAbsent(
+      event.playedAt.microsecondsSinceEpoch,
+      () => event,
+    );
+  }
+  final lastPlayed = track.lastPlayedAt;
+  if (lastPlayed != null && !track.lastPlayedAtIsObservation) {
+    exact.putIfAbsent(
+      lastPlayed.microsecondsSinceEpoch,
+      () => SupplementalListeningEvent(track: track, playedAt: lastPlayed),
+    );
+  }
+  final nativeSnapshots = [
+    for (final source in history.snapshots)
+      DailyLibrarySnapshot(
+        dateKey: source.dateKey,
+        capturedAt: source.capturedAt,
+        source: source.source,
+        trackCount: source.trackCount,
+        totalPlayCount: source.totalPlayCount,
+        totalSkipCount: source.totalSkipCount,
+        totalListeningSeconds: source.totalListeningSeconds,
+        filterSignature: source.filterSignature,
+        tracks: source.tracks
+            .where((counter) => counter.id == track.id)
+            .toList(growable: false),
+      ),
+  ];
+  // Every retained native last-play timestamp is evidence of one play,
+  // regardless of how many consecutive snapshots repeat it.
+  for (final snapshot in nativeSnapshots) {
+    for (final counter in snapshot.tracks) {
+      final time = counter.lastPlayedAt;
+      if (time == null || time.isAfter(snapshot.capturedAt)) continue;
+      exact.putIfAbsent(
+        time.microsecondsSinceEpoch,
+        () => SupplementalListeningEvent(track: track, playedAt: time),
+      );
+    }
+  }
+  final exactEvents = exact.values.toList()
+    ..sort((a, b) => a.playedAt.compareTo(b.playedAt));
+  // The per-song projection only lets an exact date consume a count from
+  // that exact library ID. Observation days remain a separate evidence row.
+  final nativeEvents = exactEvents
+      .map(
+        (event) =>
+            SupplementalListeningEvent(track: track, playedAt: event.playedAt),
+      )
+      .toList(growable: false);
+  final nativeHistory = SnapshotHistory(snapshots: nativeSnapshots);
+  final coverage = projectListeningEvents(
+    history: nativeHistory,
+    events: nativeEvents,
+    dailyOnly: false,
+  );
+  final covered = <DateTime, int>{};
+  for (final entry in coverage.coveredExactEvents) {
+    if (entry.nativeTrackId != track.id) continue;
+    covered.update(entry.nativeCapturedAt, (n) => n + 1, ifAbsent: () => 1);
+  }
+  final ranges = <SongHistoryInterval>[];
+  for (var i = 1; i < nativeSnapshots.length; i++) {
+    final previous = nativeSnapshots[i - 1];
+    final current = nativeSnapshots[i];
+    if (previous.tracks.length != 1 ||
+        current.tracks.length != 1 ||
+        !current.capturedAt.isAfter(previous.capturedAt)) {
+      continue;
+    }
+    final delta = listeningActivityDelta(previous: previous, current: current);
+    if (delta == null) continue;
+    final change =
+        current.tracks.single.playCount - previous.tracks.single.playCount;
+    if (change < 0) continue; // A reset invalidates zero-count proof.
+    final remaining = (change - (covered[current.capturedAt] ?? 0)).clamp(
+      0,
+      change,
+    );
+    ranges.add(
+      SongHistoryInterval(
+        previous.capturedAt,
+        current.capturedAt,
+        remaining,
+        change,
+      ),
+    );
+  }
+  final observations =
+      observed.entries
+          .where((entry) => !exact.containsKey(entry.key))
+          .map((entry) => entry.value)
+          .toList()
+        ..sort((a, b) => a.playedAt.compareTo(b.playedAt));
+  return SongReplayHistory(
+    List.unmodifiable(exactEvents),
+    List.unmodifiable(observations),
+    List.unmodifiable(ranges),
+  );
+}

@@ -42,10 +42,15 @@ class ListeningEventProjection {
   const ListeningEventProjection({
     required this.uncoveredEvents,
     required this.relocations,
+    this.coveredExactEvents = const [],
   });
 
   final List<SupplementalListeningEvent> uncoveredEvents;
   final List<ListeningEventRelocation> relocations;
+
+  /// All dated events consumed by a native interval, including events whose
+  /// day already matches its closing snapshot.
+  final List<ListeningEventRelocation> coveredExactEvents;
 }
 
 class ListeningEventRelocation {
@@ -84,6 +89,7 @@ ListeningEventProjection projectListeningEvents({
   final uncovered = <SupplementalListeningEvent>[];
   final coveredKeys = <String>{};
   final relocations = <ListeningEventRelocation>[];
+  final coveredExactEvents = <ListeningEventRelocation>[];
   var eventIndex = 0;
 
   for (var i = 1; i < history.snapshots.length; i++) {
@@ -144,15 +150,16 @@ ListeningEventProjection projectListeningEvents({
         coveredKeys.add(_eventKey(event));
         budget.remaining -= 1;
         remainingTotal -= 1;
-        if (!event.isObservation &&
-            !_sameLocalDay(event.playedAt, current.capturedAt)) {
-          relocations.add(
-            ListeningEventRelocation(
-              event: event,
-              nativeCapturedAt: current.capturedAt,
-              nativeTrackId: budget.track.id,
-            ),
+        if (!event.isObservation) {
+          final coverage = ListeningEventRelocation(
+            event: event,
+            nativeCapturedAt: current.capturedAt,
+            nativeTrackId: budget.track.id,
           );
+          coveredExactEvents.add(coverage);
+          if (!_sameLocalDay(event.playedAt, current.capturedAt)) {
+            relocations.add(coverage);
+          }
         }
       } else {
         uncovered.add(event);
@@ -173,6 +180,7 @@ ListeningEventProjection projectListeningEvents({
   return ListeningEventProjection(
     uncoveredEvents: List.unmodifiable(result),
     relocations: List.unmodifiable(relocations),
+    coveredExactEvents: List.unmodifiable(coveredExactEvents),
   );
 }
 
