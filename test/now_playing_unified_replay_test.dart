@@ -189,7 +189,6 @@ void main() {
       await tester.tap(control);
       await tester.pumpAndSettle();
       expect(outline, date == played ? findsOneWidget : findsNothing);
-      expect(guide, date == played ? findsNothing : findsOneWidget);
       expect(marker, findsOneWidget);
       expect(find.descendant(of: control, matching: marker), findsOneWidget);
       final semantics = tester.widget<Semantics>(
@@ -245,6 +244,10 @@ void main() {
     );
     expect(tester.getSize(zeroBar).height, 3);
 
+    expect(
+      tester.getTopLeft(marker).dy,
+      greaterThan(tester.getBottomLeft(zeroBar).dy),
+    );
     await select(missing);
     expect(count('Not recorded'), findsOneWidget);
     final missingBar = scope(
@@ -253,6 +256,11 @@ void main() {
       ),
     );
     expect(tester.getSize(missingBar).height, 1);
+
+    expect(
+      tester.getTopLeft(marker).dy,
+      greaterThan(tester.getBottomLeft(missingBar).dy),
+    );
 
     player.show(_first.copyWith(playCount: 50));
     await tester.pumpAndSettle();
@@ -283,6 +291,66 @@ void main() {
       findsNothing,
       reason: 'returning to the prior song starts unselected',
     );
+  });
+
+  testWidgets('year detail marks zero and missing under the data baseline', (
+    tester,
+  ) async {
+    await _pump(tester, const Size(1194, 834));
+    final section = await _reveal(tester);
+    final button = find.descendant(
+      of: section,
+      matching: find.text('View all'),
+    );
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    final page = find.byKey(const ValueKey('song-replay-page'));
+    Finder inside(Finder match) => find.descendant(of: page, matching: match);
+    Future<void> tap(Finder control) async {
+      await tester.ensureVisible(control);
+      await tester.pumpAndSettle();
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+    }
+
+    var displayedYear = _at(0).year;
+    for (final (offset, expected) in [
+      (-3, 'Recorded plays  0'),
+      (-6, 'Not recorded'),
+    ]) {
+      final target = DateTime(_fixtureNow.year, _fixtureNow.month + offset);
+      while (displayedYear > target.year) {
+        await tap(inside(find.byTooltip('Previous period')));
+        displayedYear--;
+      }
+      final month = inside(
+        find.byKey(
+          ValueKey('song-replay-month-${target.year}-${target.month}'),
+        ),
+      );
+      await tap(month);
+      final marker = find.descendant(
+        of: month,
+        matching: find.byKey(const ValueKey('song-replay-selected-marker')),
+      );
+      expect(marker, findsOneWidget);
+      expect(
+        inside(find.byKey(const ValueKey('song-replay-selected-outline'))),
+        findsNothing,
+      );
+      final readout = inside(
+        find.byKey(const ValueKey('song-replay-month-readout')),
+      );
+      expect(
+        find.descendant(
+          of: readout,
+          matching: find.textContaining(expected, findRichText: true),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('sample trend uses only seeded counts and respects recording', (

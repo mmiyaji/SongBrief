@@ -1183,7 +1183,7 @@ class _SelectableReplayMonthsState extends State<_SelectableReplayMonths> {
           placeholder
         else
           SizedBox(
-            height: 48,
+            height: 48 + _ReplayPlotSelection.markerHeight,
             child: Row(
               children: [
                 for (final (month, count) in widget.months)
@@ -1230,71 +1230,62 @@ class _SelectableReplayMonthsState extends State<_SelectableReplayMonths> {
   }
 }
 
-/// A marker and outline identify the selected bin independently of its
-/// height. In particular, the accent never turns an unknown or zero into
-/// what looks like a full-height play-count bar.
+/// The marker sits below the data baseline, never at a height interpretable
+/// as a play count. A nonzero bin also gets its outlined plot selection.
 class _ReplayPlotSelection extends StatelessWidget {
   const _ReplayPlotSelection({
     required this.selected,
     required this.hasPlays,
     required this.child,
+    this.reserveMarker = true,
   });
+
+  static const markerHeight = 8.0;
 
   final bool selected;
   final bool hasPlays;
+  final bool reserveMarker;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    if (!selected) return child;
+    if (!reserveMarker) return child;
     final colors = Theme.of(context).colorScheme;
-    return Stack(
-      fit: StackFit.expand,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!hasPlays)
-          Center(
-            child: IgnorePointer(
-              child: SizedBox(
-                key: const ValueKey('song-replay-selected-guide'),
-                width: 1,
-                height: double.infinity,
-                child: ColoredBox(color: colors.primary.withValues(alpha: .36)),
-              ),
-            ),
-          ),
-        if (hasPlays)
-          ColoredBox(color: colors.primary.withValues(alpha: .08), child: child)
-        else
-          child,
-        if (hasPlays)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                key: const ValueKey('song-replay-selected-outline'),
-                decoration: BoxDecoration(
-                  border: Border.all(color: colors.primary, width: 1.3),
-                  borderRadius: BorderRadius.circular(5),
-                ),
-              ),
-            ),
-          ),
-        Align(
-          alignment: Alignment.topCenter,
-          child: IgnorePointer(
-            child: ExcludeSemantics(
-              child: Container(
-                key: const ValueKey('song-replay-selected-marker'),
-                width: 7,
-                height: 7,
-                margin: const EdgeInsets.only(top: 3),
-                decoration: BoxDecoration(
-                  color: colors.primary,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: colors.surface, width: 1),
-                ),
-              ),
-            ),
-          ),
+        Expanded(
+          child: selected && hasPlays
+              ? DecoratedBox(
+                  key: const ValueKey('song-replay-selected-outline'),
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: colors.primary, width: 1.3),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: ColoredBox(
+                    color: colors.primary.withValues(alpha: .08),
+                    child: child,
+                  ),
+                )
+              : child,
+        ),
+        SizedBox(
+          height: markerHeight,
+          child: selected
+              ? Center(
+                  child: ExcludeSemantics(
+                    child: DecoratedBox(
+                      key: const ValueKey('song-replay-selected-marker'),
+                      decoration: BoxDecoration(
+                        color: colors.primary,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const SizedBox.square(dimension: 5),
+                    ),
+                  ),
+                )
+              : null,
         ),
       ],
     );

@@ -771,11 +771,17 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                           child: Column(
                                             children: [
                                               SizedBox(
-                                                height: plotHeight,
+                                                height:
+                                                    plotHeight +
+                                                    (annual
+                                                        ? 0
+                                                        : _ReplayPlotSelection
+                                                              .markerHeight),
                                                 child: _ReplayPlotSelection(
                                                   selected:
                                                       selectedMonth == date,
                                                   hasPlays: (count ?? 0) > 0,
+                                                  reserveMarker: !annual,
                                                   child: Align(
                                                     alignment:
                                                         Alignment.bottomCenter,
