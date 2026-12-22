@@ -254,6 +254,13 @@ void main() {
             scrollable: find.byType(Scrollable).first,
           );
         }
+        // The entry can be rendered before the deferred projection finishes.
+        // Measure warm opens only after the initial known result is visible.
+        final march = find.byKey(const ValueKey('song-replay-month-2026-3-1'));
+        for (var frame = 0; frame < 120 && march.evaluate().isEmpty; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(march, findsOneWidget);
         final coldCounters = counters.reads;
         final coldMilliseconds = coldStart.elapsedMilliseconds;
         final methodsAfterWarm = List<String>.of(readsOnPlatform);

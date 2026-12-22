@@ -38,6 +38,40 @@ final _replayCatalogCopies = Expando<Map<String, Set<String>>>(
 
 const _emptyReplayHistory = SongReplayHistory([], [], []);
 
+// Wait through a rendered frame, not a timer that can outlive the route.
+class _ReplayFrameWorker {
+  int? _frame;
+  Completer<void>? _waiting;
+  bool _closed = false;
+
+  Future<void> yieldWork() {
+    if (_closed) return Future<void>.value();
+    final active = _waiting;
+    if (active != null) return active.future;
+    final waiting = _waiting = Completer<void>();
+    final binding = WidgetsBinding.instance;
+    _frame = binding.scheduleFrameCallback((_) {
+      _frame = null;
+      binding.addPostFrameCallback((_) {
+        if (_waiting != waiting) return;
+        _waiting = null;
+        waiting.complete();
+      });
+    });
+    return waiting.future;
+  }
+
+  void close() {
+    _closed = true;
+    final frame = _frame;
+    if (frame != null) WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
+    _frame = null;
+    final active = _waiting;
+    _waiting = null;
+    active?.complete();
+  }
+}
+
 class _SongReplayProjectionCache {
   _SongReplayProjectionCache(this.overview, this.history, this.ledger);
 
@@ -47,8 +81,12 @@ class _SongReplayProjectionCache {
   final _recent = <_ReplayIdentity, SongReplayHistory>{};
   Future<void>? _sourcePreparation;
   bool _current = true;
+  final _sourceWork = _ReplayFrameWorker();
 
-  void dispose() => _current = false;
+  void dispose() {
+    _current = false;
+    _sourceWork.close();
+  }
 
   SongReplayHistory? ready(_ReplayIdentity key) {
     final result = _recent.remove(key);
@@ -68,7 +106,7 @@ class _SongReplayProjectionCache {
         final id = validAppleMusicCatalogId(track.appleMusicStoreId);
         if (id != null) (index[id] ??= <String>{}).add(track.id);
         if ((++visited & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
-          await Future<void>.delayed(Duration.zero);
+          await _sourceWork.yieldWork();
           if (!_current) return;
           budget.reset();
         }
@@ -76,12 +114,17 @@ class _SongReplayProjectionCache {
       _replayCatalogCopies[library] ??= index;
     }
     if (!_current || library?.isDemo == true) return;
-    await prepareLegacyReplayCounters(history, isCurrent: () => _current);
+    await prepareLegacyReplayCounters(
+      history,
+      isCurrent: () => _current,
+      yieldWork: _sourceWork.yieldWork,
+    );
   }
 
   Future<SongReplayHistory> load(
     _ReplaySelection selection,
     bool Function() requested,
+    Future<void> Function() yieldWork,
   ) async {
     bool isCurrent() => _current && requested();
     if (!isCurrent()) return _emptyReplayHistory;
@@ -102,6 +145,7 @@ class _SongReplayProjectionCache {
             (candidate) =>
                 matchesSongReplayIdentity(selection.track, candidate),
             isCurrent: isCurrent,
+            yieldWork: yieldWork,
           );
     if (!isCurrent()) return _emptyReplayHistory;
     final projection = projectSongReplayHistory(
@@ -143,11 +187,14 @@ final _songReplayHistoryProvider = FutureProvider.autoDispose
       if (ready != null) return ready;
       // Cold work begins only after this route can present its first frame.
       // The keyed provider deduplicates the chart and last-played consumers.
+      final work = _ReplayFrameWorker();
+      ref.onDispose(work.close);
       final paint = WidgetsBinding.instance.endOfFrame;
       return paint.then((_) async {
-        await Future<void>.delayed(Duration.zero);
         if (!ref.mounted) return _emptyReplayHistory;
-        return cache.load(selection, () => ref.mounted);
+        await work.yieldWork();
+        if (!ref.mounted) return _emptyReplayHistory;
+        return cache.load(selection, () => ref.mounted, work.yieldWork);
       });
     });
 

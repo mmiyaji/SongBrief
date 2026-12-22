@@ -65,6 +65,7 @@ final _replayUnsortedCounters =
 Future<void> prepareLegacyReplayCounters(
   SnapshotHistory history, {
   required bool Function() isCurrent,
+  required Future<void> Function() yieldWork,
 }) async {
   final budget = Stopwatch()..start();
   for (final snapshot in history.snapshots) {

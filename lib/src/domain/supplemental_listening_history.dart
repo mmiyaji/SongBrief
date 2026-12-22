@@ -112,13 +112,14 @@ class SupplementalListeningHistory {
   Future<List<SupplementalListeningEvent>> replayEventsMatching(
     bool Function(LibraryTrack) matches, {
     required bool Function() isCurrent,
+    required Future<void> Function() yieldWork,
   }) async {
     final result = <SupplementalListeningEvent>[];
     final budget = Stopwatch()..start();
     var work = 0;
     for (final entry in _entries) {
       if ((++work & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
-        await Future<void>.delayed(Duration.zero);
+        await yieldWork();
         if (!isCurrent()) return const [];
         budget.reset();
       }
@@ -148,7 +149,7 @@ class SupplementalListeningHistory {
           ),
         );
         if ((++work & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
-          await Future<void>.delayed(Duration.zero);
+          await yieldWork();
           if (!isCurrent()) return const [];
           budget.reset();
         }
