@@ -771,6 +771,113 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Now Playing and the mini-player sheet agree on current playback counts',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+
+      LibraryTrack song(
+        String id,
+        String storeId,
+        int plays, {
+        int skips = 0,
+        DateTime? lastPlayed,
+      }) => LibraryTrack(
+        id: id,
+        title: "Driver's High",
+        artist: "L'Arc-en-Ciel",
+        albumTitle: "Driver's High - Single",
+        appleMusicStoreId: storeId,
+        duration: const Duration(minutes: 4),
+        playCount: plays,
+        skipCount: skips,
+        lastPlayedAt: lastPlayed,
+        isCloudItem: true,
+      );
+
+      final playback = _ChangingTrackPlaybackController();
+      final libraryTrack = song('library-copy', '99', 10, skips: 4);
+      await _pumpApp(
+        tester,
+        AppLanguage.english,
+        statsState: MusicStatsState(
+          authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+          overview: LibraryOverview.fromTracks([libraryTrack], isDemo: false),
+          snapshotHistory: SnapshotHistory.empty,
+        ),
+        playbackControllerBuilder: () => playback,
+        outsideLibraryPlaysBuilder: () => [
+          song('other-catalog-id', '456', 27),
+          song('history-id', '123', 6, lastPlayed: DateTime(2026, 12, 20)),
+          song('native-zero-history', '789', 0),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      final sheet = find.byType(BottomSheet);
+      Finder inSheet(String text) =>
+          find.descendant(of: sheet, matching: find.text(text));
+      Future<void> assertCounts(
+        LibraryTrack track,
+        int plays,
+        int skips,
+      ) async {
+        playback.emit(track);
+        await tester.pumpAndSettle();
+        final playText = '$plays plays';
+        final skipText = '$skips skips';
+        expect(find.text(playText), findsOneWidget);
+        expect(find.text(skipText), findsOneWidget);
+        await tester.tap(find.byTooltip('Show current track details'));
+        await tester.pumpAndSettle();
+        expect(inSheet(playText), findsOneWidget);
+        expect(inSheet(skipText), findsOneWidget);
+        if (track.lastPlayedAt == null) {
+          expect(inSheet('None'), findsOneWidget);
+        } else {
+          expect(inSheet('None'), findsNothing);
+          expect(
+            find.descendant(of: sheet, matching: find.textContaining('2026')),
+            findsOneWidget,
+          );
+        }
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+
+      await assertCounts(song('player-id', '123', 0), 6, 0);
+      await assertCounts(song('player-id', '123', 3, skips: 2), 6, 2);
+      await assertCounts(
+        song(
+          'player-id',
+          '789',
+          8,
+          skips: 2,
+          lastPlayed: DateTime(2026, 12, 21),
+        ),
+        8,
+        2,
+      );
+      await assertCounts(song('player-id', '999', 0), 0, 0);
+      await assertCounts(song('player-id', '99', 0), 10, 4);
+
+      playback.emit(song('player-id', '123', 0));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Show current track details'));
+      await tester.pumpAndSettle();
+      expect(inSheet('6 plays'), findsOneWidget);
+      playback.emit(song('player-id', '999', 0));
+      await tester.pumpAndSettle();
+      expect(inSheet('6 plays'), findsNothing);
+      expect(inSheet('0 plays'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('opens trend calculation details from the info button', (
     tester,
   ) async {
@@ -1801,10 +1908,15 @@ Future<void> _pumpApp(
   SnapshotRefreshDiagnostics? snapshotRefreshDiagnostics,
   bool? detailedLoggingEnabled,
   List<LibraryTrack> Function()? recentTracksBuilder,
+  List<LibraryTrack> Function()? outsideLibraryPlaysBuilder,
 }) {
   return tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (outsideLibraryPlaysBuilder != null)
+          visibleOutsideLibraryPlaysProvider.overrideWith(
+            (ref) => outsideLibraryPlaysBuilder(),
+          ),
         if (recentTracksBuilder != null)
           recentListeningTracksProvider.overrideWith(
             (ref) => recentTracksBuilder(),

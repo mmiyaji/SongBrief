@@ -58,17 +58,11 @@ class _NowPlayingSection extends ConsumerWidget {
         : ref.watch(visibleOutsideLibraryPlaysProvider);
     final displayedTrack =
         activeTrack ?? overview.latestTrack ?? outsideLibraryPlays.firstOrNull;
-    final supplementalTrack = displayedTrack == null
-        ? null
-        : outsideLibraryPlays
-              .where((candidate) => sameHistoryTrack(candidate, displayedTrack))
-              .firstOrNull;
-    final track =
-        displayedTrack != null &&
-            _isOutsideLibrary(overview, displayedTrack) &&
-            supplementalTrack != null
-        ? displayedTrack.copyWith(playCount: supplementalTrack.playCount)
-        : displayedTrack;
+    final track = _withPlaybackCountFromHistory(
+      overview,
+      displayedTrack,
+      outsideLibraryPlays,
+    );
 
     if (track == null) {
       return _panels([
@@ -1688,12 +1682,22 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
         : ref.watch(
             musicStatsControllerProvider.select((s) => s.value?.overview),
           );
-    final track =
+    final displayedTrack =
         (_followsPlayback && overview != null
             ? _playbackTrack(overview, ref.read(playbackControllerProvider))
             : null) ??
         overview?.trackById(_displayedTrack.id) ??
         _displayedTrack;
+    final track = widget.isSupplemental
+        ? displayedTrack
+        : _withPlaybackCountFromHistory(
+            overview,
+            displayedTrack,
+            overview?.isDemo == true ||
+                    overview?.trackById(displayedTrack.id) != null
+                ? const []
+                : ref.watch(visibleOutsideLibraryPlaysProvider),
+          )!;
     final theme = Theme.of(context);
     final artwork = ref.watch(trackArtworkProvider(track.id));
     final height = MediaQuery.sizeOf(context).height;

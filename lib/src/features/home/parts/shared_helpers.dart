@@ -3378,6 +3378,57 @@ LibraryTrack? _playbackTrack(LibraryOverview overview, PlaybackState playback) {
   return matchPlaybackInOverview(overview, nowPlaying) ?? nowPlaying;
 }
 
+/// Resolve only the displayed count, without rewriting library or history.
+LibraryTrack? _withPlaybackCountFromHistory(
+  LibraryOverview? overview,
+  LibraryTrack? track,
+  List<LibraryTrack> history,
+) {
+  if (track == null ||
+      overview?.isDemo == true ||
+      overview?.trackById(track.id) != null) {
+    return track;
+  }
+  final storeId = validAppleMusicCatalogId(track.appleMusicStoreId);
+  final matchingIdentity = history.where((candidate) {
+    final candidateStoreId = validAppleMusicCatalogId(
+      candidate.appleMusicStoreId,
+    );
+    if (storeId != null && candidateStoreId != null) {
+      return storeId == candidateStoreId;
+    }
+    return track.id == candidate.id;
+  }).firstOrNull;
+  String knownAlbum(LibraryTrack row) {
+    final album = row.albumTitle.trim().toLowerCase().replaceAll(
+      RegExp(r'\s+'),
+      ' ',
+    );
+    return album == 'unknown album' ? '' : album;
+  }
+
+  final album = knownAlbum(track);
+  final match =
+      matchingIdentity ??
+      (album.isEmpty
+          ? null
+          : history.where((candidate) {
+              if (storeId != null &&
+                  validAppleMusicCatalogId(candidate.appleMusicStoreId) !=
+                      null) {
+                return false;
+              }
+              return knownAlbum(candidate) == album &&
+                  sameHistoryTrack(candidate, track);
+            }).singleOrNull);
+  // Native and local counts can overlap. An unknown/zero history row must not
+  // erase a native count, and the same plays must never be added twice.
+  final historyCount = match?.playCount ?? 0;
+  return historyCount > track.playCount
+      ? track.copyWith(playCount: historyCount)
+      : track;
+}
+
 /// Whether [track] is outside the Music library, so its plays are not counted.
 bool _isOutsideLibrary(LibraryOverview overview, LibraryTrack track) =>
     !overview.isDemo && overview.trackById(track.id) == null;
