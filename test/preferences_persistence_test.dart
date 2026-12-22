@@ -6,16 +6,26 @@ import 'package:songbrief/src/settings/app_preferences.dart';
 import 'package:songbrief/src/theme/app_theme.dart';
 
 void main() {
-  test('uses system appearance by default', () async {
+  test('uses Prism and Dark by default without saving the fallback', () async {
     SharedPreferences.setMockInitialValues({});
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
+    expect(container.read(themeStyleProvider), SongBriefThemeStyle.prism);
     expect(
       container.read(themeBrightnessProvider),
-      SongBriefThemeBrightness.system,
+      SongBriefThemeBrightness.dark,
     );
     expect(container.read(appLanguageProvider), AppLanguage.system);
+    await _drainPreferenceRestore();
+    expect(container.read(themeStyleProvider), SongBriefThemeStyle.prism);
+    expect(
+      container.read(themeBrightnessProvider),
+      SongBriefThemeBrightness.dark,
+    );
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('songbrief_theme_style_v1'), isNull);
+    expect(preferences.getString('songbrief_theme_brightness_v1'), isNull);
   });
 
   test('restores saved theme and language preferences', () async {
@@ -38,6 +48,24 @@ void main() {
       SongBriefThemeBrightness.light,
     );
     expect(container.read(appLanguageProvider), AppLanguage.japanese);
+  });
+
+  test('keeps explicitly chosen Mono and System on upgrade', () async {
+    SharedPreferences.setMockInitialValues({
+      'songbrief_theme_style_v1': 'mono',
+      'songbrief_theme_brightness_v1': 'system',
+    });
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(themeStyleProvider);
+    container.read(themeBrightnessProvider);
+    await _drainPreferenceRestore();
+
+    expect(container.read(themeStyleProvider), SongBriefThemeStyle.mono);
+    expect(
+      container.read(themeBrightnessProvider),
+      SongBriefThemeBrightness.system,
+    );
   });
 
   test('saves theme and language preferences', () async {

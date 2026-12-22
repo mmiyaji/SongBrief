@@ -59,7 +59,7 @@ class ThemeStyleController extends Notifier<SongBriefThemeStyle> {
   @override
   SongBriefThemeStyle build() {
     _restore();
-    return SongBriefThemeStyle.mono;
+    return SongBriefThemeStyle.prism;
   }
 
   void setStyle(SongBriefThemeStyle style) {
@@ -96,7 +96,7 @@ class ThemeBrightnessController extends Notifier<SongBriefThemeBrightness> {
   @override
   SongBriefThemeBrightness build() {
     _restore();
-    return SongBriefThemeBrightness.system;
+    return SongBriefThemeBrightness.dark;
   }
 
   void setBrightness(SongBriefThemeBrightness brightness) {

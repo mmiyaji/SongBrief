@@ -1708,8 +1708,14 @@ void main() {
 
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
-      ThemeMode.system,
+      ThemeMode.dark,
     );
+
+    final defaultTheme = tester
+        .widget<MaterialApp>(find.byType(MaterialApp))
+        .darkTheme!;
+    expect(defaultTheme.colorScheme.primary, const Color(0xFF4DECC7));
+    expect(defaultTheme.colorScheme.surface, const Color(0xFF040708));
 
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
