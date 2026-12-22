@@ -1717,6 +1717,18 @@ void main() {
     expect(defaultTheme.colorScheme.primary, const Color(0xFF4DECC7));
     expect(defaultTheme.colorScheme.surface, const Color(0xFF040708));
 
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    ThemeData activeTheme() =>
+        Theme.of(tester.element(find.byType(Scaffold).first));
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(activeTheme().brightness, Brightness.dark);
+    expect(activeTheme().colorScheme.primary, const Color(0xFF4DECC7));
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpAndSettle();
+    expect(activeTheme().brightness, Brightness.light);
+    expect(activeTheme().colorScheme.primary, const Color(0xFF006E5F));
+
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
