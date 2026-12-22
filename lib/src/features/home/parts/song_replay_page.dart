@@ -19,20 +19,23 @@ class _SongReplayPage extends ConsumerStatefulWidget {
 
 class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
   _ReplayPeriod _period = _ReplayPeriod.year;
-  DateTime _anchor = DateTime.now();
+  DateTime? _anchor;
   int? _day;
-  bool _initialised = false;
+  int _recordPage = 0;
+  static const _recordsPerPage = 24;
 
   void _openMonth(DateTime month) => setState(() {
     _anchor = month;
     _period = _ReplayPeriod.month;
     _day = null;
+    _recordPage = 0;
   });
 
   void _openYear(int year) => setState(() {
     _anchor = DateTime(year, 1);
     _period = _ReplayPeriod.year;
     _day = null;
+    _recordPage = 0;
   });
 
   Future<void> _choosePeriod(
@@ -93,9 +96,9 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     );
     if (!mounted || chosen == null) return;
     setState(() {
-      _initialised = true;
       _anchor = chosen;
       _day = null;
+      _recordPage = 0;
     });
   }
 
@@ -133,14 +136,20 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
       ],
     ]..sort();
     final first = evidenceDates.firstOrNull ?? now;
-    if (!_initialised && replay.asData != null) {
-      _initialised = true;
-      _anchor = history.exact.lastOrNull?.playedAt.toLocal() ?? now;
-      if (_anchor.isAfter(now)) _anchor = now;
-    }
+    // Follow restored evidence until the user chooses a date.
+    final suggested =
+        history.exact.lastOrNull?.playedAt.toLocal() ??
+        evidenceDates.lastOrNull ??
+        now;
+    final anchor = _anchor ?? (suggested.isAfter(now) ? now : suggested);
     final lowerYear = math.min(math.max(1900, first.year), now.year);
-    final effectiveYear = _anchor.year.clamp(lowerYear, now.year);
-    final effectiveMonth = DateTime(effectiveYear, _anchor.month);
+    final effectiveYear = anchor.year.clamp(lowerYear, now.year);
+    final effectiveMonth = DateTime(
+      effectiveYear,
+      effectiveYear == now.year
+          ? math.min(anchor.month, now.month)
+          : anchor.month,
+    );
     final periodStart = _period == _ReplayPeriod.month
         ? effectiveMonth
         : DateTime(effectiveYear);
@@ -443,6 +452,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                               onSelectionChanged: (selection) => setState(() {
                                 _period = selection.single;
                                 _day = null;
+                                _recordPage = 0;
                               }),
                             ),
                             if (_period != _ReplayPeriod.all) ...[
@@ -460,9 +470,9 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                     onPressed: !canMove(-1)
                                         ? null
                                         : () => setState(() {
-                                            _initialised = true;
                                             _anchor = offset(-1);
                                             _day = null;
+                                            _recordPage = 0;
                                           }),
                                     icon: const Icon(Icons.chevron_left),
                                   ),
@@ -511,9 +521,9 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                     onPressed: !canMove(1)
                                         ? null
                                         : () => setState(() {
-                                            _initialised = true;
                                             _anchor = offset(1);
                                             _day = null;
+                                            _recordPage = 0;
                                           }),
                                     icon: const Icon(Icons.chevron_right),
                                   ),
@@ -638,6 +648,8 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
         : null;
     void drill(DateTime date) =>
         annual ? _openYear(date.year) : _openMonth(date);
+    final now = DateTime.now();
+    final latestMonth = DateTime(now.year, now.month);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -734,7 +746,10 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                           date,
                                         ),
                                       ),
-                                      onTap: () => drill(date),
+                                      onTap:
+                                          !annual && date.isAfter(latestMonth)
+                                          ? null
+                                          : () => drill(date),
                                       borderRadius: BorderRadius.circular(5),
                                       child: Column(
                                         children: [
@@ -932,6 +947,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
         ),
       ],
     );
+    final page = _pageFor(selectedEntries.length);
     final dayRecords = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -941,10 +957,14 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                 .format(DateTime(month.year, month.month, selectedDay)),
             style: text.titleMedium,
           ),
-        if (selectedEntries.isNotEmpty)
-          for (final event in selectedEntries.reversed)
-            _eventRow(context, event, showDate: selectedEntries.length == 1)
-        else if (selectedDay != null && observedDays.contains(selectedDay))
+        if (selectedEntries.isNotEmpty) ...[
+          if (page.$2 > 1) _recordPager(context, page),
+          for (final event
+              in selectedEntries.reversed
+                  .skip(page.$1 * _recordsPerPage)
+                  .take(_recordsPerPage))
+            _eventRow(context, event, showDate: selectedEntries.length == 1),
+        ] else if (selectedDay != null && observedDays.contains(selectedDay))
           Text(
             _t(
               context,
@@ -1013,7 +1033,11 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
         height: 46,
         child: InkWell(
           key: ValueKey(_replayKey('day', date)),
-          onTap: () => setState(() => _day = day),
+          onTap: () => setState(() {
+            _anchor = month;
+            _day = day;
+            _recordPage = 0;
+          }),
           customBorder: const CircleBorder(),
           child: Padding(
             padding: const EdgeInsets.all(2),
@@ -1069,6 +1093,25 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
       final date = event.playedAt.toLocal();
       (groups[(date.year, date.month)] ??= []).add(event);
     }
+    // Keep full month counts but mount only one page of records at a time.
+    final page = _pageFor(annual ? groups.length : events.length);
+    final start = page.$1 * _recordsPerPage;
+    final end = start + _recordsPerPage;
+    final entries =
+        <(MapEntry<(int, int), List<SupplementalListeningEvent>>, int, int)>[];
+    var index = 0;
+    for (final entry in groups.entries) {
+      final length = annual ? 1 : entry.value.length;
+      if (index + length > start && index < end) {
+        entries.add((
+          entry,
+          annual ? 0 : math.max(0, start - index),
+          annual ? 0 : math.min(length, end - index),
+        ));
+      }
+      index += length;
+      if (index >= end) break;
+    }
     int? previousYear;
     return [
       if (leadingDivider) const Divider(),
@@ -1092,7 +1135,8 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
             ko: '이 기간에는 날짜가 있는 재생 기록이 없습니다.',
           ),
         ),
-      for (final entry in groups.entries)
+      if (page.$2 > 1) _recordPager(context, page),
+      for (final (entry, from, to) in entries)
         ...(() {
           final (year, month) = entry.key;
           final firstOfMonth = DateTime(year, month);
@@ -1145,11 +1189,59 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
               onTap: () => _openMonth(firstOfMonth),
             ),
             if (!annual)
-              for (final event in entry.value) _eventRow(context, event),
+              for (var i = from; i < to; i++)
+                _eventRow(context, entry.value[i]),
             const Divider(height: 12),
           ];
         })(),
     ];
+  }
+
+  (int, int) _pageFor(int length) {
+    final count = math.max(
+      1,
+      (length + _recordsPerPage - 1) ~/ _recordsPerPage,
+    );
+    return (_recordPage.clamp(0, count - 1), count);
+  }
+
+  Widget _recordPager(BuildContext context, (int, int) page) {
+    final (index, count) = page;
+    final local = MaterialLocalizations.of(context);
+    final current = local.formatDecimal(index + 1);
+    final total = local.formatDecimal(count);
+    return Row(
+      key: const ValueKey('song-replay-record-pager'),
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        IconButton(
+          tooltip: local.previousPageTooltip,
+          onPressed: index <= 0
+              ? null
+              : () => setState(() => _recordPage = index - 1),
+          icon: const Icon(Icons.chevron_left),
+        ),
+        Flexible(
+          child: Text(
+            _t(
+              context,
+              'Page $current of $total',
+              '$current / $total ページ',
+              zh: '第 $current / $total 页',
+              ko: '$current / $total 페이지',
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        IconButton(
+          tooltip: local.nextPageTooltip,
+          onPressed: index + 1 >= count
+              ? null
+              : () => setState(() => _recordPage = index + 1),
+          icon: const Icon(Icons.chevron_right),
+        ),
+      ],
+    );
   }
 
   Widget _eventRow(
@@ -1164,6 +1256,9 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
     return Padding(
+      key: ValueKey(
+        'song-replay-event-${event.playedAt.microsecondsSinceEpoch}',
+      ),
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
