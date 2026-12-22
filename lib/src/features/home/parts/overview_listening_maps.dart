@@ -1029,13 +1029,7 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
             ko: '확인된 청취 기록',
           )
         : widget.overview.isDemo
-        ? _t(
-            context,
-            'Recent-track estimate',
-            '最近再生からの推定',
-            zh: '最近播放估算',
-            ko: '최근 재생 추정',
-          )
+        ? _t(context, 'Estimate', '推定', zh: '估算', ko: '추정')
         : days.any((day) => day.playCount > 0)
         ? _t(
             context,
@@ -1202,10 +1196,10 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
                 child: Text(
                   _t(
                     context,
-                    '$unplacedSupplementalTrackCount outside-library ${unplacedSupplementalTrackCount == 1 ? 'track has' : 'tracks have'} no known playback/observation date and ${unplacedSupplementalTrackCount == 1 ? 'is' : 'are'} excluded from daily totals.',
-                    '再生日または確認日が不明なライブラリ外の曲が$unplacedSupplementalTrackCount曲あり、日別合計には含まれていません。',
-                    zh: '$unplacedSupplementalTrackCount 首资料库外歌曲没有已知的播放或确认日期，因此不计入每日总数。',
-                    ko: '재생일 또는 확인일을 알 수 없는 보관함 외 곡 $unplacedSupplementalTrackCount곡은 일별 합계에서 제외됩니다.',
+                    '$unplacedSupplementalTrackCount ${unplacedSupplementalTrackCount == 1 ? 'song has no known date and isn’t' : 'songs have no known date and aren’t'} in the daily totals.',
+                    '日付が不明な$unplacedSupplementalTrackCount曲は日別集計に含まれません。',
+                    zh: '日期不明的 $unplacedSupplementalTrackCount 首歌曲不计入每日统计。',
+                    ko: '날짜를 알 수 없는 $unplacedSupplementalTrackCount곡은 일별 합계에 포함되지 않아요.',
                   ),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -2351,13 +2345,7 @@ class _ActivityDayDetail extends StatelessWidget {
     final recordLabel = !day.hasRecord
         ? _t(context, 'No daily record', '日別記録なし', zh: '无每日记录', ko: '일별 기록 없음')
         : day.estimated
-        ? _t(
-            context,
-            'Recent-track estimate',
-            '最近再生からの推定',
-            zh: '最近播放估算',
-            ko: '최근 재생 추정',
-          )
+        ? _t(context, 'Estimate', '推定', zh: '估算', ko: '추정')
         : sourceLabel;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -2419,10 +2407,10 @@ class _ActivityDayDetail extends StatelessWidget {
               Text(
                 _t(
                   context,
-                  'Includes at least ${day.observationPlayCount} play(s) confirmed from history on the observation day.',
-                  '確認日に履歴から確認できた再生${day.observationPlayCount}回以上を含みます',
-                  zh: '包含在确认日从历史记录确认的至少 ${day.observationPlayCount} 次播放。',
-                  ko: '확인일에 기록에서 확인된 재생을 최소 ${day.observationPlayCount}회 포함합니다.',
+                  'Includes at least ${day.observationPlayCount} ${day.observationPlayCount == 1 ? 'play' : 'plays'} with an unknown playback date.',
+                  '再生日が不明な再生を${day.observationPlayCount}回以上含みます。',
+                  zh: '包含至少 ${day.observationPlayCount} 次日期未知的播放。',
+                  ko: '재생일을 알 수 없는 재생을 ${day.observationPlayCount}회 이상 포함해요.',
                 ),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,

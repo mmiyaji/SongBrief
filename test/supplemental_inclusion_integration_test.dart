@@ -129,7 +129,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('STAY AWAY'), findsOneWidget);
-      expect(find.textContaining('Observed'), findsOneWidget);
+      expect(find.textContaining('Noted '), findsOneWidget);
       await container
           .read(supplementalHistoryIncludedProvider.notifier)
           .setEnabled(false);

@@ -73,7 +73,7 @@ void main() {
       expect(
         find.descendant(
           of: supplementalRow,
-          matching: find.text('Confirmed from history: at least 2'),
+          matching: find.text('At least 2 plays'),
         ),
         findsOneWidget,
       );

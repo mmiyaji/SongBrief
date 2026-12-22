@@ -62,10 +62,10 @@ class _RankingPanel extends ConsumerWidget {
                   if (includesSupplemental)
                     _t(
                       context,
-                      'Lifetime totals include supplemental plays; period rankings use library records only.',
-                      '累計には補完再生を含みます。期間別ランキングはライブラリの記録のみです。',
-                      zh: '累计播放包含补充记录；期间排名仅使用媒体库记录。',
-                      ko: '누적에는 보완 재생이 포함되며, 기간별 순위는 보관함 기록만 사용합니다.',
+                      'All-time includes plays outside your library. Period rankings only include songs in your library.',
+                      '累計にはライブラリ外の再生も含まれます。期間別はライブラリ内の曲のみです。',
+                      zh: '累计包含资料库外的播放。各时段的排名仅包含资料库中的歌曲。',
+                      ko: '누적에는 보관함 외 재생도 포함돼요. 기간별 순위에는 보관함의 곡만 포함돼요.',
                     ),
                 ].join('\n'),
               ),

@@ -109,16 +109,11 @@ void main() {
     );
     expect(
       find.textContaining(
-        'Includes at least 1 play(s) confirmed from history on the observation day.',
+        'Includes at least 1 play with an unknown playback date.',
       ),
       findsWidgets,
     );
-    expect(
-      find.textContaining(
-        '1 outside-library track has no known playback/observation date',
-      ),
-      findsWidgets,
-    );
+    expect(find.textContaining('1 song has no known date'), findsWidgets);
 
     await tester.ensureVisible(expand);
     await tester.pumpAndSettle();
@@ -128,7 +123,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.textContaining(
-        'Includes at least 1 play(s) confirmed from history on the observation day.',
+        'Includes at least 1 play with an unknown playback date.',
       ),
       findsWidgets,
     );
@@ -157,7 +152,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.textContaining(
-        'Includes at least 1 play(s) confirmed from history on the observation day.',
+        'Includes at least 1 play with an unknown playback date.',
       ),
       findsWidgets,
     );
@@ -169,7 +164,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.textContaining(
-        'Includes at least 1 play(s) confirmed from history on the observation day.',
+        'Includes at least 1 play with an unknown playback date.',
       ),
       findsNothing,
     );
@@ -184,12 +179,7 @@ void main() {
       tester.widget<Semantics>(datedCell).properties.label,
       contains('1 play'),
     );
-    expect(
-      find.textContaining(
-        '1 outside-library track has no known playback/observation date',
-      ),
-      findsWidgets,
-    );
+    expect(find.textContaining('1 song has no known date'), findsWidgets);
   });
 }
 

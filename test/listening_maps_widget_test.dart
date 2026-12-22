@@ -623,7 +623,7 @@ void main() {
     await _openExpandedListeningMaps(tester);
 
     expect(find.textContaining('No daily records this month'), findsWidgets);
-    expect(find.textContaining('Recent-track estimate'), findsNothing);
+    expect(find.text('Estimate'), findsNothing);
   });
 
   testWidgets(

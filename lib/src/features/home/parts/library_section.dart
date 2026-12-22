@@ -532,12 +532,9 @@ class _LibraryTrackRow extends ConsumerWidget {
                         if (isSupplemental)
                           _MiniStatLabel(
                             icon: Icons.info_outline_rounded,
-                            value: _t(
+                            value: _minimumPlayCountLabel(
                               context,
-                              'Confirmed from history: at least ${_numberFormat(context).format(track.playCount)}',
-                              '履歴から確認：${_numberFormat(context).format(track.playCount)}回以上',
-                              zh: '从历史记录确认：至少${_numberFormat(context).format(track.playCount)}次',
-                              ko: '기록에서 확인: ${_numberFormat(context).format(track.playCount)}회 이상',
+                              track.playCount,
                             ),
                           )
                         else ...[

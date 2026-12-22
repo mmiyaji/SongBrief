@@ -2315,6 +2315,18 @@ String _playedAtLabel(BuildContext context, DateTime? dateTime) {
   return _dateTimeFormat(context).format(dateTime);
 }
 
+String _minimumPlayCountLabel(BuildContext context, int count) {
+  if (count <= 0) return _replayNotRecorded(context);
+  final value = _numberFormat(context).format(count);
+  return _t(
+    context,
+    'At least $value ${count == 1 ? 'play' : 'plays'}',
+    '$value回以上再生',
+    zh: '至少播放$value次',
+    ko: '$value회 이상 재생',
+  );
+}
+
 String _shortPlayedAtLabel(
   BuildContext context,
   DateTime? dateTime, {
@@ -2328,10 +2340,10 @@ String _shortPlayedAtLabel(
     final date = DateFormat('M/d').format(dateTime);
     return _t(
       context,
-      '$date Observed',
-      '$date 記録確認',
-      zh: '$date 记录确认',
-      ko: '$date 기록 확인',
+      'Noted $date',
+      '$dateに確認',
+      zh: '$date 确认',
+      ko: '$date 확인',
     );
   }
   final now = DateTime.now();

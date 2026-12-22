@@ -1144,11 +1144,7 @@ const _copyTranslations = <String, _LocalizedCopy>{
     zh: '显示播放次数和歌曲数',
     ko: '재생 횟수와 곡 수 표시',
   ),
-  'Recent-track estimate': _LocalizedCopy(
-    ja: '最近再生からの推定',
-    zh: '根据最近播放估算',
-    ko: '최근 재생 기반 추정',
-  ),
+  'Estimate': _LocalizedCopy(ja: '推定', zh: '估算', ko: '추정'),
   'Selected day': _LocalizedCopy(ja: '選択日', zh: '所选日期', ko: '선택한 날짜'),
   'Song detail is unavailable for this day.': _LocalizedCopy(
     ja: 'この日の曲詳細は利用できません。',

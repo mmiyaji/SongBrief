@@ -139,7 +139,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final observedLabel = '${now.month}/${now.day} Observed';
+      final observedLabel = 'Noted ${now.month}/${now.day}';
       expect(find.text(observedLabel), findsOneWidget);
       final recentRows = find.byWidgetPredicate(
         (widget) => widget.runtimeType.toString() == '_RecentTrackRow',

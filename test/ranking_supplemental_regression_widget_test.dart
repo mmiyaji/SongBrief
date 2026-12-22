@@ -98,7 +98,7 @@ void main() {
       );
 
       final explanation = find.textContaining(
-        'Lifetime totals include supplemental plays; period rankings use library records only.',
+        'All-time includes plays outside your library. Period rankings only include songs in your library.',
         findRichText: true,
       );
       expect(explanation, findsNothing);

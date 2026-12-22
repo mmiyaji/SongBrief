@@ -177,10 +177,7 @@ void main() {
       expect(rows, findsNWidgets(2));
       expect(find.text('Gyakko'), findsAtLeastNWidgets(1));
       expect(find.text('STAY AWAY'), findsAtLeastNWidgets(1));
-      expect(
-        find.textContaining('Confirmed from history: at least 3'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('At least 3 plays'), findsOneWidget);
       expect(
         find.textContaining('outside-library history tracks'),
         findsNothing,
@@ -220,13 +217,10 @@ void main() {
       Finder inDetails(Finder content) =>
           find.descendant(of: sheet, matching: content);
       expect(inDetails(find.text('STAY AWAY')), findsOneWidget);
-      expect(
-        inDetails(find.text('Plays confirmed from history')),
-        findsOneWidget,
-      );
+      expect(inDetails(find.text('Plays')), findsOneWidget);
       expect(inDetails(find.text('At least 3')), findsOneWidget);
       expect(inDetails(find.text('Not tracked')), findsOneWidget);
-      expect(inDetails(find.text('Last confirmed')), findsOneWidget);
+      expect(inDetails(find.text('Date noted')), findsOneWidget);
       expect(inDetails(find.text('Search in Apple Music')), findsOneWidget);
       expect(inDetails(find.byTooltip('Play')), findsNothing);
     },

@@ -311,15 +311,17 @@ class _OverviewBreakdownPanel extends ConsumerWidget {
                 _BreakdownSection(
                   title: _t(
                     context,
-                    'Source (library)',
-                    'ソース（登録曲）',
-                    zh: '来源（媒体库）',
-                    ko: '소스 (보관함)',
+                    'Library tracks by location',
+                    'ライブラリの保存場所',
+                    zh: '资料库歌曲的存储位置',
+                    ko: '보관함 곡 저장 위치',
                   ),
                   emptyLabel: _t(
                     context,
-                    'No source data yet.',
-                    'ソース情報はまだありません。',
+                    'No library tracks to show.',
+                    '表示できるライブラリ曲はありません。',
+                    zh: '没有可显示的资料库歌曲。',
+                    ko: '표시할 보관함 곡이 없어요.',
                   ),
                   rows: sourceRows,
                 ),

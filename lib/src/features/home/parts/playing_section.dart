@@ -189,18 +189,12 @@ class _OutsideLibraryNotice extends StatelessWidget {
         message: !includedInTotals
             ? _t(
                 context,
-                'History from outside your library is excluded from totals and history lists.',
-                'ライブラリ外の再生履歴は集計・履歴一覧への反映がオフです。',
-                zh: '资料库外的播放记录不计入汇总和历史列表。',
-                ko: '보관함 외 재생 기록은 합계와 기록 목록에 반영되지 않습니다.',
+                'Plays outside your library aren’t shown in totals or history.',
+                'ライブラリ外の再生は、集計と履歴に表示されません。',
+                zh: '资料库外的播放不显示在统计和历史记录中。',
+                ko: '보관함 외 재생은 합계와 기록에 표시되지 않아요.',
               )
-            : _t(
-                context,
-                'Plays confirmed from history: at least ${_numberFormat(context).format(playCount)}',
-                '履歴から確認：${_numberFormat(context).format(playCount)}回以上',
-                zh: '从历史记录确认：至少${_numberFormat(context).format(playCount)}次',
-                ko: '기록에서 확인: ${_numberFormat(context).format(playCount)}회 이상',
-              ),
+            : _minimumPlayCountLabel(context, playCount),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHighest.withValues(
@@ -936,7 +930,7 @@ class _RecentTrackRow extends ConsumerWidget {
                   const SizedBox(height: 3),
                   Text(
                     outsideLibrary
-                        ? '${track.artist} · ${_t(context, 'Confirmed from history: at least ${_numberFormat(context).format(track.playCount)}', '履歴から確認：${_numberFormat(context).format(track.playCount)}回以上', zh: '从历史记录确认：至少${_numberFormat(context).format(track.playCount)}次', ko: '기록에서 확인: ${_numberFormat(context).format(track.playCount)}회 이상')}'
+                        ? '${track.artist} · ${_minimumPlayCountLabel(context, track.playCount)}'
                         : track.artist,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1832,13 +1826,7 @@ class _GroupTrackRow extends ConsumerWidget {
                 SizedBox(
                   width: 140,
                   child: Text(
-                    _t(
-                      context,
-                      'Confirmed from history: at least ${_numberFormat(context).format(track.playCount)}',
-                      '履歴から確認：${_numberFormat(context).format(track.playCount)}回以上',
-                      zh: '从历史记录确认：至少${_numberFormat(context).format(track.playCount)}次',
-                      ko: '기록에서 확인: ${_numberFormat(context).format(track.playCount)}회 이상',
-                    ),
+                    _minimumPlayCountLabel(context, track.playCount),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.end,
@@ -2395,15 +2383,7 @@ class _TrackDetailsPanel extends ConsumerWidget {
             final cards = [
               _TrackStatCard(
                 icon: Icons.play_arrow_outlined,
-                label: isSupplemental
-                    ? _t(
-                        context,
-                        'Plays confirmed from history',
-                        '履歴から確認した再生回数',
-                        zh: '历史记录确认的播放次数',
-                        ko: '기록에서 확인한 재생 횟수',
-                      )
-                    : _t(context, 'Plays', '再生回数'),
+                label: _t(context, 'Plays', '再生回数'),
                 value: isSupplemental && track.playCount == 0
                     ? _replayNotRecorded(context)
                     : isSupplemental
@@ -2446,13 +2426,7 @@ class _TrackDetailsPanel extends ConsumerWidget {
         _TrackDetailRow(
           icon: Icons.schedule_outlined,
           label: isSupplemental && track.lastPlayedAtIsObservation
-              ? _t(
-                  context,
-                  'Last confirmed',
-                  '最後に履歴で確認した日',
-                  zh: '最后确认日期',
-                  ko: '마지막 확인일',
-                )
+              ? _t(context, 'Date noted', '履歴で確認した日', zh: '记录确认日', ko: '기록 확인일')
               : _t(context, 'Last played', '最後に再生した日'),
           value: isSupplemental && track.lastPlayedAt == null
               ? _t(
