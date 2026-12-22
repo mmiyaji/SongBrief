@@ -136,7 +136,7 @@ class SnapshotSyncState {
 final listeningHistorySyncStateProvider = Provider<SnapshotSyncState>((ref) {
   final snapshots = ref.watch(snapshotSyncStateProvider);
   if (!ref.watch(supplementalHistoryCloudPlatformSupportedProvider) ||
-      !ref.exists(supplementalHistoryCloudControllerProvider) ||
+      !ref.read(supplementalHistoryCloudControllerProvider.exists) ||
       !ref.watch(snapshotCloudSyncProvider)) {
     return snapshots;
   }
@@ -1217,7 +1217,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> toggleTrack(String trackId) {
-    final overview = ref.exists(musicStatsControllerProvider)
+    final overview = ref.read(musicStatsControllerProvider.exists)
         ? ref.read(musicStatsControllerProvider).asData?.value.overview
         : null;
     final track = overview?.trackById(trackId);
@@ -1328,7 +1328,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     final track = snapshot.track;
     final repository = ref.read(musicStatsRepositoryProvider);
     // Only compare against an already loaded library; never start a load here.
-    final overview = ref.exists(musicStatsControllerProvider)
+    final overview = ref.read(musicStatsControllerProvider.exists)
         ? ref.read(musicStatsControllerProvider).asData?.value.overview
         : null;
     final libraryTrack = track == null
