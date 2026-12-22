@@ -2855,7 +2855,7 @@ class _TrackDetailsPanel extends ConsumerWidget {
                         ko: '$playCount회 이상',
                       )
                     : _playCountLabel(context, track.playCount),
-                onTap: showRanking,
+                onTap: () => _showSongReplayHistory(context, track),
               ),
               _TrackStatCard(
                 icon: Icons.fast_forward_outlined,

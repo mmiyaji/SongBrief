@@ -5,6 +5,13 @@ final _songReplayHistoryProvider = Provider.autoDispose
       final stats = ref.watch(
         musicStatsControllerProvider.select((state) => state.value),
       );
+      if (stats?.overview.isDemo == true) {
+        return projectSongReplayHistory(
+          track: track,
+          history: SnapshotHistory.empty,
+          events: const [],
+        );
+      }
       final events = ref.watch(supplementalHistoryIncludedProvider)
           ? ref.watch(supplementalHistoryProvider).calendarEvents
           : const <SupplementalListeningEvent>[];
@@ -110,6 +117,12 @@ class _SongReplayPreview extends ConsumerWidget {
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _showSongReplayHistory(context, track),
+                  child: Text(
+                    _t(context, 'View all', 'すべて見る', zh: '查看全部', ko: '모두 보기'),
                   ),
                 ),
               ],

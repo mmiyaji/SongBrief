@@ -50,6 +50,7 @@ import 'widgets/glass_surface.dart';
 
 part 'parts/playing_section.dart';
 part 'parts/song_replay_history.dart';
+part 'parts/song_replay_page.dart';
 part 'parts/overview_section.dart';
 part 'parts/overview_listening_maps.dart';
 part 'parts/overview_insights.dart';

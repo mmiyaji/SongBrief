@@ -14,6 +14,7 @@ import 'package:songbrief/src/domain/music_stats_state.dart';
 import 'package:songbrief/src/data/music_library_channel.dart';
 import 'package:songbrief/src/features/home/home_controller.dart';
 import 'package:songbrief/src/features/home/recent_listening_provider.dart';
+import 'package:songbrief/src/features/home/supplemental_history_controller.dart';
 import 'package:songbrief/src/settings/app_preferences.dart';
 import 'package:songbrief/src/settings/library_filter_preferences.dart';
 import 'package:songbrief/src/settings/music_data_preferences_storage.dart';
@@ -973,6 +974,227 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'song replay details drill down and remain tied to the selected song',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      SharedPreferences.setMockInitialValues({});
+      final date = DateTime.now().subtract(const Duration(days: 1));
+      final leap = DateTime(2024, 2, 29, 17, 32);
+      final track = _detailTrack(
+        'first-track',
+        'Replay Fixture Song',
+      ).copyWith(playCount: 6, lastPlayedAt: date);
+      final next = _detailTrack('next-track', 'Unrelated Song');
+      final playback = _ChangingTrackPlaybackController();
+      await _pumpApp(
+        tester,
+        AppLanguage.english,
+        statsState: MusicStatsState(
+          authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+          overview: LibraryOverview.fromTracks([track, next], isDemo: false),
+          snapshotHistory: SnapshotHistory(
+            snapshots: [
+              DailyLibrarySnapshot.fromOverview(
+                LibraryOverview.fromTracks([
+                  track.copyWith(playCount: 1, lastPlayedAt: leap),
+                ], isDemo: false),
+                capturedAt: leap.add(const Duration(hours: 1)),
+              ),
+              DailyLibrarySnapshot.fromOverview(
+                LibraryOverview.fromTracks([track], isDemo: false),
+                capturedAt: date.add(const Duration(hours: 1)),
+              ),
+            ],
+          ),
+          snapshotRecordingEnabled: false,
+        ),
+        playbackControllerBuilder: () => playback,
+      );
+      await tester.pumpAndSettle();
+      final page = find.byKey(const ValueKey('song-replay-page'));
+      Finder onPage(Finder target) =>
+          find.descendant(of: page, matching: target);
+      final preview = find.byKey(const ValueKey('song-replay-preview'));
+      await tester.scrollUntilVisible(
+        preview,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: preview, matching: find.text('View all')),
+      );
+      await tester.pumpAndSettle();
+      expect(onPage(find.text('Replay Fixture Song')), findsOneWidget);
+      expect(onPage(find.text('6 plays')), findsOneWidget);
+
+      playback.emit(next);
+      await tester.pumpAndSettle();
+      expect(onPage(find.text('Replay Fixture Song')), findsOneWidget);
+      expect(onPage(find.text('Unrelated Song')), findsNothing);
+      await tester.tap(onPage(find.text('All time')));
+      await tester.pumpAndSettle();
+      final annual = onPage(
+        find.byKey(const ValueKey('song-replay-year-2024')),
+      );
+      await tester.ensureVisible(annual);
+      await tester.tap(annual);
+      await tester.pumpAndSettle();
+      expect(onPage(find.text('2024')), findsWidgets);
+      final february = onPage(
+        find.byKey(const ValueKey('song-replay-month-2024-2')),
+      );
+      await tester.ensureVisible(february);
+      await tester.tap(february);
+      await tester.pumpAndSettle();
+      final leapDay = onPage(
+        find.byKey(const ValueKey('song-replay-day-2024-2-29')),
+      );
+      expect(leapDay, findsOneWidget);
+      await tester.ensureVisible(leapDay);
+      await tester.tap(leapDay);
+      await tester.pumpAndSettle();
+      expect(onPage(find.textContaining('Feb 29')), findsWidgets);
+      final nextPeriod = onPage(find.byTooltip('Next period'));
+      await tester.ensureVisible(nextPeriod);
+      await tester.tap(nextPeriod);
+      await tester.pumpAndSettle();
+      expect(
+        onPage(find.byKey(const ValueKey('song-replay-day-2024-3-31'))),
+        findsOneWidget,
+      );
+      expect(leapDay, findsNothing);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.7;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      tester.view.physicalSize = const Size(1024, 844);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getSize(
+              onPage(find.byKey(const ValueKey('song-replay-page-scroll'))),
+            )
+            .width,
+        lessThanOrEqualTo(760),
+      );
+      expect(onPage(find.text('Replay Fixture Song')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      tester.view.physicalSize = const Size(320, 700);
+      await tester.pumpAndSettle();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      playback.emit(track);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Show current track details'));
+      await tester.pumpAndSettle();
+      final detail = find.byType(BottomSheet);
+      final playCount = find.descendant(
+        of: detail,
+        matching: find.text('6 plays'),
+      );
+      await tester.ensureVisible(playCount);
+      await tester.pumpAndSettle();
+      await tester.tap(playCount);
+      await tester.pumpAndSettle();
+      expect(page, findsOneWidget);
+      expect(onPage(find.text('Replay Fixture Song')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Japanese month calendar shows observations without inventing play times',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      SharedPreferences.setMockInitialValues({});
+      final now = DateTime.now();
+      final month = DateTime(now.year, now.month - 1);
+      final dateOnly = DateTime(month.year, month.month, 15, 19);
+      final track = _detailTrack(
+        'first-track',
+        '日本語の検証曲',
+      ).copyWith(playCount: 6);
+      await _pumpApp(
+        tester,
+        AppLanguage.japanese,
+        statsState: MusicStatsState(
+          authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+          overview: LibraryOverview.fromTracks([track], isDemo: false),
+          snapshotHistory: SnapshotHistory.empty,
+          snapshotRecordingEnabled: false,
+        ),
+        playbackControllerBuilder: _ChangingTrackPlaybackController.new,
+      );
+      await tester.pumpAndSettle();
+      final preview = find.byKey(const ValueKey('song-replay-preview'));
+      final container = ProviderScope.containerOf(
+        tester.element(preview),
+        listen: false,
+      );
+      final ledger = container.read(supplementalHistoryProvider.notifier);
+      // The observation stores a confirmation day, not an exact playback time.
+      ledger.observe(track, at: dateOnly);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        preview,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: preview, matching: find.text('すべて見る')),
+      );
+      await tester.pumpAndSettle();
+      final page = find.byKey(const ValueKey('song-replay-page'));
+      Finder inPage(Finder target) =>
+          find.descendant(of: page, matching: target);
+      expect(Theme.of(tester.element(page)).brightness, Brightness.light);
+      await tester.tap(inPage(find.text('月')).first);
+      await tester.pumpAndSettle();
+      await tester.tap(inPage(find.byTooltip('前の期間')));
+      await tester.pumpAndSettle();
+      final observed = inPage(
+        find.byKey(
+          ValueKey(
+            [
+              'song-replay',
+              'day',
+              dateOnly.year,
+              dateOnly.month,
+              dateOnly.day,
+            ].join('-'),
+          ),
+        ),
+      );
+      await tester.ensureVisible(observed);
+      await tester.tap(observed);
+      await tester.pumpAndSettle();
+      expect(inPage(find.text('確認した日です。実際の再生日時は不明です。')), findsOneWidget);
+      expect(inPage(find.textContaining('19:00')), findsNothing);
+      expect(inPage(find.text('記録なし')), findsOneWidget);
+      expect(inPage(find.text('6回')), findsOneWidget);
+      expect(
+        inPage(find.byKey(const ValueKey('song-replay-undated'))),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('opens trend calculation details from the info button', (
     tester,

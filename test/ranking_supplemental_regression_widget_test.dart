@@ -136,6 +136,24 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(plays);
       await tester.pumpAndSettle();
+      final replayPage = find.byKey(const ValueKey('song-replay-page'));
+      expect(replayPage, findsOneWidget);
+      expect(
+        find.descendant(of: replayPage, matching: find.text('Mover 6')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      // Skip count keeps its ranking shortcut; Play count now opens replay history.
+      final skips = find.descendant(
+        of: sheet.last,
+        matching: find.text('Skips'),
+      );
+      await tester.ensureVisible(skips);
+      await tester.pumpAndSettle();
+      await tester.tap(skips);
+      await tester.pumpAndSettle();
       expect(sheet, findsNothing);
       expect(find.text('Top Songs'), findsOneWidget);
 
