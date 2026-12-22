@@ -1261,6 +1261,112 @@ void main() {
     },
   );
 
+  testWidgets(
+    'track details puts replay before links and distinguishes loading from empty',
+    (tester) async {
+      tester.view.physicalSize = const Size(428, 926);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+      final restore = Completer<SharedPreferences?>();
+      final date = DateTime.now().subtract(const Duration(days: 1));
+      final track = _detailTrack('first-track', 'History Placement Song');
+      final stats = MusicStatsState(
+        authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+        overview: LibraryOverview.fromTracks([track], isDemo: false),
+        snapshotHistory: SnapshotHistory.empty,
+        snapshotRecordingEnabled: false,
+      );
+      await _pumpApp(
+        tester,
+        AppLanguage.english,
+        statsState: stats,
+        musicDataPreferences: restore.future,
+        playbackControllerBuilder: _ChangingTrackPlaybackController.new,
+      );
+      await tester.pumpAndSettle();
+      final opener = find.byTooltip('Show current track details');
+      final container = ProviderScope.containerOf(
+        tester.element(opener),
+        listen: false,
+      );
+      await tester.tap(opener);
+      await tester.pumpAndSettle();
+
+      final sheet = find.byType(BottomSheet);
+      Finder inSheet(Finder target) =>
+          find.descendant(of: sheet, matching: target);
+      final preview = inSheet(
+        find.byKey(const ValueKey('song-replay-preview')),
+      );
+      Finder inPreview(String text) =>
+          find.descendant(of: preview, matching: find.text(text));
+      final controls = inSheet(find.byTooltip('Play from beginning'));
+      final links = inSheet(find.textContaining('Apple Music')).first;
+      expect(
+        tester.getBottomLeft(controls).dy,
+        lessThan(tester.getTopLeft(preview).dy),
+      );
+      expect(
+        tester.getBottomLeft(preview).dy,
+        lessThanOrEqualTo(tester.getTopLeft(links).dy),
+      );
+      expect(inPreview('History Placement Song'), findsNothing);
+      expect(inPreview('Loading play history…'), findsOneWidget);
+      expect(inPreview('No dated plays recorded'), findsNothing);
+      final controller = container.read(musicStatsControllerProvider.notifier);
+      final viewAll = inPreview('View all');
+      await tester.ensureVisible(viewAll);
+      await tester.tap(viewAll);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 340));
+      final page = find.byKey(const ValueKey('song-replay-page'));
+      Finder inPage(String text) =>
+          find.descendant(of: page, matching: find.text(text));
+      expect(inPage('Loading play history…'), findsOneWidget);
+      expect(inPage('No dated plays recorded here.'), findsNothing);
+      expect(inPage('0 plays'), findsNothing);
+      restore.complete(null);
+      await tester.pumpAndSettle();
+      expect(inPage('Loading play history…'), findsNothing);
+      expect(inPage('No dated plays recorded here.'), findsOneWidget);
+
+      controller.state = AsyncData(
+        stats.withSnapshotHistory(
+          SnapshotHistory(
+            snapshots: [
+              DailyLibrarySnapshot.fromOverview(
+                LibraryOverview.fromTracks([
+                  track.copyWith(lastPlayedAt: date),
+                ], isDemo: false),
+                capturedAt: date.add(const Duration(minutes: 1)),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 30 && inPage('1 play').evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(inPage('Loading play history…'), findsNothing);
+      expect(inPage('1 play'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: preview,
+          matching: find.byKey(
+            ValueKey(['song-replay-month', date.year, date.month, 1].join('-')),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('opens trend calculation details from the info button', (
     tester,
   ) async {
@@ -2292,10 +2398,15 @@ Future<void> _pumpApp(
   bool? detailedLoggingEnabled,
   List<LibraryTrack> Function()? recentTracksBuilder,
   List<LibraryTrack> Function()? outsideLibraryPlaysBuilder,
+  Future<SharedPreferences?>? musicDataPreferences,
 }) {
   return tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (musicDataPreferences != null)
+          musicDataPreferencesFallbackProvider.overrideWithValue(
+            musicDataPreferences,
+          ),
         if (outsideLibraryPlaysBuilder != null)
           visibleOutsideLibraryPlaysProvider.overrideWith(
             (ref) => outsideLibraryPlaysBuilder(),

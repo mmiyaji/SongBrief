@@ -93,6 +93,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     );
     if (!mounted || chosen == null) return;
     setState(() {
+      _initialised = true;
       _anchor = chosen;
       _day = null;
     });
@@ -117,9 +118,10 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
           selected,
           ref.watch(visibleOutsideLibraryPlaysProvider),
         )!;
-    final history = ref.watch(
+    final replay = ref.watch(
       _songReplayHistoryProvider(_ReplaySelection(track)),
     );
+    final history = replay.asData?.value ?? _emptyReplayHistory;
     final artwork = ref.watch(trackArtworkProvider(track.id));
     final now = DateTime.now();
     final evidenceDates = [
@@ -131,7 +133,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
       ],
     ]..sort();
     final first = evidenceDates.firstOrNull ?? now;
-    if (!_initialised) {
+    if (!_initialised && replay.asData != null) {
       _initialised = true;
       _anchor = history.exact.lastOrNull?.playedAt.toLocal() ?? now;
       if (_anchor.isAfter(now)) _anchor = now;
@@ -169,6 +171,8 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
               ? exact.length
               : history.countFor(DateTime(lowerYear), DateTime(now.year + 1)))
         : history.countFor(periodStart, periodEnd);
+    final pendingWithoutDates =
+        exact.isEmpty && (replay.isLoading || _replayHistoryPending(ref));
     final outside = overview != null && _isOutsideLibrary(overview, track);
     final labels = [
       _t(context, 'Year', '年', zh: '年', ko: '연도'),
@@ -243,7 +247,12 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                   plotHeight: wide ? 128 : 91,
                 );
             final records = <Widget>[
-              if (month != null) ...[
+              if (pendingWithoutDates)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(_replayLoadingLabel(context)),
+                )
+              else if (month != null) ...[
                 if (!wide) const Divider(height: 14),
                 if (wide)
                   Padding(
@@ -368,7 +377,15 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                     zh: '有日期的播放',
                                     ko: '날짜가 확인된 재생',
                                   ),
-                                  value: rangeCount == null
+                                  value: pendingWithoutDates
+                                      ? _t(
+                                          context,
+                                          'Loading…',
+                                          '読み込み中…',
+                                          zh: '加载中…',
+                                          ko: '불러오는 중…',
+                                        )
+                                      : rangeCount == null
                                       ? _t(
                                           context,
                                           'Not recorded',
@@ -424,6 +441,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                     onPressed: !canMove(-1)
                                         ? null
                                         : () => setState(() {
+                                            _initialised = true;
                                             _anchor = offset(-1);
                                             _day = null;
                                           }),
@@ -474,6 +492,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                     onPressed: !canMove(1)
                                         ? null
                                         : () => setState(() {
+                                            _initialised = true;
                                             _anchor = offset(1);
                                             _day = null;
                                           }),
@@ -496,7 +515,9 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                         SizedBox(
                           key: const ValueKey('song-replay-chart-pane'),
                           width: chartWidth,
-                          child: chart,
+                          child: pendingWithoutDates
+                              ? const SizedBox.shrink()
+                              : chart,
                         ),
                         SizedBox(
                           key: const ValueKey('song-replay-record-pane'),

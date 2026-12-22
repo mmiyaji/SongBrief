@@ -30,6 +30,8 @@ class SupplementalHistoryController
 
   Future<void> get restored => _restored.future;
 
+  bool get hasRestored => _restored.isCompleted;
+
   @override
   SupplementalListeningHistory build() {
     _disposed = false;

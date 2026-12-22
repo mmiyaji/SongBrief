@@ -60,6 +60,38 @@ final _replayUnsortedCounters =
       'replayUnsortedTrackCounters',
     );
 
+/// Prepare legacy counters after the UI has painted. Canonically ordered
+/// snapshots skip this completely. Shared weak indexes avoid repeating work.
+Future<void> prepareLegacyReplayCounters(
+  SnapshotHistory history, {
+  required bool Function() isCurrent,
+}) async {
+  final budget = Stopwatch()..start();
+  for (final snapshot in history.snapshots) {
+    if (!isCurrent()) return;
+    if (snapshot.trackCountersSortedById ||
+        _replayUnsortedCounters[snapshot] != null) {
+      continue;
+    }
+    final index = <String, List<TrackCounterSnapshot>>{};
+    var visited = 0;
+    for (final counter in snapshot.tracks) {
+      (index[counter.id] ??= []).add(counter);
+      if ((++visited & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
+        await Future<void>.delayed(Duration.zero);
+        if (!isCurrent()) return;
+        if (_replayUnsortedCounters[snapshot] != null) break;
+        budget.reset();
+      }
+    }
+    _replayUnsortedCounters[snapshot] ??= index;
+    if (budget.elapsedMicroseconds >= 4000) {
+      await Future<void>.delayed(Duration.zero);
+      budget.reset();
+    }
+  }
+}
+
 List<TrackCounterSnapshot> _replayCounters(
   DailyLibrarySnapshot snapshot,
   String id,

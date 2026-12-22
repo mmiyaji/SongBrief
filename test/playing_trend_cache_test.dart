@@ -383,6 +383,10 @@ void main() {
             ),
           ),
         );
+        await tester.pump();
+        for (var attempt = 0; attempt < 8 && freshReadCount() == 0; attempt++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
         await tester.pumpAndSettle();
         expect(freshReadCount(), greaterThan(0));
         expect(freshReadCount(), lessThan(5500));
@@ -390,6 +394,13 @@ void main() {
           outside.copyWith(lastPlayedAt: DateTime(2026, 3, 20, 19, 21)),
         ]);
         await tester.pumpAndSettle();
+        for (
+          var i = 0;
+          i < 30 && inPage(find.text('2 plays')).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
         expect(inPage(find.text('2 plays')), findsOneWidget);
         expect(inPage(find.textContaining('Mar 20')), findsOneWidget);
         expect(inPage(find.text('7 plays')), findsOneWidget);
@@ -412,7 +423,16 @@ void main() {
         final clock = Stopwatch()..start();
         for (final selected in native.take(10)) {
           playback.show(selected);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 16));
           await tester.pumpAndSettle();
+          final loading = find.descendant(
+            of: details,
+            matching: find.text('Loading play history…'),
+          );
+          for (var i = 0; i < 30 && loading.evaluate().isNotEmpty; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
           expect(
             find.descendant(of: details, matching: find.text(selected.title)),
             findsOneWidget,
@@ -456,6 +476,144 @@ void main() {
           '${counters.reads - warmedReads} extra original accesses during reflows.',
         );
         expect(readsOnPlatform, warmedPlatform);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
+        await tester.pump();
+      }
+    },
+  );
+
+  testWidgets(
+    'cold legacy replay paints before reading counters and ignores a superseded song',
+    (tester) async {
+      tester.view.physicalSize = const Size(428, 926);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final a = LibraryTrack(
+        id: 'cold-a',
+        title: 'First requested song',
+        artist: 'Fixture',
+        albumTitle: 'One',
+        duration: const Duration(minutes: 3),
+        playCount: 6,
+        skipCount: 0,
+        isCloudItem: true,
+      );
+      final b = LibraryTrack(
+        id: 'cold-b',
+        title: 'Current requested song',
+        artist: 'Fixture',
+        albumTitle: 'Two',
+        duration: const Duration(minutes: 3),
+        playCount: 8,
+        skipCount: 0,
+        isCloudItem: true,
+      );
+      final overview = LibraryOverview.fromTracks([a, b], isDemo: false);
+      final stats = MusicStatsState(
+        authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+        overview: overview,
+        snapshotHistory: SnapshotHistory.empty,
+        snapshotRecordingEnabled: false,
+      );
+      final blank = TrackCounterSnapshot.fromTrack(a.copyWith(playCount: 0));
+      final now = DateTime.now();
+      final pastA = DateTime(now.year, now.month - 2, 2);
+      final pastB = DateTime(now.year, now.month - 1, 3);
+      final counters = _CountingCounters([
+        TrackCounterSnapshot.fromTrack(a.copyWith(lastPlayedAt: pastA)),
+        for (var i = 0; i < 5498; i++)
+          TrackCounterSnapshot(
+            id: 'other-counter-$i',
+            title: blank.title,
+            artist: blank.artist,
+            albumTitle: blank.albumTitle,
+            playCount: 0,
+            skipCount: 0,
+            listeningSeconds: 0,
+          ),
+        TrackCounterSnapshot.fromTrack(b.copyWith(lastPlayedAt: pastB)),
+      ]);
+      final snapshot = DailyLibrarySnapshot(
+        dateKey: snapshotDateKey(now),
+        capturedAt: now,
+        source: 'legacy-fixture',
+        trackCount: 5500,
+        totalPlayCount: 14,
+        totalSkipCount: 0,
+        totalListeningSeconds: 2520,
+        tracks: counters,
+      );
+      final playback = _ExternalPlayback(a);
+      final container = ProviderContainer(
+        overrides: [
+          musicStatsControllerProvider.overrideWith(
+            () => _StatsController(stats),
+          ),
+          playbackControllerProvider.overrideWith(() => playback),
+          appLanguageProvider.overrideWith(_EnglishController.new),
+        ],
+      );
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const SongBriefApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        container.read(musicStatsControllerProvider.notifier).state = AsyncData(
+          stats.withSnapshotHistory(SnapshotHistory(snapshots: [snapshot])),
+        );
+        await tester.tap(find.byTooltip('Show current track details'));
+        final paintTimer = Stopwatch()..start();
+        await tester.pump();
+        final firstFrameMilliseconds = paintTimer.elapsedMilliseconds;
+        final sheet = find.byType(BottomSheet);
+        Finder inside(Finder target) =>
+            find.descendant(of: sheet, matching: target);
+        expect(inside(find.text(a.title)), findsOneWidget);
+        expect(inside(find.text('Loading play history…')), findsOneWidget);
+        expect(inside(find.text('No dated plays recorded')), findsNothing);
+        expect(
+          counters.reads,
+          0,
+          reason: 'first shell frame before cold legacy lookup',
+        );
+
+        // Change song before the first cold job has read the legacy list.
+        playback.show(b);
+        await tester.pump();
+        await tester.pumpAndSettle();
+        final chart = inside(find.byKey(const ValueKey('song-replay-preview')));
+        await tester.ensureVisible(chart);
+        await tester.pumpAndSettle();
+        expect(inside(find.text(a.title)), findsNothing);
+        expect(inside(find.text(b.title)), findsOneWidget);
+        expect(
+          inside(
+            find.byKey(
+              ValueKey('song-replay-month-${pastA.year}-${pastA.month}-1'),
+            ),
+          ),
+          findsNothing,
+        );
+        expect(
+          inside(
+            find.byKey(
+              ValueKey('song-replay-month-${pastB.year}-${pastB.month}-1'),
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(counters.reads, greaterThanOrEqualTo(5500));
+        debugPrint(
+          'Cold replay: first sheet frame $firstFrameMilliseconds ms, 0 legacy reads at first paint; '
+          'chart ready after ${paintTimer.elapsedMilliseconds} fixture ms, ${counters.reads} counter reads.',
+        );
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());

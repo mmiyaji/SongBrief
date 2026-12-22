@@ -107,6 +107,56 @@ class SupplementalListeningHistory {
     return List.unmodifiable(events);
   }
 
+  /// Keeps an on-demand per-song view from materializing and sorting events
+  /// for unrelated songs. Yield in short batches for a large local ledger.
+  Future<List<SupplementalListeningEvent>> replayEventsMatching(
+    bool Function(LibraryTrack) matches, {
+    required bool Function() isCurrent,
+  }) async {
+    final result = <SupplementalListeningEvent>[];
+    final budget = Stopwatch()..start();
+    var work = 0;
+    for (final entry in _entries) {
+      if ((++work & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
+        await Future<void>.delayed(Duration.zero);
+        if (!isCurrent()) return const [];
+        budget.reset();
+      }
+      if (!matches(entry.track)) continue;
+      final observed = entry.dates.isEmpty ? entry.firstObservedAt : null;
+      if (observed != null) {
+        result.add(
+          SupplementalListeningEvent(
+            track: _withDate(
+              entry.track,
+              observed,
+            ).copyWith(playCount: 1, lastPlayedAtIsObservation: true),
+            playedAt: DateTime.fromMicrosecondsSinceEpoch(
+              observed,
+              isUtc: true,
+            ),
+            isObservation: true,
+          ),
+        );
+        continue;
+      }
+      for (final date in entry.dates) {
+        result.add(
+          SupplementalListeningEvent(
+            track: _withDate(entry.track, date).copyWith(playCount: 1),
+            playedAt: DateTime.fromMicrosecondsSinceEpoch(date, isUtc: true),
+          ),
+        );
+        if ((++work & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
+          await Future<void>.delayed(Duration.zero);
+          if (!isCurrent()) return const [];
+          budget.reset();
+        }
+      }
+    }
+    return result;
+  }
+
   SupplementalListeningHistory ingest(Iterable<LibraryTrack> tracks) =>
       _ingest(tracks);
 

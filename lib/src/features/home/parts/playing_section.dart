@@ -1747,6 +1747,10 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
                 _PlaybackControls(track: track),
                 const SizedBox(height: 10),
               ],
+              if (overview?.isDemo != true) ...[
+                _SongReplayPreview(track: track),
+                const SizedBox(height: 10),
+              ],
               _OpenInAppleMusicButton(track: track),
               _SearchWebButton(
                 query: _trackWebSearchQuery(track),
@@ -2867,31 +2871,17 @@ class _TrackDetailsPanel extends ConsumerWidget {
               ),
             ];
 
-            final replay = overview?.isDemo != true
-                ? _SongReplayPreview(track: track)
-                : null;
             if (compact) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  cards[0],
-                  if (replay != null) ...[const SizedBox(height: 10), replay],
-                  const SizedBox(height: 10),
-                  cards[1],
-                ],
+                children: [cards[0], const SizedBox(height: 10), cards[1]],
               );
             }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            return Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(child: cards[0]),
-                    const SizedBox(width: 10),
-                    Expanded(child: cards[1]),
-                  ],
-                ),
-                if (replay != null) ...[const SizedBox(height: 10), replay],
+                Expanded(child: cards[0]),
+                const SizedBox(width: 10),
+                Expanded(child: cards[1]),
               ],
             );
           },

@@ -36,38 +36,78 @@ final _replayCatalogCopies = Expando<Map<String, Set<String>>>(
   'replayCatalogCopies',
 );
 
+const _emptyReplayHistory = SongReplayHistory([], [], []);
+
 class _SongReplayProjectionCache {
-  _SongReplayProjectionCache(this.overview, this.history, this.events);
+  _SongReplayProjectionCache(this.overview, this.history, this.ledger);
 
   final LibraryOverview? overview;
   final SnapshotHistory history;
-  final List<SupplementalListeningEvent> events;
+  final SupplementalListeningHistory? ledger;
   final _recent = <_ReplayIdentity, SongReplayHistory>{};
+  Future<void>? _sourcePreparation;
+  bool _current = true;
 
-  SongReplayHistory forTrack(_ReplaySelection selection) {
-    final key = selection.identity;
-    final previous = _recent.remove(key);
-    if (previous != null) {
-      _recent[key] = previous;
-      return previous;
+  void dispose() => _current = false;
+
+  SongReplayHistory? ready(_ReplayIdentity key) {
+    final result = _recent.remove(key);
+    if (result != null) _recent[key] = result;
+    return result;
+  }
+
+  Future<void> _prepareSources() async {
+    final library = overview;
+    if (library != null &&
+        !library.isDemo &&
+        _replayCatalogCopies[library] == null) {
+      final index = <String, Set<String>>{};
+      final budget = Stopwatch()..start();
+      var visited = 0;
+      for (final track in library.tracks) {
+        final id = validAppleMusicCatalogId(track.appleMusicStoreId);
+        if (id != null) (index[id] ??= <String>{}).add(track.id);
+        if ((++visited & 127) == 0 && budget.elapsedMicroseconds >= 4000) {
+          await Future<void>.delayed(Duration.zero);
+          if (!_current) return;
+          budget.reset();
+        }
+      }
+      _replayCatalogCopies[library] ??= index;
     }
+    if (!_current || library?.isDemo == true) return;
+    await prepareLegacyReplayCounters(history, isCurrent: () => _current);
+  }
+
+  Future<SongReplayHistory> load(
+    _ReplaySelection selection,
+    bool Function() requested,
+  ) async {
+    bool isCurrent() => _current && requested();
+    if (!isCurrent()) return _emptyReplayHistory;
+    final key = selection.identity;
+    final warm = ready(key);
+    if (warm != null) return warm;
+    await (_sourcePreparation ??= _prepareSources());
+    if (!isCurrent()) return _emptyReplayHistory;
+
     final library = overview;
     final catalogId = key.$2;
     final copies = library == null || library.isDemo || catalogId == null
         ? const <String>{}
-        : (_replayCatalogCopies[library] ??= () {
-                final index = <String, Set<String>>{};
-                for (final track in library.tracks) {
-                  final id = validAppleMusicCatalogId(track.appleMusicStoreId);
-                  if (id != null) (index[id] ??= <String>{}).add(track.id);
-                }
-                return index;
-              }())[catalogId] ??
-              const <String>{};
+        : _replayCatalogCopies[library]?[catalogId] ?? const <String>{};
+    final events = library?.isDemo == true || ledger == null
+        ? const <SupplementalListeningEvent>[]
+        : await ledger!.replayEventsMatching(
+            (candidate) =>
+                matchesSongReplayIdentity(selection.track, candidate),
+            isCurrent: isCurrent,
+          );
+    if (!isCurrent()) return _emptyReplayHistory;
     final projection = projectSongReplayHistory(
       track: selection.track,
       history: library?.isDemo == true ? SnapshotHistory.empty : history,
-      events: library?.isDemo == true ? const [] : events,
+      events: events,
       inLibraryCopies: copies,
     );
     if (_recent.length >= 24) _recent.remove(_recent.keys.first);
@@ -84,20 +124,57 @@ final _replayProjectionCacheProvider = Provider<_SongReplayProjectionCache>((
       (state) => (state.value?.overview, state.value?.snapshotHistory),
     ),
   );
-  final events = ref.watch(supplementalHistoryIncludedProvider)
-      ? ref.watch(supplementalHistoryProvider).calendarEvents
-      : const <SupplementalListeningEvent>[];
-  return _SongReplayProjectionCache(
+  final ledger = ref.watch(supplementalHistoryIncludedProvider)
+      ? ref.watch(supplementalHistoryProvider)
+      : null;
+  final cache = _SongReplayProjectionCache(
     source.$1,
     source.$2 ?? SnapshotHistory.empty,
-    events,
+    ledger,
   );
+  ref.onDispose(cache.dispose);
+  return cache;
 });
 
-final _songReplayHistoryProvider = Provider.autoDispose
+final _songReplayHistoryProvider = FutureProvider.autoDispose
     .family<SongReplayHistory, _ReplaySelection>((ref, selection) {
-      return ref.watch(_replayProjectionCacheProvider).forTrack(selection);
+      final cache = ref.watch(_replayProjectionCacheProvider);
+      final ready = cache.ready(selection.identity);
+      if (ready != null) return ready;
+      // Cold work begins only after this route can present its first frame.
+      // The keyed provider deduplicates the chart and last-played consumers.
+      final paint = WidgetsBinding.instance.endOfFrame;
+      return paint.then((_) async {
+        await Future<void>.delayed(Duration.zero);
+        if (!ref.mounted) return _emptyReplayHistory;
+        return cache.load(selection, () => ref.mounted);
+      });
     });
+
+final _replayLedgerRestoredProvider = FutureProvider.autoDispose<void>((ref) {
+  return ref.watch(supplementalHistoryProvider.notifier).restored;
+});
+
+bool _replayHistoryPending(WidgetRef ref) {
+  final booting = ref.watch(
+    musicStatsControllerProvider.select(
+      (state) => state.isLoading && !state.hasValue,
+    ),
+  );
+  if (booting) return true;
+  if (!ref.watch(supplementalHistoryIncludedProvider)) return false;
+  final ledger = ref.watch(supplementalHistoryProvider.notifier);
+  return !ledger.hasRestored &&
+      ref.watch(_replayLedgerRestoredProvider).isLoading;
+}
+
+String _replayLoadingLabel(BuildContext context) => _t(
+  context,
+  'Loading play history…',
+  '再生履歴を読み込み中…',
+  zh: '正在加载播放历史…',
+  ko: '재생 기록 불러오는 중…',
+);
 
 String _replayDateLabel(
   BuildContext context,
@@ -110,14 +187,16 @@ String _replayDateLabel(
       (state) => state.value?.overview.isDemo,
     ),
   );
+  final replay = demo == true
+      ? null
+      : ref.watch(_songReplayHistoryProvider(_ReplaySelection(track)));
   final date = demo == true
       ? track.lastPlayedAt
-      : ref
-            .watch(_songReplayHistoryProvider(_ReplaySelection(track)))
-            .exact
-            .lastOrNull
-            ?.playedAt;
+      : replay?.asData?.value.exact.lastOrNull?.playedAt;
   if (date == null && demo != true) {
+    if (replay?.isLoading == true || _replayHistoryPending(ref)) {
+      return _t(context, 'Loading…', '読み込み中…', zh: '加载中…', ko: '불러오는 중…');
+    }
     return _t(
       context,
       'Date not recorded',
@@ -141,14 +220,18 @@ class _SongReplayPreview extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final history = ref.watch(
+    final replay = ref.watch(
       _songReplayHistoryProvider(_ReplaySelection(track)),
     );
+    final history = replay.asData?.value ?? _emptyReplayHistory;
+    final pending =
+        historyPending || replay.isLoading || _replayHistoryPending(ref);
     final now = DateTime.now();
     final months = List.generate(12, (index) {
       final month = DateTime(now.year, now.month - 11 + index);
       final end = DateTime(month.year, month.month + 1);
-      return (month, history.countFor(month, end));
+      final count = history.countFor(month, end);
+      return (month, pending && count == 0 ? null : count);
     });
     final recorded = months.any((bin) => bin.$2 != null);
     final colors = Theme.of(context).colorScheme;
@@ -216,15 +299,7 @@ class _SongReplayPreview extends ConsumerWidget {
               const SizedBox(height: 8),
               if (!recorded)
                 Text(
-                  historyPending
-                      ? _t(
-                          context,
-                          'Loading play history…',
-                          '再生履歴を読み込み中…',
-                          zh: '正在加载播放历史…',
-                          ko: '재생 기록 불러오는 중…',
-                        )
-                      : unavailable,
+                  pending ? _replayLoadingLabel(context) : unavailable,
                   style: theme.textTheme.bodySmall,
                 )
               else ...[
