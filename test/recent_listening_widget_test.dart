@@ -14,6 +14,67 @@ import 'package:songbrief/src/settings/app_preferences.dart';
 import 'package:songbrief/src/settings/music_data_preferences_storage.dart';
 
 void main() {
+  testWidgets('recent same-id releases open their own song details', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final now = DateTime.now();
+    LibraryTrack release(String album, String store, int hour) => LibraryTrack(
+      id: 'now-playing:Twin release|Artist',
+      title: 'Twin release',
+      artist: 'Artist',
+      albumTitle: album,
+      appleMusicStoreId: store,
+      duration: const Duration(minutes: 3),
+      playCount: 1,
+      skipCount: 0,
+      isCloudItem: true,
+      lastPlayedAt: DateTime(now.year, now.month, now.day - 1, hour),
+    );
+    final first = release('Album A', '123', 18);
+    final second = release('Album B', '456', 19);
+    final stats = MusicStatsState(
+      authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+      overview: LibraryOverview.empty(isDemo: false),
+      snapshotHistory: SnapshotHistory.empty,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+          musicStatsControllerProvider.overrideWith(() => _FixedStats(stats)),
+          trackArtworkProvider.overrideWith((ref, id) async => null),
+          trackLyricsProvider.overrideWith((ref, id) async => null),
+          visibleOutsideLibraryPlaysProvider.overrideWithValue([first, second]),
+          appLanguageProvider.overrideWith(_English.new),
+        ],
+        child: const SongBriefApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final rows = find.byWidgetPredicate(
+      (widget) => widget.runtimeType.toString() == '_RecentTrackRow',
+    );
+    expect(rows, findsNWidgets(2));
+    for (final (index, album) in [(0, 'Album B'), (1, 'Album A')]) {
+      await tester.ensureVisible(rows.at(index));
+      await tester.tap(rows.at(index));
+      await tester.pumpAndSettle();
+      final details = find.byType(BottomSheet);
+      expect(
+        find.descendant(of: details, matching: find.text(album)),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets(
     'snapshot recency appears in playing and library without inventing play time',
     (tester) async {

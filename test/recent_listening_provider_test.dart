@@ -43,6 +43,44 @@ DailyLibrarySnapshot snapshot(
 );
 
 void main() {
+  test('recent rows keep distinct releases sharing their weak raw ID', () {
+    LibraryTrack release(String album, String store, DateTime at) =>
+        LibraryTrack(
+          id: 'now-playing:Shared|Artist',
+          title: 'Shared',
+          artist: 'Artist',
+          albumTitle: album,
+          appleMusicStoreId: store,
+          duration: const Duration(minutes: 3),
+          playCount: 1,
+          skipCount: 0,
+          isCloudItem: true,
+          lastPlayedAt: at,
+        );
+    final first = release('Album A', '123', DateTime(2026, 10, 28, 9));
+    final second = release('Album B', '456', DateTime(2026, 10, 29, 9));
+    final update = DateTime(2026, 10, 30, 9);
+    final evidence = buildRecentListeningEvidence(
+      nativeOverview: overview([]),
+      visibleOutsideTracks: [first, second],
+      supplementalEvents: [
+        SupplementalListeningEvent(track: first, playedAt: update),
+      ],
+    );
+    expect(evidence.tracks.map((row) => row.albumTitle), [
+      'Album A',
+      'Album B',
+    ]);
+    expect(evidence.tracks.map((row) => row.lastPlayedAt), [
+      update,
+      second.lastPlayedAt,
+    ]);
+    expect(
+      evidence.tracks.every((row) => !row.lastPlayedAtIsObservation),
+      isTrue,
+    );
+  });
+
   final old = DateTime(2026, 10, 28, 20);
   final yesterday = DateTime(2026, 10, 29, 21);
   final today = DateTime(2026, 10, 30, 14);

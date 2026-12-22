@@ -36,6 +36,54 @@ LibraryTrack song(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'refresh preserves verified releases after a weak unknown-album row',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final repository = HistoryRepository();
+      final container = ProviderContainer(
+        overrides: [
+          musicStatsRepositoryProvider.overrideWithValue(repository),
+          musicDataSharedPreferencesProvider.overrideWithValue(preferences),
+        ],
+      );
+      addTearDown(container.dispose);
+      final time = DateTime(2026, 10, 30, 10);
+      LibraryTrack release(String album, String store) => LibraryTrack(
+        id: 'now-playing:Outside|Artist',
+        title: 'Outside',
+        artist: 'Artist',
+        albumTitle: album,
+        appleMusicStoreId: store,
+        duration: const Duration(minutes: 3),
+        playCount: 99,
+        skipCount: 9,
+        isCloudItem: true,
+        lastPlayedAt: time,
+      );
+      final future = container
+          .read(recentAppleMusicPlaysProvider.notifier)
+          .refresh();
+      repository.pending.complete([
+        for (var i = 0; i < 510; i++) song('weak-$i', album: 'Unknown Album'),
+        release('Album A', '123'),
+        release('Album B', '456'),
+        for (var i = 0; i < 520; i++) song('extra-$i', title: 'Extra $i'),
+      ]);
+      await future;
+      final tracks = container.read(recentAppleMusicPlaysProvider);
+      expect(tracks, hasLength(500));
+      expect(
+        tracks.map((track) => track.appleMusicStoreId).whereType<String>(),
+        unorderedEquals(['123', '456']),
+      );
+      expect(
+        tracks.every((track) => track.playCount == 0 && track.skipCount == 0),
+        isTrue,
+      );
+    },
+  );
 
   test(
     'platform maps all returned pages without inventing dates or counters',

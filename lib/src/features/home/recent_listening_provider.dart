@@ -171,10 +171,22 @@ RecentListeningEvidence buildRecentListeningEvidence({
   final nativeCatalog = LibraryTrackCatalog()..replace(nativeOverview.tracks);
   final outsideCatalog = LibraryTrackCatalog()..replace(visibleOutsideTracks);
   final observedCatalog = LibraryTrackCatalog()..replace(observedTracks);
+  (String, String?, String?) outsideReleaseKey(LibraryTrack track) {
+    final catalog = validAppleMusicCatalogId(track.appleMusicStoreId);
+    return (
+      track.id,
+      catalog,
+      catalog == null && isWeakNowPlayingHistoryId(track.id)
+          ? knownHistoryAlbum(track)
+          : null,
+    );
+  }
+
   final outsideById = {
     for (final track in visibleOutsideTracks)
-      track.id:
-          observedCatalog.match(track)?.lastPlayedAt == track.lastPlayedAt &&
+      outsideReleaseKey(track):
+          observedCatalog.matchSupplementalHistoryTrack(track)?.lastPlayedAt ==
+                  track.lastPlayedAt &&
               track.lastPlayedAt != null
           ? track.copyWith(lastPlayedAtIsObservation: true)
           : track,
@@ -183,14 +195,14 @@ RecentListeningEvidence buildRecentListeningEvidence({
   LibraryTrack? matchNative(LibraryTrack row) =>
       libraryTrackMatching?.call(row) ?? nativeCatalog.match(row);
 
-  void applyDate(
-    Map<String, LibraryTrack> target,
-    LibraryTrack track,
+  void applyDate<K>(
+    Map<K, LibraryTrack> target,
+    K key,
     DateTime? at, {
     required bool observation,
   }) {
     if (at == null) return;
-    final current = target[track.id];
+    final current = target[key];
     if (current == null) return;
     final previous = current.lastPlayedAt;
     if (previous != null &&
@@ -199,7 +211,7 @@ RecentListeningEvidence buildRecentListeningEvidence({
                 (!current.lastPlayedAtIsObservation || observation)))) {
       return;
     }
-    target[track.id] = current.copyWith(
+    target[key] = current.copyWith(
       lastPlayedAt: at,
       lastPlayedAtIsObservation: observation,
     );
@@ -208,14 +220,14 @@ RecentListeningEvidence buildRecentListeningEvidence({
   void applyRow(LibraryTrack row, {required bool observation}) {
     final match = matchNative(row);
     if (match != null) {
-      applyDate(byId, match, row.lastPlayedAt, observation: observation);
+      applyDate(byId, match.id, row.lastPlayedAt, observation: observation);
       return;
     }
-    final outside = outsideCatalog.match(row);
+    final outside = outsideCatalog.matchSupplementalHistoryTrack(row);
     if (outside != null) {
       applyDate(
         outsideById,
-        outside,
+        outsideReleaseKey(outside),
         row.lastPlayedAt,
         observation: observation,
       );
@@ -277,14 +289,14 @@ RecentListeningEvidence buildRecentListeningEvidence({
       if (baseline == null || native == null || counter.playCount <= baseline) {
         continue;
       }
-      applyDate(byId, native, counter.lastPlayedAt, observation: false);
+      applyDate(byId, native.id, counter.lastPlayedAt, observation: false);
       final latest = byId[native.id]!;
       final hasExactTimeInInterval =
           !latest.lastPlayedAtIsObservation &&
           latest.lastPlayedAt != null &&
           latest.lastPlayedAt!.isAfter(previous.capturedAt);
       if (dayGap == 1 && !hasExactTimeInInterval) {
-        applyDate(byId, native, current.capturedAt, observation: true);
+        applyDate(byId, native.id, current.capturedAt, observation: true);
       }
       if (dayGap == 1 || hasExactTimeInInterval) unresolved.remove(counter.id);
     }
@@ -300,7 +312,8 @@ RecentListeningEvidence buildRecentListeningEvidence({
       <LibraryTrack>[
         ...libraryTracks.where((track) => track.lastPlayedAt != null),
         for (final track in visibleOutsideTracks)
-          if (matchNative(track) == null) outsideById[track.id]!,
+          if (matchNative(track) == null)
+            outsideById[outsideReleaseKey(track)]!,
       ].indexed.toList()..sort((a, b) {
         final aTime = a.$2.lastPlayedAt;
         final bTime = b.$2.lastPlayedAt;

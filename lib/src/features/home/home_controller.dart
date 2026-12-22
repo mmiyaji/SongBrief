@@ -1044,16 +1044,13 @@ class RecentAppleMusicPlaysController extends Notifier<List<LibraryTrack>> {
     }();
   }
 
-  static List<LibraryTrack> _dedupe(Iterable<LibraryTrack> tracks) {
-    final result = <LibraryTrack>[];
-    for (final track in tracks) {
-      if (!result.any((existing) => sameHistoryTrack(existing, track))) {
-        result.add(track.copyWith(playCount: 0, skipCount: 0));
-      }
-      if (result.length == 500) break;
-    }
-    return List.unmodifiable(result);
-  }
+  static List<LibraryTrack> _dedupe(Iterable<LibraryTrack> tracks) =>
+      List.unmodifiable(
+        uniqueHistoryTracks(
+          tracks,
+          preserveVerifiedReleases: true,
+        ).take(500).map((track) => track.copyWith(playCount: 0, skipCount: 0)),
+      );
 }
 
 /// Songs observed playing while the app was open, retained separately from
