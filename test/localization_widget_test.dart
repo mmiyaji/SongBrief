@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:songbrief/src/app.dart';
 import 'package:songbrief/src/features/home/home_controller.dart';
 import 'package:songbrief/src/settings/app_preferences.dart';
+import 'package:songbrief/src/localization/additional_copy.dart';
 
 void main() {
   for (final section in HomeSection.values) {
@@ -63,6 +65,103 @@ void main() {
       }
     });
   }
+
+  // Exercise actual navigation sections in each newly supported locale on
+  // narrow phone and tablet layouts. Test labels rendered without English fallback.
+  for (final language in [
+    AppLanguage.chineseTraditional,
+    AppLanguage.spanish,
+    AppLanguage.french,
+    AppLanguage.german,
+    AppLanguage.portugueseBrazil,
+  ]) {
+    final copy = additionalCopyForLocale(language.locale!)!;
+    for (final section in HomeSection.values) {
+      for (final phone in [true, false]) {
+        testWidgets(
+          'localizes ${section.name} in ${language.name}, phone=$phone',
+          (tester) async {
+            await _pumpSection(
+              tester,
+              language: language,
+              section: section,
+              size: phone ? const Size(390, 844) : const Size(1194, 1200),
+            );
+            await tester.pumpAndSettle();
+            final keys = phone && section == HomeSection.playing
+                ? [
+                    'Playing',
+                    'Sample listening trend',
+                    'Plays',
+                    'Recently played songs',
+                  ]
+                : _expectedEnglish[section]!;
+            for (final key in keys) {
+              if (phone &&
+                  section == HomeSection.settings &&
+                  ['Theme', 'Language'].contains(key)) {
+                continue;
+              }
+              // The phone selector intentionally uses shorter singular labels.
+              final displayKey = phone && section == HomeSection.rankings
+                  ? switch (key) {
+                      'Artists' => 'Artist',
+                      'Albums' => 'Album',
+                      _ => key,
+                    }
+                  : key;
+              final label = copy[displayKey]!;
+              if (section == HomeSection.overview ||
+                  (phone && section == HomeSection.playing)) {
+                await _scrollOverviewUntilVisible(tester, find.text(label));
+              }
+              expect(find.text(label), findsWidgets, reason: key);
+            }
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+  }
+
+  testWidgets(
+    'nine-language picker is scrollable and switches on a narrow phone with large text',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pumpSection(
+        tester,
+        language: AppLanguage.english,
+        section: HomeSection.settings,
+        size: const Size(390, 844),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('settings-category-appearance')),
+      );
+      await tester.pumpAndSettle();
+      final label = find.text('Language');
+      await Scrollable.ensureVisible(tester.element(label), alignment: 0.15);
+      await tester.pumpAndSettle();
+      expect(label.hitTestable(), findsOneWidget);
+      await tester.tap(label.hitTestable());
+      await tester.pumpAndSettle();
+      final option = find.text('Português (Brasil)').last;
+      await tester.ensureVisible(option);
+      await tester.pumpAndSettle();
+      expect(option.hitTestable(), findsOneWidget);
+      await tester.tap(option.hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('Idioma'), findsWidgets);
+      expect(find.text('Português (Brasil)'), findsWidgets);
+      expect(
+        Localizations.localeOf(tester.element(find.text('Idioma').first)),
+        const Locale('pt', 'BR'),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('browses playlist groups in the library', (tester) async {
     await _pumpSection(
@@ -255,11 +354,14 @@ Future<void> _pumpSection(
   WidgetTester tester, {
   required AppLanguage language,
   required HomeSection section,
+  Size? size,
 }) {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = section == HomeSection.settings
-      ? const Size(1194, 1200)
-      : const Size(900, 1200);
+  tester.view.physicalSize =
+      size ??
+      (section == HomeSection.settings
+          ? const Size(1194, 1200)
+          : const Size(900, 1200));
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
 

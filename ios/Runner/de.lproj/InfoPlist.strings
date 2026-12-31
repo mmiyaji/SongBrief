@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "SongBrief";
+"NSAppleMusicUsageDescription" = "SongBrief liest Statistiken aus deiner Musikmediathek und zuletzt gespielte Apple Music-Titel, um deine Hörstatistiken und deinen Hörverlauf anzuzeigen.";
+"NSFaceIDUsageDescription" = "SongBrief nutzt Face ID zum Entsperren der App, wenn die App-Sperre aktiviert ist.";

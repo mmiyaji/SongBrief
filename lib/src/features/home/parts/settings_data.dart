@@ -74,10 +74,16 @@ String _cacheUsageLabel(BuildContext context, _CacheUsage usage) {
   final suffix = imageCount == 1 ? 'image' : 'images';
   return _t(
     context,
-    '${_byteSizeLabel(usage.bytes)} / $imageCount $suffix',
-    '${_byteSizeLabel(usage.bytes)} / $imageCount件',
-    zh: '${_byteSizeLabel(usage.bytes)} / $imageCount 张图片',
-    ko: '${_byteSizeLabel(usage.bytes)} / 이미지 $imageCount개',
+    '${_byteSizeLabel(context, usage.bytes)} / $imageCount $suffix',
+    '${_byteSizeLabel(context, usage.bytes)} / $imageCount件',
+    zh: '${_byteSizeLabel(context, usage.bytes)} / $imageCount 张图片',
+    ko: '${_byteSizeLabel(context, usage.bytes)} / 이미지 $imageCount개',
+    template: "{0} / {1}",
+    values: () => [
+      _byteSizeLabel(context, usage.bytes),
+      additionalCountLabel(context, imageCount, 'image', 'images') ??
+          '$imageCount $suffix',
+    ],
   );
 }
 
@@ -85,14 +91,21 @@ String _cacheUsageDetailLabel(BuildContext context, _CacheUsage usage) {
   final number = _numberFormat(context);
   return _t(
     context,
-    'Memory image cache: ${_byteSizeLabel(usage.bytes)}. Cached ${number.format(usage.imageCount)}, live ${number.format(usage.liveImageCount)}, pending ${number.format(usage.pendingImageCount)}.',
-    'メモリ画像キャッシュ: ${_byteSizeLabel(usage.bytes)}。保持 ${number.format(usage.imageCount)}件、表示中 ${number.format(usage.liveImageCount)}件、読込中 ${number.format(usage.pendingImageCount)}件。',
-    zh: '内存图片缓存：${_byteSizeLabel(usage.bytes)}。已缓存 ${number.format(usage.imageCount)} 张，显示中 ${number.format(usage.liveImageCount)} 张，等待中 ${number.format(usage.pendingImageCount)} 张。',
-    ko: '메모리 이미지 캐시: ${_byteSizeLabel(usage.bytes)}. 보관 ${number.format(usage.imageCount)}개, 표시 중 ${number.format(usage.liveImageCount)}개, 대기 중 ${number.format(usage.pendingImageCount)}개.',
+    'Memory image cache: ${_byteSizeLabel(context, usage.bytes)}. Cached ${number.format(usage.imageCount)}, live ${number.format(usage.liveImageCount)}, pending ${number.format(usage.pendingImageCount)}.',
+    'メモリ画像キャッシュ: ${_byteSizeLabel(context, usage.bytes)}。保持 ${number.format(usage.imageCount)}件、表示中 ${number.format(usage.liveImageCount)}件、読込中 ${number.format(usage.pendingImageCount)}件。',
+    zh: '内存图片缓存：${_byteSizeLabel(context, usage.bytes)}。已缓存 ${number.format(usage.imageCount)} 张，显示中 ${number.format(usage.liveImageCount)} 张，等待中 ${number.format(usage.pendingImageCount)} 张。',
+    ko: '메모리 이미지 캐시: ${_byteSizeLabel(context, usage.bytes)}. 보관 ${number.format(usage.imageCount)}개, 표시 중 ${number.format(usage.liveImageCount)}개, 대기 중 ${number.format(usage.pendingImageCount)}개.',
+    template: "Memory image cache: {0}. Cached {1}, live {2}, pending {3}.",
+    values: () => [
+      _byteSizeLabel(context, usage.bytes),
+      number.format(usage.imageCount),
+      number.format(usage.liveImageCount),
+      number.format(usage.pendingImageCount),
+    ],
   );
 }
 
-String _byteSizeLabel(int bytes) {
+String _byteSizeLabel(BuildContext context, int bytes) {
   if (bytes < 1024) {
     return '$bytes B';
   }
@@ -103,7 +116,7 @@ String _byteSizeLabel(int bytes) {
     value /= 1024;
     unitIndex += 1;
   }
-  return '${value.toStringAsFixed(value >= 10 ? 1 : 2)} ${units[unitIndex]}';
+  return '${_localizedFixed(context, value, value >= 10 ? 1 : 2)} ${units[unitIndex]}';
 }
 
 class _DataManagementSheetScaffold extends StatelessWidget {
@@ -491,10 +504,15 @@ class _SnapshotStorageSummary extends StatelessWidget {
               child: Text(
                 _t(
                   context,
-                  'Stored records: ${_dayCountLabel(context, history.snapshotCount)}, about ${_byteSizeLabel(estimate.totalBytes)}.',
-                  '保存済みの聴取記録: ${_dayCountLabel(context, history.snapshotCount)}、約${_byteSizeLabel(estimate.totalBytes)}。',
-                  zh: '已保存记录：${_dayCountLabel(context, history.snapshotCount)}，约 ${_byteSizeLabel(estimate.totalBytes)}。',
-                  ko: '저장된 청취 기록: ${_dayCountLabel(context, history.snapshotCount)}, 약 ${_byteSizeLabel(estimate.totalBytes)}.',
+                  'Stored records: ${_dayCountLabel(context, history.snapshotCount)}, about ${_byteSizeLabel(context, estimate.totalBytes)}.',
+                  '保存済みの聴取記録: ${_dayCountLabel(context, history.snapshotCount)}、約${_byteSizeLabel(context, estimate.totalBytes)}。',
+                  zh: '已保存记录：${_dayCountLabel(context, history.snapshotCount)}，约 ${_byteSizeLabel(context, estimate.totalBytes)}。',
+                  ko: '저장된 청취 기록: ${_dayCountLabel(context, history.snapshotCount)}, 약 ${_byteSizeLabel(context, estimate.totalBytes)}.',
+                  template: "Stored records: {0}, about {1}.",
+                  values: () => [
+                    _dayCountLabel(context, history.snapshotCount),
+                    _byteSizeLabel(context, estimate.totalBytes),
+                  ],
                 ),
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurface,
@@ -529,10 +547,18 @@ String _snapshotDeletionActionSubtitle(
   final cutoffLabel = DateFormat.yMMMd(_localeName(context)).format(cutoff);
   return _t(
     context,
-    'Delete ${number.format(estimate.deleteCount)} records before $cutoffLabel, about ${_byteSizeLabel(estimate.deletedBytes)}. Keep ${number.format(estimate.keepCount)}, about ${_byteSizeLabel(estimate.remainingBytes)}.',
-    '$cutoffLabel より前の ${number.format(estimate.deleteCount)}件（約${_byteSizeLabel(estimate.deletedBytes)}）を削除し、${number.format(estimate.keepCount)}件（約${_byteSizeLabel(estimate.remainingBytes)}）を保持します。',
-    zh: '删除 $cutoffLabel 之前的 ${number.format(estimate.deleteCount)} 条，约 ${_byteSizeLabel(estimate.deletedBytes)}。保留 ${number.format(estimate.keepCount)} 条，约 ${_byteSizeLabel(estimate.remainingBytes)}。',
-    ko: '$cutoffLabel 이전 기록 ${number.format(estimate.deleteCount)}개, 약 ${_byteSizeLabel(estimate.deletedBytes)}를 삭제하고 ${number.format(estimate.keepCount)}개, 약 ${_byteSizeLabel(estimate.remainingBytes)}를 유지합니다.',
+    'Delete ${number.format(estimate.deleteCount)} records before $cutoffLabel, about ${_byteSizeLabel(context, estimate.deletedBytes)}. Keep ${number.format(estimate.keepCount)}, about ${_byteSizeLabel(context, estimate.remainingBytes)}.',
+    '$cutoffLabel より前の ${number.format(estimate.deleteCount)}件（約${_byteSizeLabel(context, estimate.deletedBytes)}）を削除し、${number.format(estimate.keepCount)}件（約${_byteSizeLabel(context, estimate.remainingBytes)}）を保持します。',
+    zh: '删除 $cutoffLabel 之前的 ${number.format(estimate.deleteCount)} 条，约 ${_byteSizeLabel(context, estimate.deletedBytes)}。保留 ${number.format(estimate.keepCount)} 条，约 ${_byteSizeLabel(context, estimate.remainingBytes)}。',
+    ko: '$cutoffLabel 이전 기록 ${number.format(estimate.deleteCount)}개, 약 ${_byteSizeLabel(context, estimate.deletedBytes)}를 삭제하고 ${number.format(estimate.keepCount)}개, 약 ${_byteSizeLabel(context, estimate.remainingBytes)}를 유지합니다.',
+    template: "Delete {0} records before {1}, about {2}. Keep {3}, about {4}.",
+    values: () => [
+      number.format(estimate.deleteCount),
+      cutoffLabel,
+      _byteSizeLabel(context, estimate.deletedBytes),
+      number.format(estimate.keepCount),
+      _byteSizeLabel(context, estimate.remainingBytes),
+    ],
   );
 }
 
@@ -795,6 +821,8 @@ Future<void> _deleteOldSnapshots(
               '$removed件の聴取記録を削除しました。',
               zh: '已删除 $removed 条收听记录。',
               ko: '청취 기록 $removed개를 삭제했습니다.',
+              template: "Deleted {0} listening records.",
+              values: () => [_numberFormat(context).format(removed)],
             ),
     );
   } on Object {

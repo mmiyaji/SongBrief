@@ -14,6 +14,11 @@ const songBriefSupportedLocales = <Locale>[
   Locale('ja'),
   songBriefSimplifiedChineseLocale,
   Locale('ko'),
+  songBriefTraditionalChineseLocale,
+  Locale('es'),
+  Locale('fr'),
+  Locale('de'),
+  songBriefBrazilianPortugueseLocale,
 ];
 
 class SongBriefApp extends ConsumerWidget {
@@ -72,16 +77,22 @@ Locale? _resolveSingleSongBriefLocale(
   List<Locale> supportedLocales,
 ) {
   if (preferred.languageCode == 'zh') {
-    final scriptCode = preferred.scriptCode?.toLowerCase();
-    final countryCode = preferred.countryCode?.toUpperCase();
-    if (scriptCode == 'hans' ||
-        (scriptCode == null &&
-            (countryCode == 'CN' ||
-                countryCode == 'SG' ||
-                countryCode == 'MY'))) {
-      return songBriefSimplifiedChineseLocale;
-    }
-    return null;
+    final script = preferred.scriptCode?.toLowerCase();
+    final region = preferred.countryCode?.toUpperCase();
+    final resolved = switch (script) {
+      'hans' => songBriefSimplifiedChineseLocale,
+      'hant' => songBriefTraditionalChineseLocale,
+      null when const {'CN', 'SG', 'MY'}.contains(region) =>
+        songBriefSimplifiedChineseLocale,
+      null when const {'TW', 'HK', 'MO'}.contains(region) =>
+        songBriefTraditionalChineseLocale,
+      _ => null,
+    };
+    return supportedLocales.contains(resolved) ? resolved : null;
+  }
+  if (preferred.languageCode == 'pt' &&
+      supportedLocales.contains(songBriefBrazilianPortugueseLocale)) {
+    return songBriefBrazilianPortugueseLocale;
   }
 
   for (final supported in supportedLocales) {

@@ -13,12 +13,23 @@ const songBriefSimplifiedChineseLocale = Locale.fromSubtags(
   scriptCode: 'Hans',
 );
 
+const songBriefTraditionalChineseLocale = Locale.fromSubtags(
+  languageCode: 'zh',
+  scriptCode: 'Hant',
+);
+const songBriefBrazilianPortugueseLocale = Locale('pt', 'BR');
+
 enum AppLanguage {
   system,
   japanese,
   english,
   chineseSimplified,
-  korean;
+  korean,
+  chineseTraditional,
+  spanish,
+  french,
+  german,
+  portugueseBrazil;
 
   Locale? get locale {
     return switch (this) {
@@ -27,6 +38,11 @@ enum AppLanguage {
       AppLanguage.english => const Locale('en'),
       AppLanguage.chineseSimplified => songBriefSimplifiedChineseLocale,
       AppLanguage.korean => const Locale('ko'),
+      AppLanguage.chineseTraditional => songBriefTraditionalChineseLocale,
+      AppLanguage.spanish => const Locale('es'),
+      AppLanguage.french => const Locale('fr'),
+      AppLanguage.german => const Locale('de'),
+      AppLanguage.portugueseBrazil => songBriefBrazilianPortugueseLocale,
     };
   }
 }

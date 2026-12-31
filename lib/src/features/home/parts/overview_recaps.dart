@@ -373,6 +373,8 @@ class _RecapSummaryCardState extends State<_RecapSummaryCard> {
                 'SongBriefの${_recapShareScopeLabel(context, _shareScope)}リキャップ',
                 zh: '我的 SongBrief ${_recapShareScopeLabel(context, _shareScope)}收听回顾',
                 ko: '나의 SongBrief ${_recapShareScopeLabel(context, _shareScope)} 청취 리캡',
+                template: "My SongBrief {0} listening recap",
+                values: () => [_recapShareScopeLabel(context, _shareScope)],
               );
         final unavailableMessage = _t(
           context,
@@ -548,6 +550,8 @@ class _RecapSummaryCardContent extends StatelessWidget {
                       '$date 時点',
                       zh: '截至 $date',
                       ko: '$date 기준',
+                      template: "As of {0}",
+                      values: () => [date],
                     ),
                     style: label,
                   ),
@@ -648,7 +652,7 @@ class _RecapPeriodLedger extends StatelessWidget {
     final theme = Theme.of(context);
     final number = _numberFormat(context);
     final known = recap.hasData;
-    final hours = _hoursLabel(recap.listeningSecondsDelta);
+    final hours = _hoursLabel(context, recap.listeningSecondsDelta);
     final periodLabel = recap.measurementLabel(_localeName(context));
     final playCount = number.format(recap.playDelta);
     final label = theme.textTheme.labelMedium?.copyWith(
@@ -700,6 +704,8 @@ class _RecapPeriodLedger extends StatelessWidget {
                 '集計範囲 $periodLabel',
                 zh: '统计范围 $periodLabel',
                 ko: '집계 범위 $periodLabel',
+                template: "Measured {0}",
+                values: () => [periodLabel],
               ),
               key: const ValueKey('recap-measured-range'),
               style: label,
@@ -724,6 +730,8 @@ class _RecapPeriodLedger extends StatelessWidget {
                       '$hours時間',
                       zh: '$hours 小时',
                       ko: '$hours시간',
+                      template: "{0} h",
+                      values: () => [hours],
                     )
                   : '—',
             ),
@@ -896,6 +904,11 @@ class _RediscoveryTrackRow extends StatelessWidget {
                         '${track.artist} ・ ${_playCountLabel(context, track.playCount)}',
                         zh: '${track.artist} · ${_playCountLabel(context, track.playCount)}',
                         ko: '${track.artist} · ${_playCountLabel(context, track.playCount)}',
+                        template: "{0} - {1}",
+                        values: () => [
+                          track.artist,
+                          _playCountLabel(context, track.playCount),
+                        ],
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -992,6 +1005,8 @@ class _DiversityScoreCard extends StatelessWidget {
               '上位3アーティストが再生の${score.topThreeShare.toStringAsFixed(0)}%を占めています。',
               zh: '前 3 位艺人占播放次数的 ${score.topThreeShare.toStringAsFixed(0)}%。',
               ko: '상위 3명의 아티스트가 재생의 ${score.topThreeShare.toStringAsFixed(0)}%를 차지합니다.',
+              template: "Top 3 artists hold {0}% of plays.",
+              values: () => [score.topThreeShare.toStringAsFixed(0)],
             ),
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
@@ -1258,6 +1273,8 @@ String _periodComparisonLabel(BuildContext context, _PeriodRecap recap) {
     '前の集計との差 $signed',
     zh: '与上次统计相比 $signed',
     ko: '이전 집계와 차이 $signed',
+    template: "{0} vs prior measurements",
+    values: () => [signed],
   );
 }
 
@@ -1586,6 +1603,8 @@ List<_MilestoneForecast> _milestoneForecasts(
         '${_numberFormat(context).format(playTarget)}回再生',
         zh: '${_numberFormat(context).format(playTarget)} 次播放',
         ko: '${_numberFormat(context).format(playTarget)}회 재생',
+        template: "{0} plays",
+        values: () => [_numberFormat(context).format(playTarget)],
       ),
       daysLabel: _daysUntilLabel(context, playDays),
     ),
@@ -1594,10 +1613,12 @@ List<_MilestoneForecast> _milestoneForecasts(
         icon: Icons.schedule_rounded,
         label: _t(
           context,
-          '${_hoursLabel(listeningTargetSeconds)} hours',
-          '${_hoursLabel(listeningTargetSeconds)}時間',
-          zh: '${_hoursLabel(listeningTargetSeconds)} 小时',
-          ko: '${_hoursLabel(listeningTargetSeconds)}시간',
+          '${_hoursLabel(context, listeningTargetSeconds)} hours',
+          '${_hoursLabel(context, listeningTargetSeconds)}時間',
+          zh: '${_hoursLabel(context, listeningTargetSeconds)} 小时',
+          ko: '${_hoursLabel(context, listeningTargetSeconds)}시간',
+          template: "{0} hours",
+          values: () => [_hoursLabel(context, listeningTargetSeconds)],
         ),
         daysLabel: _daysUntilLabel(context, listeningDays),
       ),
@@ -1681,6 +1702,8 @@ _BurnoutSummary _burnoutSummary(
             '${burnout.title} は急上昇後に落ち着きました。',
             zh: '${burnout.title} 在快速上升后趋于平静。',
             ko: '${burnout.title}은 급상승 후 안정되었습니다.',
+            template: "{0} cooled after an early spike.",
+            values: () => [burnout.title],
           ),
   );
 }
@@ -1795,6 +1818,8 @@ String _daysUntilLabel(BuildContext context, int days) {
     '約${_dayCountLabel(context, days)}',
     zh: '约${_dayCountLabel(context, days)}',
     ko: '약 ${_dayCountLabel(context, days)}',
+    template: "about {0}",
+    values: () => [_dayCountLabel(context, days)],
   );
 }
 

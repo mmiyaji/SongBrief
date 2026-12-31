@@ -33,6 +33,7 @@ import '../../data/startup_diagnostics.dart';
 import '../../data/private_diagnostics.dart';
 import '../../export/library_exporter.dart';
 import '../../localization/app_text.dart';
+import '../../localization/additional_copy.dart';
 import '../../monetization/ad_consent.dart';
 import '../../monetization/ad_banner_slot.dart';
 import '../../settings/app_lock.dart';
@@ -91,16 +92,48 @@ String _t(
   String ja, {
   String? zh,
   String? ko,
+  String? template,
+  List<Object?> Function()? values,
 }) {
-  return appText(context, en, ja, zh: zh, ko: ko);
+  return appText(
+    context,
+    en,
+    ja,
+    zh: zh,
+    ko: ko,
+    template: template,
+    values: values,
+  );
 }
 
 String _localeName(BuildContext context) {
-  return Localizations.localeOf(context).toLanguageTag();
+  return intlFormattingLocale(Localizations.localeOf(context));
 }
 
 NumberFormat _numberFormat(BuildContext context) {
   return NumberFormat.decimalPattern(_localeName(context));
+}
+
+String _localizedFixed(BuildContext context, num value, int decimals) {
+  final format = NumberFormat('0', _localeName(context))
+    ..minimumFractionDigits = decimals
+    ..maximumFractionDigits = decimals;
+  return format.format(value);
+}
+
+DateFormat _shortDateFormat(BuildContext context) {
+  // Keep the established short form for the original four languages.
+  if (additionalCopyForLocale(Localizations.localeOf(context)) == null) {
+    return DateFormat('M/d');
+  }
+  return DateFormat.Md(_localeName(context));
+}
+
+String _localizedPercent(BuildContext context, num value) {
+  final format = NumberFormat.percentPattern(_localeName(context))
+    ..minimumFractionDigits = 1
+    ..maximumFractionDigits = 1;
+  return format.format(value / 100);
 }
 
 DateFormat _dateTimeFormat(BuildContext context) {
@@ -116,6 +149,8 @@ String _countLabel(
   required String zhUnit,
   required String koUnit,
 }) {
+  final translated = additionalCountLabel(context, count, singular, plural);
+  if (translated != null) return translated;
   final formatted = _numberFormat(context).format(count);
   final languageCode = Localizations.localeOf(context).languageCode;
   return switch (languageCode) {
@@ -304,7 +339,7 @@ String _musicAccessStatusTooltipLabel(
     return statusLabel;
   }
   final refreshedAt = _dateTimeFormat(context).format(lastDataRefreshAt);
-  return '$statusLabel\n${_t(context, 'Last data update $refreshedAt', '最終データ取得 $refreshedAt', zh: '最后获取数据 $refreshedAt', ko: '마지막 데이터 가져오기 $refreshedAt')}';
+  return '$statusLabel\n${_t(context, 'Last data update $refreshedAt', '最終データ取得 $refreshedAt', zh: '最后获取数据 $refreshedAt', ko: '마지막 데이터 가져오기 $refreshedAt', template: "Last data update {0}", values: () => [refreshedAt])}';
 }
 
 Future<void> _refreshStatsFromPull(WidgetRef ref) {
@@ -421,6 +456,11 @@ String _languageLabel(BuildContext context, AppLanguage language) {
     AppLanguage.english => 'English',
     AppLanguage.chineseSimplified => '简体中文 (Simplified Chinese)',
     AppLanguage.korean => '한국어 (Korean)',
+    AppLanguage.chineseTraditional => '繁體中文 (Traditional Chinese)',
+    AppLanguage.spanish => 'Español',
+    AppLanguage.french => 'Français',
+    AppLanguage.german => 'Deutsch',
+    AppLanguage.portugueseBrazil => 'Português (Brasil)',
   };
 }
 
@@ -460,6 +500,41 @@ String _languageDescription(BuildContext context, AppLanguage language) {
       'アプリ内の表示を韓国語にします。',
       zh: '应用内文字将显示为韩语。',
       ko: '앱 내 문구를 한국어로 표시합니다.',
+    ),
+    AppLanguage.chineseTraditional => _t(
+      context,
+      'Uses Traditional Chinese app text.',
+      'アプリ内の表示を繁体字中国語にします。',
+      zh: '应用内文字将显示为繁体中文。',
+      ko: '앱 내 문구를 중국어 번체로 표시합니다.',
+    ),
+    AppLanguage.spanish => _t(
+      context,
+      'Uses Spanish app text.',
+      'アプリ内の表示をスペイン語にします。',
+      zh: '应用内文字将显示为西班牙语。',
+      ko: '앱 내 문구를 스페인어로 표시합니다.',
+    ),
+    AppLanguage.french => _t(
+      context,
+      'Uses French app text.',
+      'アプリ内の表示をフランス語にします。',
+      zh: '应用内文字将显示为法语。',
+      ko: '앱 내 문구를 프랑스어로 표시합니다.',
+    ),
+    AppLanguage.german => _t(
+      context,
+      'Uses German app text.',
+      'アプリ内の表示をドイツ語にします。',
+      zh: '应用内文字将显示为德语。',
+      ko: '앱 내 문구를 독일어로 표시합니다.',
+    ),
+    AppLanguage.portugueseBrazil => _t(
+      context,
+      'Uses Brazilian Portuguese app text.',
+      'アプリ内の表示をブラジルポルトガル語にします。',
+      zh: '应用内文字将显示为巴西葡萄牙语。',
+      ko: '앱 내 문구를 브라질 포르투갈어로 표시합니다.',
     ),
   };
 }
@@ -1103,6 +1178,8 @@ class _RailNowPlayingShortcut extends StatelessWidget {
       '再生中を開く: ${track.title}',
       zh: '打开正在播放：${track.title}',
       ko: '현재 재생 열기: ${track.title}',
+      template: "Open now playing: {0}",
+      values: () => [track.title],
     );
 
     return Padding(

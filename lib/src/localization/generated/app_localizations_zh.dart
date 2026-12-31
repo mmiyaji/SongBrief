@@ -140,3 +140,71 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   @override
   String get premiumConfigureProduct => '在 App Store Connect 中设置非消耗型商品后即可购买。';
 }
+
+/// The translations for Chinese, using the Han script (`zh_Hant`).
+class AppLocalizationsZhHant extends AppLocalizationsZh {
+  AppLocalizationsZhHant() : super('zh_Hant');
+
+  @override
+  String get appTitle => 'SongBrief';
+
+  @override
+  String get appLockedTitle => 'SongBrief 已鎖定';
+
+  @override
+  String get appLockedSubtitle => '請使用裝置驗證解鎖。';
+
+  @override
+  String get authenticationFailed => '驗證失敗。';
+
+  @override
+  String get unlockSongBriefReason => '解鎖 SongBrief。';
+
+  @override
+  String get unlock => '解鎖';
+
+  @override
+  String get sponsoredPlacement => '贊助廣告版位';
+
+  @override
+  String get sponsored => '廣告';
+
+  @override
+  String get adLoadingSmallBanner => '正在載入小橫幅廣告';
+
+  @override
+  String get adLoaded => '廣告已載入';
+
+  @override
+  String get adMissingLiveUnit => '釋出前請設定正式的 AdMob 廣告單元 ID';
+
+  @override
+  String get adPreviewForLaunchMode => '目前啟動模式的廣告預覽';
+
+  @override
+  String get adTemporarilyUnavailable => '廣告暫時無法使用';
+
+  @override
+  String get premiumUnlockedByLaunchMode => '目前啟動模式已解鎖進階版。';
+
+  @override
+  String get premiumPurchaseWaiting => '正在等待商店確認購買。';
+
+  @override
+  String get premiumRestoreRequestSent => '已向商店送出回復購買的要求。';
+
+  @override
+  String get premiumActiveAdsRemoved => '進階版已啟用，廣告已移除。';
+
+  @override
+  String get premiumPurchasePending => '購買處理中。';
+
+  @override
+  String get premiumPurchaseFailed => '購買失敗。';
+
+  @override
+  String get premiumStoreUnavailable => '目前無法使用商店。';
+
+  @override
+  String get premiumConfigureProduct => '在 App Store Connect 設定非消耗型購買項目後即可購買。';
+}

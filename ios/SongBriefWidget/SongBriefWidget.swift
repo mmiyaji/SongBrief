@@ -1,6 +1,57 @@
+import Foundation
 import SwiftUI
 import UIKit
 import WidgetKit
+
+// Native widget localization follows the extension's bundle localization,
+// not the Flutter language preference. Dynamic copy uses explicit format
+// keys and positional string arguments; user song titles remain untouched.
+private enum WidgetCopy: String {
+  case listening = "widget.listening"
+  case window = "widget.window"
+  case windowDays = "widget.windowDays"
+  case topSong = "widget.topSong"
+  case locked = "widget.locked"
+  case recordedDays = "widget.recordedDays"
+  case plays = "widget.plays"
+  case play = "widget.play"
+  case comparisonShort = "widget.comparisonShort"
+  case dailyGains = "widget.dailyGains"
+  case trendUnavailable = "widget.trendUnavailable"
+  case trendAccessibility = "widget.trendAccessibility"
+  case openApp = "widget.openApp"
+  case latestDescription = "widget.latestDescription"
+  case weeklySummary = "widget.weeklySummary"
+  case recent7Days = "widget.recent7Days"
+  case previous7Days = "widget.previous7Days"
+  case recorded7Days = "widget.recorded7Days"
+  case openSongBriefRecords = "widget.openSongBriefRecords"
+  case today = "widget.today"
+  case comparisonUnavailable = "widget.comparisonUnavailable"
+  case matchingProfileRequired = "widget.matchingProfileRequired"
+  case sinceYesterday = "widget.sinceYesterday"
+  case recordedToday = "widget.recordedToday"
+  case previousDayRequired = "widget.previousDayRequired"
+  case waitingToday = "widget.waitingToday"
+  case lastRecord = "widget.lastRecord"
+  case openSongBriefRecord = "widget.openSongBriefRecord"
+  case weeklyTitle = "widget.weeklyTitle"
+  case weeklyDescription = "widget.weeklyDescription"
+  case todayTitle = "widget.todayTitle"
+  case todayDescription = "widget.todayDescription"
+  case hours = "widget.hours"
+}
+
+private func localized(_ key: WidgetCopy, _ arguments: String...) -> String {
+  let format = Bundle.main.localizedString(forKey: key.rawValue, value: nil, table: "Widget")
+  guard !arguments.isEmpty else { return format }
+  return String(format: format, locale: Locale.current, arguments: arguments.map { $0 as CVarArg })
+}
+
+private func hours(_ seconds: Int) -> String {
+  let value = String(format: "%.1f", locale: Locale.current, Double(seconds) / 3600)
+  return localized(.hours, value)
+}
 
 private let suiteName = "group.app.songbrief.songbrief"
 private let summaryKey = "songbrief.widget.summary.v1"
@@ -188,33 +239,30 @@ struct SongBriefWidgetEntryView: View {
 
         HStack(spacing: 18) {
           metric(
-            localized("Listening", "聴取時間"),
+            localized(.listening),
             value: summary.hasComparableDelta
               ? hours(summary.listeningSecondsDelta)
               : "—"
           )
           metric(
-            localized("Window", "集計期間"),
+            localized(.window),
             value: summary.hasComparableDelta
-              ? localized("\(summary.observedDays)d", "\(summary.observedDays)日")
+              ? localized(.windowDays, String(summary.observedDays))
               : "—"
           )
           if summary.hasComparableDelta, summary.topTrackHidden {
             VStack(alignment: .leading, spacing: 2) {
-              Text(localized("Top song", "トップ曲"))
+              Text(localized(.topSong))
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
-              Text(localized(
-                "Hidden while SongBrief is locked",
-                "ロック中は非表示"
-              ))
+              Text(localized(.locked))
                 .font(.caption.weight(.bold))
                 .lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
           } else if summary.hasComparableDelta, let title = summary.topTrackTitle {
             VStack(alignment: .leading, spacing: 2) {
-              Text(localized("Top song", "トップ曲"))
+              Text(localized(.topSong))
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
               Text(title)
@@ -227,12 +275,12 @@ struct SongBriefWidgetEntryView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
           } else {
-            metric(localized("Top song", "トップ曲"), value: "—")
+            metric(localized(.topSong), value: "—")
           }
         }
       } else {
         playDelta(summary, size: 32)
-        Text(localized("\(summary.snapshotCount) recorded days", "記録 \(summary.snapshotCount)日"))
+        Text(localized(.recordedDays, String(summary.snapshotCount)))
           .font(.caption.weight(.semibold))
           .foregroundStyle(.secondary)
       }
@@ -251,11 +299,12 @@ struct SongBriefWidgetEntryView: View {
         .minimumScaleFactor(0.7)
       Text(
         summary.hasComparableDelta
-          ? localized("plays", "再生")
-          : localized("comparison unavailable", "比較不可")
+          ? localized(summary.playDelta == 1 ? .play : .plays)
+          : localized(.comparisonShort)
       )
         .font(.caption.weight(.bold))
         .foregroundStyle(.secondary)
+        .minimumScaleFactor(0.8)
     }
   }
 
@@ -269,7 +318,7 @@ struct SongBriefWidgetEntryView: View {
     let hasTrend = values.contains(where: \.hasData)
 
     return VStack(alignment: .leading, spacing: 4) {
-      Text(localized("Daily gains", "日ごとの増加"))
+      Text(localized(.dailyGains))
         .font(.caption2.weight(.semibold))
         .foregroundStyle(.secondary)
 
@@ -320,10 +369,7 @@ struct SongBriefWidgetEntryView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(trendAccessibilityLabel(values))
       } else {
-        Text(localized(
-          "Record two consecutive days to show a trend.",
-          "連続2日分の記録で表示します"
-        ))
+        Text(localized(.trendUnavailable))
           .font(.caption2)
           .foregroundStyle(.secondary)
           .frame(maxWidth: .infinity, minHeight: 41, alignment: .center)
@@ -338,10 +384,7 @@ struct SongBriefWidgetEntryView: View {
     let entries = values.compactMap { value in
       value.hasData ? "\(value.dayLabel): +\(value.playDelta)" : nil
     }
-    return localized(
-      "Daily play gains. \(entries.joined(separator: ", "))",
-      "日ごとの再生増加。\(entries.joined(separator: "、"))"
-    )
+    return localized(.trendAccessibility, ListFormatter.localizedString(byJoining: entries))
   }
 
   private var emptyContent: some View {
@@ -351,7 +394,7 @@ struct SongBriefWidgetEntryView: View {
         .foregroundStyle(Color(red: 0.08, green: 0.56, blue: 0.48))
       Text("SongBrief")
         .font(.headline.weight(.bold))
-      Text(localized("Open the app to create a listening record.", "アプリを開いて聴取記録を作成してください。"))
+      Text(localized(.openApp))
         .font(.caption)
         .foregroundStyle(.secondary)
     }
@@ -368,13 +411,6 @@ struct SongBriefWidgetEntryView: View {
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
-  private func hours(_ seconds: Int) -> String {
-    String(format: "%.1fh", Double(seconds) / 3600)
-  }
-
-  private func localized(_ english: String, _ japanese: String) -> String {
-    Locale.current.languageCode == "ja" ? japanese : english
-  }
 
   @ViewBuilder
   private func widgetBackground<Content: View>(
@@ -399,13 +435,10 @@ struct SongBriefWidget: Widget {
       SongBriefWidgetEntryView(entry: entry)
     }
     .configurationDisplayName("SongBrief")
-    .description(localized("Your latest listening record.", "最新の聴取記録を表示します。"))
+    .description(localized(.latestDescription))
     .supportedFamilies([.systemSmall, .systemMedium])
   }
 
-  private func localized(_ english: String, _ japanese: String) -> String {
-    Locale.current.languageCode == "ja" ? japanese : english
-  }
 }
 
 struct SongBriefWeeklyWidgetEntryView: View {
@@ -427,7 +460,7 @@ struct SongBriefWeeklyWidgetEntryView: View {
     VStack(alignment: .leading, spacing: 8) {
       HStack {
         Label(
-          localized("7-day summary", "直近7日のサマリー"),
+          localized(.weeklySummary),
           systemImage: "chart.bar.xaxis"
         )
         .font(.headline.weight(.bold))
@@ -439,7 +472,7 @@ struct SongBriefWeeklyWidgetEntryView: View {
 
       HStack(alignment: .bottom, spacing: 14) {
         VStack(alignment: .leading, spacing: 1) {
-          Text(localized("Recent 7 days", "直近7日"))
+          Text(localized(.recent7Days))
             .font(.caption2.weight(.semibold))
             .foregroundStyle(.secondary)
           if summary.recent7ObservedDays > 0 {
@@ -449,9 +482,10 @@ struct SongBriefWeeklyWidgetEntryView: View {
                 .foregroundStyle(accent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-              Text(localized("plays", "再生"))
+              Text(localized(summary.recent7PlayDelta == 1 ? .play : .plays))
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.secondary)
+                .minimumScaleFactor(0.8)
             }
           } else {
             Text("—")
@@ -462,7 +496,7 @@ struct SongBriefWeeklyWidgetEntryView: View {
         .frame(maxWidth: 112, alignment: .leading)
 
         VStack(alignment: .leading, spacing: 2) {
-          Text(localized("Previous 7 days", "その前の7日"))
+          Text(localized(.previous7Days))
             .font(.caption2.weight(.semibold))
             .foregroundStyle(.secondary)
           Text(
@@ -485,10 +519,7 @@ struct SongBriefWeeklyWidgetEntryView: View {
         )
         Spacer(minLength: 4)
         Label(
-          localized(
-            "\(summary.recent7ObservedDays)/7 recorded",
-            "\(summary.recent7ObservedDays)/7日記録"
-          ),
+          localized(.recorded7Days, String(summary.recent7ObservedDays)),
           systemImage: "calendar.badge.checkmark"
         )
       }
@@ -555,14 +586,11 @@ struct SongBriefWeeklyWidgetEntryView: View {
   private var emptyContent: some View {
     VStack(alignment: .leading, spacing: 8) {
       Label(
-        localized("7-day summary", "直近7日のサマリー"),
+        localized(.weeklySummary),
         systemImage: "chart.bar.xaxis"
       )
       .font(.headline.weight(.bold))
-      Text(localized(
-        "Open SongBrief to create listening records.",
-        "SongBriefを開いて聴取記録を作成してください。"
-      ))
+      Text(localized(.openSongBriefRecords))
       .font(.caption)
       .foregroundStyle(.secondary)
     }
@@ -572,24 +600,13 @@ struct SongBriefWeeklyWidgetEntryView: View {
     Color(red: 0.08, green: 0.56, blue: 0.48)
   }
 
-  private func hours(_ seconds: Int) -> String {
-    String(format: "%.1fh", Double(seconds) / 3600)
-  }
-
   private func trendAccessibilityLabel(
     _ values: [SongBriefWidgetDailyPlayDelta]
   ) -> String {
     let entries = values.compactMap { value in
       value.hasData ? "\(value.dayLabel): +\(value.playDelta)" : nil
     }
-    return localized(
-      "Daily play gains. \(entries.joined(separator: ", "))",
-      "日ごとの再生増加。\(entries.joined(separator: "、"))"
-    )
-  }
-
-  private func localized(_ english: String, _ japanese: String) -> String {
-    Locale.current.languageCode == "ja" ? japanese : english
+    return localized(.trendAccessibility, ListFormatter.localizedString(byJoining: entries))
   }
 
   @ViewBuilder
@@ -629,22 +646,20 @@ struct SongBriefTodayWidgetEntryView: View {
     let todayDelta = summary.dailyPlayDeltas.last
 
     return VStack(alignment: .leading, spacing: 8) {
-      Label(localized("Today", "今日の記録"), systemImage: "calendar")
+      Label(localized(.today), systemImage: "calendar")
         .font(.headline.weight(.bold))
 
       Spacer(minLength: 0)
 
       if recordedToday, !summary.hasComparableDelta {
         Label(
-          localized("Comparison unavailable", "比較不可"),
+          localized(.comparisonUnavailable),
           systemImage: "questionmark.circle"
         )
         .font(.title3.weight(.bold))
         .foregroundStyle(.secondary)
-        Text(localized(
-          "A matching profile and previous-day record are needed.",
-          "同じ条件の前日記録が必要です"
-        ))
+        .minimumScaleFactor(0.8)
+        Text(localized(.matchingProfileRequired))
         .font(.caption2)
         .foregroundStyle(.secondary)
       } else if recordedToday, let todayDelta, todayDelta.hasData {
@@ -654,33 +669,33 @@ struct SongBriefTodayWidgetEntryView: View {
             .foregroundStyle(accent)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-          Text(localized("plays", "再生"))
+          Text(localized(todayDelta.playDelta == 1 ? .play : .plays))
             .font(.caption.weight(.bold))
             .foregroundStyle(.secondary)
+            .minimumScaleFactor(0.8)
         }
-        Text(localized("Since yesterday", "昨日の記録から"))
+        Text(localized(.sinceYesterday))
           .font(.caption2.weight(.semibold))
           .foregroundStyle(.secondary)
       } else if recordedToday {
         Label(
-          localized("Recorded today", "本日記録済み"),
+          localized(.recordedToday),
           systemImage: "checkmark.circle.fill"
         )
         .font(.title3.weight(.bold))
         .foregroundStyle(accent)
-        Text(localized(
-          "A previous-day record is needed for comparison.",
-          "比較には前日の記録が必要です"
-        ))
+        .minimumScaleFactor(0.8)
+        Text(localized(.previousDayRequired))
         .font(.caption2)
         .foregroundStyle(.secondary)
       } else {
         Label(
-          localized("Waiting for today's record", "本日の記録待ち"),
+          localized(.waitingToday),
           systemImage: "clock"
         )
         .font(.title3.weight(.bold))
-        Text(localized("Last record", "最終記録"))
+        .minimumScaleFactor(0.8)
+        Text(localized(.lastRecord))
           .font(.caption2)
           .foregroundStyle(.secondary)
       }
@@ -705,12 +720,9 @@ struct SongBriefTodayWidgetEntryView: View {
       Image(systemName: "calendar")
         .font(.title2)
         .foregroundStyle(accent)
-      Text(localized("Today", "今日の記録"))
+      Text(localized(.today))
         .font(.headline.weight(.bold))
-      Text(localized(
-        "Open SongBrief to create a listening record.",
-        "SongBriefを開いて聴取記録を作成してください。"
-      ))
+      Text(localized(.openSongBriefRecord))
       .font(.caption)
       .foregroundStyle(.secondary)
     }
@@ -718,10 +730,6 @@ struct SongBriefTodayWidgetEntryView: View {
 
   private var accent: Color {
     Color(red: 0.08, green: 0.56, blue: 0.48)
-  }
-
-  private func localized(_ english: String, _ japanese: String) -> String {
-    Locale.current.languageCode == "ja" ? japanese : english
   }
 
   @ViewBuilder
@@ -747,18 +755,12 @@ struct SongBriefWeeklyWidget: Widget {
       SongBriefWeeklyWidgetEntryView(entry: entry)
     }
     .configurationDisplayName(
-      localized("SongBrief 7-day summary", "SongBrief 直近7日のサマリー")
+      localized(.weeklyTitle)
     )
-    .description(localized(
-      "Compare recent listening activity with the previous seven days.",
-      "直近7日の聴取活動を、その前の7日と比較します。"
-    ))
+    .description(localized(.weeklyDescription))
     .supportedFamilies([.systemMedium])
   }
 
-  private func localized(_ english: String, _ japanese: String) -> String {
-    Locale.current.languageCode == "ja" ? japanese : english
-  }
 }
 
 struct SongBriefTodayWidget: Widget {
@@ -769,18 +771,12 @@ struct SongBriefTodayWidget: Widget {
       SongBriefTodayWidgetEntryView(entry: entry)
     }
     .configurationDisplayName(
-      localized("SongBrief today", "SongBrief 今日の記録")
+      localized(.todayTitle)
     )
-    .description(localized(
-      "See today's listening increase and latest record time.",
-      "今日の再生増加と最終記録時刻を表示します。"
-    ))
+    .description(localized(.todayDescription))
     .supportedFamilies([.systemSmall])
   }
 
-  private func localized(_ english: String, _ japanese: String) -> String {
-    Locale.current.languageCode == "ja" ? japanese : english
-  }
 }
 
 @main

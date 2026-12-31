@@ -550,6 +550,8 @@ String _filterRuleCountLabel(BuildContext context, int count) {
     '$count件',
     zh: '$count 条规则',
     ko: '$count개 규칙',
+    template: "{0} rules",
+    values: () => [_numberFormat(context).format(count)],
   );
 }
 
@@ -787,6 +789,8 @@ Future<void> _saveLibraryExport(
           '${payload.fileName} を保存しました。',
           zh: '已保存 ${payload.fileName}。',
           ko: '${payload.fileName} 저장됨.',
+          template: "Saved {0}.",
+          values: () => [payload.fileName],
         ),
       ),
     ),

@@ -568,7 +568,7 @@ class _SongReplayPreview extends ConsumerWidget {
       zh: '暂无带日期的播放记录',
       ko: '날짜가 있는 재생 기록이 없습니다',
     );
-    final locale = Localizations.localeOf(context).toLanguageTag();
+    final locale = _localeName(context);
     final monthLabels = Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -777,7 +777,7 @@ class _DemoNowPlayingTrend extends StatelessWidget {
     final maximum = counts.fold<int>(1, (m, count) => math.max(m, count ?? 0));
     final visible = counts.any((count) => count != null);
     final theme = Theme.of(context);
-    final locale = Localizations.localeOf(context).toLanguageTag();
+    final locale = _localeName(context);
     DateTime monthAt(int index) =>
         DateTime(firstMonth.year, firstMonth.month + index);
     final monthLabels = Row(
@@ -955,7 +955,7 @@ class _NowPlayingRecentReplay extends StatelessWidget {
       color: theme.colorScheme.onSurfaceVariant,
     );
     final local = MaterialLocalizations.of(context);
-    final locale = Localizations.localeOf(context).toLanguageTag();
+    final locale = _localeName(context);
     // Include the year outside the current calendar year, especially when all
     // displayed plays precede the trailing chart's time window.
     final year = DateTime.now().year;

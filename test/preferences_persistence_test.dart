@@ -91,6 +91,30 @@ void main() {
     expect(preferences.getString('songbrief_app_language_v1'), 'english');
   });
 
+  test(
+    'all nine explicit languages persist by existing stable enum names',
+    () async {
+      for (final language in AppLanguage.values) {
+        SharedPreferences.setMockInitialValues({});
+        final first = ProviderContainer();
+        first.read(appLanguageProvider.notifier).setLanguage(language);
+        await _drainPreferenceRestore();
+        expect(
+          (await SharedPreferences.getInstance()).getString(
+            'songbrief_app_language_v1',
+          ),
+          language.name,
+        );
+        first.dispose();
+        final restored = ProviderContainer();
+        restored.read(appLanguageProvider);
+        await _drainPreferenceRestore();
+        expect(restored.read(appLanguageProvider), language);
+        restored.dispose();
+      }
+    },
+  );
+
   test('restores and saves daily listening record preference', () async {
     SharedPreferences.setMockInitialValues({
       snapshotRecordingEnabledPreferenceKey: false,

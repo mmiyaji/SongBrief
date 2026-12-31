@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbrief/src/app.dart';
+import 'package:songbrief/src/localization/additional_copy_data.dart';
 import 'package:songbrief/src/localization/generated/app_localizations.dart';
 import 'package:songbrief/src/settings/app_preferences.dart';
 
@@ -28,9 +29,87 @@ void main() {
       resolveSongBriefLocale(const [
         Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
       ], songBriefSupportedLocales),
-      const Locale('en'),
+      const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
     );
   });
+
+  test(
+    'locale resolution distinguishes scripts and preserves preference order',
+    () {
+      const hans = Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans');
+      const hant = Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant');
+      for (final region in ['TW', 'HK', 'MO']) {
+        expect(
+          resolveSongBriefLocale([
+            Locale('zh', region),
+          ], songBriefSupportedLocales),
+          hant,
+        );
+        expect(
+          resolveSongBriefLocale([
+            Locale.fromSubtags(
+              languageCode: 'zh',
+              scriptCode: 'Hans',
+              countryCode: region,
+            ),
+          ], songBriefSupportedLocales),
+          hans,
+        );
+      }
+      for (final region in ['CN', 'SG', 'MY']) {
+        expect(
+          resolveSongBriefLocale([
+            Locale('zh', region),
+          ], songBriefSupportedLocales),
+          hans,
+        );
+        expect(
+          resolveSongBriefLocale([
+            Locale.fromSubtags(
+              languageCode: 'zh',
+              scriptCode: 'Hant',
+              countryCode: region,
+            ),
+          ], songBriefSupportedLocales),
+          hant,
+        );
+      }
+      expect(
+        resolveSongBriefLocale([
+          const Locale('it'),
+          const Locale('de', 'AT'),
+        ], songBriefSupportedLocales),
+        const Locale('de'),
+      );
+      expect(
+        resolveSongBriefLocale([
+          const Locale('pt', 'BR'),
+        ], songBriefSupportedLocales),
+        const Locale('pt', 'BR'),
+      );
+      expect(
+        resolveSongBriefLocale([
+          const Locale('pt', 'PT'),
+        ], songBriefSupportedLocales),
+        const Locale('pt', 'BR'),
+      );
+      expect(
+        resolveSongBriefLocale([const Locale('it')], songBriefSupportedLocales),
+        const Locale('en'),
+      );
+      expect(
+        AppLanguage.values
+            .where((v) => v.locale != null)
+            .map((v) => v.locale)
+            .toSet(),
+        songBriefSupportedLocales.toSet(),
+      );
+      expect(songBriefSupportedLocales.length, 9);
+      for (final locale in songBriefSupportedLocales) {
+        expect(AppLocalizations.supportedLocales, contains(locale));
+      }
+    },
+  );
 
   test('iOS localizations publish zh-Hans instead of generic zh', () {
     expect(Directory('ios/Runner/zh-Hans.lproj').existsSync(), isTrue);
@@ -40,9 +119,8 @@ void main() {
     expect(infoPlist, contains('<string>zh-Hans</string>'));
     expect(infoPlist, isNot(contains('<string>zh</string>')));
 
-    final project = File(
-      'ios/Runner.xcodeproj/project.pbxproj',
-    ).readAsStringSync();
+    final project = File('ios/Runner.xcodeproj/project.pbxproj')
+        .readAsStringSync();
     expect(project, contains('zh-Hans.lproj/InfoPlist.strings'));
     expect(project, isNot(contains('zh.lproj/InfoPlist.strings')));
   });
@@ -68,10 +146,53 @@ void main() {
     expect(missing, isEmpty, reason: missing.join('\n'));
   });
 
+  test(
+    'new language catalogs cover literal UI copy and explicit templates',
+    () {
+      final keys = additionalCopyData.values.first.keys.toSet();
+      final missing = <String>[];
+      final staticCall = RegExp(
+        r"_t\(\s*context,\s*'((?:\\.|[^'\\])*)'",
+        multiLine: true,
+        dotAll: true,
+      );
+      final adjacent = RegExp(r"^\s*'((?:\\.|[^'\\])*)'", dotAll: true);
+      for (final file in _homeDartFiles()) {
+        final source = file.readAsStringSync();
+        for (final match in staticCall.allMatches(source)) {
+          var literal = match.group(1)!;
+          var end = match.end;
+          while (true) {
+            final next = adjacent.firstMatch(source.substring(end));
+            if (next == null) break;
+            literal += next.group(1)!;
+            end += next.end;
+          }
+          final block = _callBlock(source, match.start);
+          // Interpolated messages must specify a stable template and arguments
+          // rather than trying to translate a rendered English sentence.
+          if (literal.contains(r'$')) {
+            if (!block.contains('template:') || !block.contains('values:')) {
+              missing.add('${file.path}: $literal');
+            }
+            continue;
+          }
+          final decoded = literal
+              .replaceAll(r"\'", "'")
+              .replaceAll(r'\n', '\n')
+              .replaceAll(r'\\', '\\');
+          if (!keys.contains(decoded)) {
+            missing.add('${file.path}: $decoded');
+          }
+        }
+      }
+      expect(missing, isEmpty, reason: missing.join('\n'));
+    },
+  );
+
   test('appText does not use regex-based dynamic translation fallback', () {
-    final source = File(
-      'lib/src/localization/app_text.dart',
-    ).readAsStringSync();
+    final source = File('lib/src/localization/app_text.dart')
+        .readAsStringSync();
     expect(source, isNot(contains('_dynamicText')));
     expect(source, isNot(contains('RegExp(')));
   });

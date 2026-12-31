@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "SongBrief";
+"NSAppleMusicUsageDescription" = "O SongBrief lê as estatísticas da sua biblioteca de músicas e as músicas reproduzidas recentemente no Apple Music para exibir suas estatísticas e seu histórico de escuta.";
+"NSFaceIDUsageDescription" = "O SongBrief usa o Face ID para desbloquear o app quando o bloqueio do app está ativado.";

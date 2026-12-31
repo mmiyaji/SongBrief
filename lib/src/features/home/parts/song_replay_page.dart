@@ -166,7 +166,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     );
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final locale = Localizations.localeOf(context).toLanguageTag();
+    final locale = _localeName(context);
     final local = MaterialLocalizations.of(context);
     final rangeCount = _period == _ReplayPeriod.all
         ? (exact.isNotEmpty
@@ -622,7 +622,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     required String trackId,
     double plotHeight = 91,
   }) {
-    final locale = Localizations.localeOf(context).toLanguageTag();
+    final locale = _localeName(context);
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final format = annual ? DateFormat.y(locale) : DateFormat.M(locale);
@@ -920,7 +920,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     List<SupplementalListeningEvent> exact,
     List<SupplementalListeningEvent> observed,
   ) {
-    final locale = Localizations.localeOf(context).toLanguageTag();
+    final locale = _localeName(context);
     final local = MaterialLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -1078,7 +1078,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     final seen = observed.contains(day);
     final active = selected == day;
     final date = DateTime(month.year, month.month, day);
-    final locale = Localizations.localeOf(context).toLanguageTag();
+    final locale = _localeName(context);
     return Semantics(
       button: true,
       selected: active,
@@ -1146,7 +1146,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     required bool annual,
     required bool leadingDivider,
   }) {
-    final locale = Localizations.localeOf(context).toLanguageTag();
+    final locale = _localeName(context);
     final theme = Theme.of(context);
     final groups = <(int, int), List<SupplementalListeningEvent>>{};
     for (final event in events.reversed) {
@@ -1293,6 +1293,8 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
               '$current / $total ページ',
               zh: '第 $current / $total 页',
               ko: '$current / $total 페이지',
+              template: "Page {0} of {1}",
+              values: () => [current, total],
             ),
             textAlign: TextAlign.center,
           ),
@@ -1328,11 +1330,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
         children: [
           if (showDate) ...[
             Expanded(
-              child: Text(
-                DateFormat.MMMEd(
-                  Localizations.localeOf(context).toLanguageTag(),
-                ).format(date),
-              ),
+              child: Text(DateFormat.MMMEd(_localeName(context)).format(date)),
             ),
             const SizedBox(width: 7),
           ] else ...[
@@ -1359,7 +1357,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     List<SongHistoryInterval> uncertain,
     List<SupplementalListeningEvent> observed,
   ) {
-    final locale = Localizations.localeOf(context).toLanguageTag();
+    final locale = _localeName(context);
     final date = DateFormat.yMMMd(locale);
     return ExpansionTile(
       key: const ValueKey('song-replay-undated'),
@@ -1439,9 +1437,7 @@ String _replayKey(String type, DateTime date) => [
 
 String _formatReplayDateTime(BuildContext context, DateTime time) {
   final date = time.toLocal();
-  final label = DateFormat.MMMEd(
-    Localizations.localeOf(context).toLanguageTag(),
-  ).format(date);
+  final label = DateFormat.MMMEd(_localeName(context)).format(date);
   final clock = MaterialLocalizations.of(context).formatTimeOfDay(
     TimeOfDay.fromDateTime(date),
     alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),

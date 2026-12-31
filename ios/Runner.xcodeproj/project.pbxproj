@@ -25,6 +25,7 @@
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		8D4F00212F20000100C0DE01 /* Widget.strings in Resources */ = {isa = PBXBuildFile; fileRef = 8D4F00202F20000100C0DE01 /* Widget.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -101,6 +102,20 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		8D4F00012F20000100C0DE01 /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		8D4F00022F20000100C0DE01 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		8D4F00032F20000100C0DE01 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		8D4F00042F20000100C0DE01 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		8D4F00052F20000100C0DE01 /* pt-BR */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pt-BR"; path = "pt-BR.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		8D4F00102F20000100C0DE01 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Widget.strings; sourceTree = "<group>"; };
+		8D4F00112F20000100C0DE01 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Widget.strings; sourceTree = "<group>"; };
+		8D4F00122F20000100C0DE01 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Widget.strings"; sourceTree = "<group>"; };
+		8D4F00132F20000100C0DE01 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/Widget.strings; sourceTree = "<group>"; };
+		8D4F00142F20000100C0DE01 /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/Widget.strings"; sourceTree = "<group>"; };
+		8D4F00152F20000100C0DE01 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/Widget.strings; sourceTree = "<group>"; };
+		8D4F00162F20000100C0DE01 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Widget.strings; sourceTree = "<group>"; };
+		8D4F00172F20000100C0DE01 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/Widget.strings; sourceTree = "<group>"; };
+		8D4F00182F20000100C0DE01 /* pt-BR */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pt-BR"; path = "pt-BR.lproj/Widget.strings"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -193,6 +208,7 @@
 				8C2A00062F10000100C0DE01 /* SongBriefWidget.swift */,
 				8C2A00072F10000100C0DE01 /* Info.plist */,
 				8C2A00082F10000100C0DE01 /* SongBriefWidget.entitlements */,
+				8D4F00202F20000100C0DE01 /* Widget.strings */,
 			);
 			path = SongBriefWidget;
 			sourceTree = "<group>";
@@ -291,6 +307,11 @@
 				ja,
 				"zh-Hans",
 				ko,
+				"zh-Hant",
+				es,
+				fr,
+				de,
+				"pt-BR",
 				Base,
 			);
 			mainGroup = 97C146E51CF9000F007C117D;
@@ -313,6 +334,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				8D4F00212F20000100C0DE01 /* Widget.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -427,6 +449,11 @@
 				8B1F00032F00000100C0DE01 /* ja */,
 				8B1F00042F00000100C0DE01 /* zh-Hans */,
 				8B1F00052F00000100C0DE01 /* ko */,
+				8D4F00012F20000100C0DE01 /* zh-Hant */,
+				8D4F00022F20000100C0DE01 /* es */,
+				8D4F00032F20000100C0DE01 /* fr */,
+				8D4F00042F20000100C0DE01 /* de */,
+				8D4F00052F20000100C0DE01 /* pt-BR */,
 			);
 			name = InfoPlist.strings;
 			sourceTree = "<group>";
@@ -445,6 +472,22 @@
 				97C147001CF9000F007C117D /* Base */,
 			);
 			name = LaunchScreen.storyboard;
+			sourceTree = "<group>";
+		};
+		8D4F00202F20000100C0DE01 /* Widget.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				8D4F00102F20000100C0DE01 /* en */,
+				8D4F00112F20000100C0DE01 /* ja */,
+				8D4F00122F20000100C0DE01 /* zh-Hans */,
+				8D4F00132F20000100C0DE01 /* ko */,
+				8D4F00142F20000100C0DE01 /* zh-Hant */,
+				8D4F00152F20000100C0DE01 /* es */,
+				8D4F00162F20000100C0DE01 /* fr */,
+				8D4F00172F20000100C0DE01 /* de */,
+				8D4F00182F20000100C0DE01 /* pt-BR */,
+			);
+			name = Widget.strings;
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */

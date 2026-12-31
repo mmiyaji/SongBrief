@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "SongBrief";
+"NSAppleMusicUsageDescription" = "SongBrief 讀取您的音樂資料庫統計資料及最近播放的 Apple Music 歌曲，以顯示聆聽統計與記錄。";
+"NSFaceIDUsageDescription" = "啟用 App 鎖定時，SongBrief 會透過 Face ID 解鎖。";

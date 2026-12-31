@@ -257,9 +257,9 @@ class _OverviewPanel extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final signalTiles = _OverviewSignals(
-            hours: _hoursLabel(overview.totalListeningSeconds),
+            hours: _hoursLabel(context, overview.totalListeningSeconds),
             skips: number.format(nativeOverview.totalSkipCount),
-            skipRate: '${skipRate.toStringAsFixed(1)}%',
+            skipRate: _localizedPercent(context, skipRate),
           );
 
           if (constraints.maxWidth >= 640) {
@@ -676,6 +676,8 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                         '最終記録 $latestDate',
                         zh: '最后记录 $latestDate',
                         ko: '마지막 기록 $latestDate',
+                        template: "Last recorded {0}",
+                        values: () => [latestDate],
                       ),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
@@ -824,6 +826,8 @@ class _SnapshotSyncStatusLine extends StatelessWidget {
             '最終記録から$daysSinceLatest日',
             zh: '距上次记录 $daysSinceLatest 天',
             ko: '$daysSinceLatest일 전 마지막 기록',
+            template: "{0} days since the last record",
+            values: () => [_numberFormat(context).format(daysSinceLatest)],
           );
     final warning = daysSinceLatest >= 3;
 
@@ -1313,7 +1317,7 @@ class _SummaryGrid extends StatelessWidget {
       _SummaryValue(
         icon: Icons.schedule,
         label: _t(context, 'Hours', '時間'),
-        value: _hoursLabel(overview.totalListeningSeconds),
+        value: _hoursLabel(context, overview.totalListeningSeconds),
         onTap: overview.tracks.isEmpty
             ? null
             : () => _showTrackGroupSheet(

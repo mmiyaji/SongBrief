@@ -630,6 +630,8 @@ String _playRankBadgeLabel(BuildContext context, int rank) {
     '再生 $formattedRank位',
     zh: '播放第$formattedRank名',
     ko: '재생 $formattedRank위',
+    template: "#{0} by plays",
+    values: () => [formattedRank],
   );
 }
 
@@ -1076,6 +1078,8 @@ String _seeAllSongsLabel(BuildContext context, int count) {
     '全$formatted曲を見る',
     zh: '查看全部 $formatted 首歌曲',
     ko: '전체 $formatted곡 보기',
+    template: "See all {0} songs",
+    values: () => [formatted],
   );
 }
 
@@ -1654,7 +1658,7 @@ class _TrackGroupSummary extends StatelessWidget {
       _GroupSummaryValue(
         icon: Icons.schedule_rounded,
         label: _t(context, 'Hours', '時間'),
-        value: _hoursLabel(totalListeningSeconds),
+        value: _hoursLabel(context, totalListeningSeconds),
       ),
       _GroupSummaryValue(
         icon: Icons.leaderboard_rounded,
@@ -2393,6 +2397,10 @@ class _TrackDetailsPanel extends ConsumerWidget {
                         '$playCount回以上',
                         zh: '至少 $playCount 次',
                         ko: '$playCount회 이상',
+                        template: "At least {0}",
+                        values: () => [
+                          _playCountLabel(context, track.playCount),
+                        ],
                       )
                     : _playCountLabel(context, track.playCount),
                 onTap: () => _showSongReplayHistory(context, track),

@@ -109,6 +109,8 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
           '記録$recording・iCloud $cloud',
           zh: '记录$recording · iCloud $cloud',
           ko: '기록 $recording · iCloud $cloud',
+          template: "Recording {0} · iCloud {1}",
+          values: () => [recording, cloud],
         );
       case _SettingsCategory.library:
         final rules = ref.watch(libraryFilterPreferencesProvider).ruleCount;
@@ -125,16 +127,20 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
           '$access・除外$exclusions',
           zh: '$access · 排除$exclusions',
           ko: '$access · 제외 $exclusions',
+          template: "{0} · Exclusions: {1}",
+          values: () => [access, exclusions],
         );
       case _SettingsCategory.export:
         ref.watch(_cacheUsageRevisionProvider);
-        final size = _byteSizeLabel(_currentCacheUsage().bytes);
+        final size = _byteSizeLabel(context, _currentCacheUsage().bytes);
         return _t(
           context,
           'Cache $size',
           'キャッシュ $size',
           zh: '缓存 $size',
           ko: '캐시 $size',
+          template: "Cache {0}",
+          values: () => [size],
         );
       case _SettingsCategory.privacy:
         final enabled = ref.watch(
@@ -150,6 +156,8 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
           'アプリロック $lock',
           zh: '应用锁 $lock',
           ko: '앱 잠금 $lock',
+          template: "App lock {0}",
+          values: () => [lock],
         );
       case _SettingsCategory.about:
         return _t(context, 'Support logs', 'サポート用ログ', zh: '支持日志', ko: '지원용 로그');
@@ -390,7 +398,14 @@ class _SettingsSectionState extends ConsumerState<_SettingsSection> {
                   ko: '보관함 마지막 업데이트',
                 ),
                 value: lastRefresh == null
-                    ? _t(context, 'Unavailable', '不明', zh: '未知', ko: '알 수 없음')
+                    ? _t(
+                        context,
+                        'Unavailable',
+                        '不明',
+                        zh: '未知',
+                        ko: '알 수 없음',
+                        template: 'Time unavailable',
+                      )
                     : _dateTimeFormat(context).format(lastRefresh),
               ),
               Align(
@@ -1101,7 +1116,7 @@ class _PreferenceSelectorValue extends StatelessWidget {
           child: Text(
             label,
             textAlign: TextAlign.left,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurface,

@@ -128,7 +128,7 @@ class _OverviewInsightPanel extends StatelessWidget {
       _OverviewInsightValue(
         icon: Icons.repeat_rounded,
         label: _t(context, 'Avg plays', '平均再生'),
-        value: averagePlays.toStringAsFixed(1),
+        value: _localizedFixed(context, averagePlays, 1),
         detail: _t(context, 'per track', '1曲あたり'),
         onTap: aboveAverageTracks.isEmpty
             ? null

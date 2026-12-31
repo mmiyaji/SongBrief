@@ -467,6 +467,8 @@ class _RediscoveryRankingSection extends StatelessWidget {
           '${_numberFormat(context).format(item.value)}日',
           zh: '${_numberFormat(context).format(item.value)}天',
           ko: '${_numberFormat(context).format(item.value)}일',
+          template: "{0}d",
+          values: () => [_numberFormat(context).format(item.value)],
         ),
         detailBuilder: (context, item) => _t(context, 'not played', '未再生'),
       ),
@@ -520,6 +522,8 @@ class _RankMovementSection extends StatelessWidget {
             '#$previousRank → #$currentRank',
             zh: '#$previousRank → #$currentRank',
             ko: '#$previousRank → #$currentRank',
+            template: "#{0} to #{1}",
+            values: () => [previousRank, currentRank],
           );
         },
       ),

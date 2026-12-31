@@ -950,6 +950,8 @@ String _snapshotBackgroundSummaryLabel(
         '最終記録 $lastSuccess',
         zh: '上次记录 $lastSuccess',
         ko: '마지막 기록 $lastSuccess',
+        template: "Last recorded {0}",
+        values: () => [lastSuccess],
       );
     },
   );
@@ -1291,7 +1293,7 @@ String _snapshotRefreshLogStorageLabel(
   SnapshotRefreshDiagnostics diagnostics,
 ) {
   final count = _numberFormat(context).format(diagnostics.logFileCount);
-  final size = _byteSizeLabel(diagnostics.logBytes);
+  final size = _byteSizeLabel(context, diagnostics.logBytes);
   final days = diagnostics.retentionDays;
   return _t(
     context,
@@ -1299,6 +1301,12 @@ String _snapshotRefreshLogStorageLabel(
     '$count日分 / $size / $days日後に自動削除',
     zh: '$count 个日文件 / $size / $days 天后自动删除',
     ko: '일별 파일 $count개 / $size / $days일 후 자동 삭제',
+    template: "{0} daily files / {1} / delete after {2} days",
+    values: () => [
+      _numberFormat(context).format(count),
+      size,
+      _numberFormat(context).format(days),
+    ],
   );
 }
 
@@ -1351,6 +1359,8 @@ Future<void> _saveSnapshotRefreshLogs(
                   '$fileName を保存しました。',
                   zh: '已保存 $fileName。',
                   ko: '$fileName 저장됨.',
+                  template: "Saved {0}.",
+                  values: () => [fileName],
                 )
               : _t(
                   context,

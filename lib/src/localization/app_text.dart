@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'generated/app_localizations.dart';
+import 'additional_copy.dart';
 
 String appText(
   BuildContext context,
@@ -8,8 +9,15 @@ String appText(
   String ja, {
   String? zh,
   String? ko,
+  String? template,
+  List<Object?> Function()? values,
 }) {
   final languageTag = _localizationLanguageTag(context);
+  final key = template ?? en;
+  final translated = additionalCopyForTag(languageTag)?[key];
+  if (translated != null) {
+    return formatAdditionalCopy(translated, key, values?.call() ?? const []);
+  }
   return switch (languageTag) {
     'ja' => ja,
     'zh-Hans' => zh ?? _copyTranslations[en]?.zh ?? en,

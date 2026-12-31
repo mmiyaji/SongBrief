@@ -1362,13 +1362,15 @@ String _percentageDetail(BuildContext context, int value, int total) {
   if (total <= 0) {
     return _t(context, '0% of tracks', '曲の0%', zh: '0% 的歌曲', ko: '곡의 0%');
   }
-  final percentage = (value / total * 100).toStringAsFixed(1);
+  final percentage = _localizedFixed(context, value / total * 100, 1);
   return _t(
     context,
     '$percentage% of tracks',
     '曲の$percentage%',
     zh: '$percentage% 的歌曲',
     ko: '곡의 $percentage%',
+    template: "{0}% of tracks",
+    values: () => [percentage],
   );
 }
 
@@ -2291,12 +2293,12 @@ class _GroupSummaryValue {
 
 const _fallbackAppVersionLabel = '1.0.1+2';
 
-String _hoursLabel(int listeningSeconds) {
+String _hoursLabel(BuildContext context, int listeningSeconds) {
   final hours = listeningSeconds / 3600;
   if (hours >= 100) {
-    return NumberFormat.decimalPattern().format(hours.round());
+    return _numberFormat(context).format(hours.round());
   }
-  return hours.toStringAsFixed(1);
+  return _localizedFixed(context, hours, 1);
 }
 
 String _durationLabel(Duration duration) {
@@ -2324,6 +2326,8 @@ String _minimumPlayCountLabel(BuildContext context, int count) {
     '$value回以上再生',
     zh: '至少播放$value次',
     ko: '$value회 이상 재생',
+    template: "At least {0}",
+    values: () => [_playCountLabel(context, count)],
   );
 }
 
@@ -2337,13 +2341,15 @@ String _shortPlayedAtLabel(
   }
   dateTime = dateTime.toLocal();
   if (isObservation) {
-    final date = DateFormat('M/d').format(dateTime);
+    final date = _shortDateFormat(context).format(dateTime);
     return _t(
       context,
       'Noted $date',
       '$dateに確認',
       zh: '$date 确认',
       ko: '$date 확인',
+      template: "Noted {0}",
+      values: () => [date],
     );
   }
   final now = DateTime.now();
@@ -2356,9 +2362,11 @@ String _shortPlayedAtLabel(
       '今日 ${DateFormat('HH:mm').format(dateTime)}',
       zh: '今天 ${DateFormat('HH:mm').format(dateTime)}',
       ko: '오늘 ${DateFormat('HH:mm').format(dateTime)}',
+      template: "Today {0}",
+      values: () => [DateFormat('HH:mm').format(dateTime!)],
     );
   }
-  return DateFormat('M/d').format(dateTime);
+  return _shortDateFormat(context).format(dateTime);
 }
 
 List<_ReleaseYearBucket> _releaseYearBuckets(List<LibraryTrack> tracks) {
@@ -2961,7 +2969,10 @@ class _EllipsisTextWithTooltip extends StatelessWidget {
   }
 }
 
-String _compactNumber(int value) {
+String _compactNumber(BuildContext context, int value) {
+  if (additionalCopyForLocale(Localizations.localeOf(context)) != null) {
+    return NumberFormat.compact(locale: _localeName(context)).format(value);
+  }
   if (value >= 1000) {
     final compact = value / 1000;
     return '${compact.toStringAsFixed(compact >= 10 ? 0 : 1)}K';

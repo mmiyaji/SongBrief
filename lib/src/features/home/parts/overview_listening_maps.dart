@@ -259,6 +259,8 @@ class _ReleaseYearPlayMapCardState extends State<_ReleaseYearPlayMapCard> {
               '${topBucket.year}年の集中度が最も高いです',
               zh: '${topBucket.year} 年的集中度最高',
               ko: '${topBucket.year}년의 집중도가 가장 높습니다',
+              template: "{0} has the highest concentration",
+              values: () => [topBucket.year],
             ),
       child: buckets.isEmpty
           ? _AnalyticsEmptyState(
@@ -330,7 +332,7 @@ class _ReleaseYearPlayMapCardState extends State<_ReleaseYearPlayMapCard> {
                       value: topBucket == null
                           ? '0'
                           : metric == _ReleaseYearMetric.plays
-                          ? topBucket.averagePlays.toStringAsFixed(1)
+                          ? _localizedFixed(context, topBucket.averagePlays, 1)
                           : number.format(topBucket.playCount),
                     ),
                   ],
@@ -429,7 +431,7 @@ String _releaseYearMetricDetail(
     return base;
   }
   final averageLabel = _t(context, 'avg', '平均', zh: '平均', ko: '평균');
-  return '$base / $averageLabel ${bucket.averagePlays.toStringAsFixed(1)}';
+  return '$base / $averageLabel ${_localizedFixed(context, bucket.averagePlays, 1)}';
 }
 
 class _InteractiveReleaseYearChart extends StatefulWidget {
@@ -792,7 +794,7 @@ FlTitlesData _releaseYearTitlesData({
     return SideTitleWidget(
       meta: meta,
       space: 7,
-      child: Text(_compactNumber(value.round()), style: labelStyle),
+      child: Text(_compactNumber(context, value.round()), style: labelStyle),
     );
   }
 
@@ -1200,6 +1202,16 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
                     '日付が不明な$unplacedSupplementalTrackCount曲は日別集計に含まれません。',
                     zh: '日期不明的 $unplacedSupplementalTrackCount 首歌曲不计入每日统计。',
                     ko: '날짜를 알 수 없는 $unplacedSupplementalTrackCount곡은 일별 합계에 포함되지 않아요.',
+                    template: additionalPluralKey(
+                      context,
+                      unplacedSupplementalTrackCount,
+                      '{0} song has no known date and is not in the daily totals.',
+                      '{0} songs have no known date and are not in the daily totals.',
+                    ),
+                    values: () => [
+                      _numberFormat(context)
+                          .format(unplacedSupplementalTrackCount),
+                    ],
                   ),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1487,8 +1499,25 @@ class _ActivityHeatmapCalendar extends StatelessWidget {
         const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
+            final todayLabel = _t(context, 'Today', '今日', zh: '今天', ko: '오늘');
+            final todayPainter = TextPainter(
+              text: TextSpan(
+                text: todayLabel,
+                style: theme.textTheme.labelLarge,
+              ),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+              maxLines: 1,
+            )..layout();
+            final todayWidth = todayPainter.width;
+            todayPainter.dispose();
+            // Reserve space for both navigation arrows and a readable month.
             final inlineToday =
-                constraints.maxWidth >= 260 &&
+                constraints.maxWidth >=
+                    math.max(
+                      260,
+                      2 * kMinInteractiveDimension + 8 + 80 + todayWidth + 36,
+                    ) &&
                 MediaQuery.textScalerOf(context).scale(1) < 1.5;
             // The arrows sit at both ends, matching the day selector below,
             // and Today travels with the month label in the centre.
@@ -1499,7 +1528,7 @@ class _ActivityHeatmapCalendar extends StatelessWidget {
             final todayButton = TextButton(
               key: const ValueKey('activity-calendar-today'),
               onPressed: () => onSelectDay(days.last),
-              child: Text(_t(context, 'Today', '今日', zh: '今天', ko: '오늘')),
+              child: Text(todayLabel),
             );
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2328,6 +2357,8 @@ class _ActivityDayDetail extends StatelessWidget {
         '$dateの曲',
         zh: '$date的歌曲',
         ko: '$date의 곡',
+        template: "Songs on {0}",
+        values: () => [date],
       ),
       itemCount: day.trackDeltas.length,
       itemBuilder: (context, index) => _ActivityDayTrackRow(
@@ -2411,6 +2442,11 @@ class _ActivityDayDetail extends StatelessWidget {
                   '再生日が不明な再生を${day.observationPlayCount}回以上含みます。',
                   zh: '包含至少 ${day.observationPlayCount} 次日期未知的播放。',
                   ko: '재생일을 알 수 없는 재생을 ${day.observationPlayCount}회 이상 포함해요.',
+                  template:
+                      "Includes at least {0} with an unknown playback date.",
+                  values: () => [
+                    _playCountLabel(context, day.observationPlayCount),
+                  ],
                 ),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -2936,7 +2972,10 @@ class _GenreStackedReleaseBarChart extends StatelessWidget {
               getTitlesWidget: (value, meta) => SideTitleWidget(
                 meta: meta,
                 space: 7,
-                child: Text(_compactNumber(value.round()), style: labelStyle),
+                child: Text(
+                  _compactNumber(context, value.round()),
+                  style: labelStyle,
+                ),
               ),
             ),
           ),
@@ -3190,7 +3229,7 @@ class _DecadeMixRow extends StatelessWidget {
         SizedBox(
           width: 60,
           child: Text(
-            _compactNumber(bucket.playCount),
+            _compactNumber(context, bucket.playCount),
             textAlign: TextAlign.right,
             style: theme.textTheme.labelMedium?.copyWith(
               fontWeight: FontWeight.w900,
@@ -3386,20 +3425,88 @@ class _AnalysisInlineTooltip extends StatelessWidget {
           color: theme.colorScheme.primary.withValues(alpha: 0.16),
         ),
       ),
-      child: textScaler.scale(1) > 1.3
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final labelPainter = TextPainter(
+            text: TextSpan(
+              text: label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: textScaler,
+            maxLines: 1,
+          )..layout();
+          final labelWidth = labelPainter.width;
+          labelPainter.dispose();
+          // Long localized captions get their own row, rather than forcing the
+          // adjacent value (or chevron) outside the viewport.
+          final stack =
+              textScaler.scale(1) > 1.3 ||
+              labelWidth + 17 + 8 + 8 + 80 + (onTap == null ? 0 : 32) >
+                  constraints.maxWidth;
+          return stack
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(icon, size: 17, color: theme.colorScheme.primary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                        if (onTap != null) ...[
+                          const SizedBox(width: 8),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ],
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 25, top: 4),
+                      child: Text(
+                        value,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
                   children: [
                     Icon(icon, size: 17, color: theme.colorScheme.primary),
                     const SizedBox(width: 8),
+                    Text(
+                      label,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        label,
+                        value,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
                         style: theme.textTheme.labelMedium?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w900,
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
@@ -3411,54 +3518,9 @@ class _AnalysisInlineTooltip extends StatelessWidget {
                       ),
                     ],
                   ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 25, top: 4),
-                  child: Text(
-                    value,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ],
-            )
-          : Row(
-              children: [
-                Icon(icon, size: 17, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    value,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                if (onTap != null) ...[
-                  const SizedBox(width: 8),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ],
-              ],
-            ),
+                );
+        },
+      ),
     );
 
     final wrapped = onTap == null

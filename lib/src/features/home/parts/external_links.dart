@@ -28,6 +28,8 @@ Future<void> _openWebSearch(
           '外部ブラウザで「$subject」について「$trimmedQuery」を検索します。検索語句には曲名、アーティスト名、アルバム名などが含まれ、検索サービスへ送信されます。',
           zh: 'SongBrief 将在外部浏览器中搜索与“$subject”相关的“$trimmedQuery”。搜索词可能包含歌曲、艺人或专辑名称，并会发送到搜索服务。',
           ko: 'SongBrief가 외부 브라우저에서 "$subject"에 대해 "$trimmedQuery"를 검색합니다. 검색어에는 곡명, 아티스트명, 앨범명이 포함될 수 있으며 검색 서비스로 전송됩니다.',
+          template: "SongBrief will open an external browser and search for \"{0}\" about \"{1}\". The search terms may include song, artist, or album names and will be sent to the search service.",
+          values: () => [trimmedQuery, subject],
         ),
       ),
       actions: [
@@ -87,6 +89,8 @@ Future<void> _openExternalUrl(
           '$url を開けませんでした',
           zh: '无法打开 $url',
           ko: '$url을 열 수 없습니다',
+          template: "Could not open {0}",
+          values: () => [url],
         ),
       ),
     ),
@@ -125,9 +129,8 @@ Future<bool> _confirmExternalNavigation(
           const SizedBox(height: 12),
           SelectableText(
             url,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w800),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(fontWeight: FontWeight.w800),
           ),
         ],
       ),
