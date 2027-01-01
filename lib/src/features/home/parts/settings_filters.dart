@@ -100,81 +100,71 @@ class _LibraryFilterSetting extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest.withValues(
-              alpha: 0.24,
-            ),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.42),
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final summaryItems = [
-                  _FilterSummaryItem(
-                    icon: Icons.playlist_remove_rounded,
-                    label: _t(context, 'Playlists', 'プレイリスト'),
-                    count: filters.excludedPlaylists.length,
-                  ),
-                  _FilterSummaryItem(
-                    icon: Icons.category_outlined,
-                    label: _t(context, 'Genres', 'ジャンル'),
-                    count: filters.excludedGenres.length,
-                  ),
-                  _FilterSummaryItem(
-                    icon: Icons.manage_search_rounded,
-                    label: _t(context, 'Keywords', 'キーワード'),
-                    count: filters.excludedKeywords.length,
-                  ),
-                ];
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final summaryItems = [
+                _FilterSummaryItem(
+                  icon: Icons.playlist_remove_rounded,
+                  label: _t(context, 'Playlists', 'プレイリスト'),
+                  count: filters.excludedPlaylists.length,
+                ),
+                _FilterSummaryItem(
+                  icon: Icons.category_outlined,
+                  label: _t(context, 'Genres', 'ジャンル'),
+                  count: filters.excludedGenres.length,
+                ),
+                _FilterSummaryItem(
+                  icon: Icons.manage_search_rounded,
+                  label: _t(context, 'Keywords', 'キーワード'),
+                  count: filters.excludedKeywords.length,
+                ),
+              ];
 
-                final action = OutlinedButton.icon(
-                  onPressed: () =>
-                      _showLibraryFilterManagerSheet(context, stats: stats),
-                  icon: const Icon(Icons.tune_rounded),
-                  label: Text(
-                    _t(
-                      context,
-                      'Manage exclusions',
-                      '除外ルールを管理',
-                      zh: '管理排除规则',
-                      ko: '제외 규칙 관리',
-                    ),
+              final action = OutlinedButton.icon(
+                onPressed: () =>
+                    _showLibraryFilterManagerSheet(context, stats: stats),
+                icon: const Icon(Icons.tune_rounded),
+                label: Text(
+                  _t(
+                    context,
+                    'Manage exclusions',
+                    '除外ルールを管理',
+                    zh: '管理排除规则',
+                    ko: '제외 규칙 관리',
                   ),
-                );
+                ),
+              );
 
-                if (constraints.maxWidth >= 620) {
-                  return Row(
-                    children: [
-                      for (final item in summaryItems)
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 10),
-                            child: item,
-                          ),
-                        ),
-                      action,
-                    ],
-                  );
-                }
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+              if (constraints.maxWidth >= 760 &&
+                  MediaQuery.textScalerOf(context).scale(14) <= 19) {
+                return Row(
                   children: [
                     for (final item in summaryItems)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: item,
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: item,
+                        ),
                       ),
-                    Align(alignment: Alignment.centerRight, child: action),
+                    action,
                   ],
                 );
-              },
-            ),
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final item in summaryItems)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: item,
+                    ),
+                  Align(alignment: Alignment.centerRight, child: action),
+                ],
+              );
+            },
           ),
         ),
       ],
@@ -198,22 +188,11 @@ class _FilterSummaryItem extends StatelessWidget {
     final theme = Theme.of(context);
     return Row(
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.primary.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Icon(icon, color: theme.colorScheme.primary, size: 18),
-          ),
-        ),
+        Icon(icon, color: theme.colorScheme.onSurfaceVariant, size: 18),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
             label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               fontWeight: FontWeight.w700,
@@ -269,73 +248,73 @@ class _LibraryFilterManagerSheet extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.visibility_off_outlined,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _t(context, 'Manage hidden items', '非表示項目を管理'),
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w900,
+                Flexible(
+                  flex: 1,
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          _t(context, 'Manage hidden items', '非表示項目を管理'),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _t(
+                            context,
+                            'Edit exclusion rules without changing your Apple Music library.',
+                            'Apple Musicの内容は変更せず、SongBrief上の除外ルールだけを編集します。',
+                          ),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (!filters.isEmpty)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: controller.clearAll,
+                              icon: const Icon(Icons.clear_all_rounded),
+                              label: Text(_t(context, 'Clear all', 'すべて解除')),
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _t(
-                              context,
-                              'Edit exclusion rules without changing your Apple Music library.',
-                              'Apple Musicの内容は変更せず、SongBrief上の除外ルールだけを編集します。',
-                            ),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
+                      ],
                     ),
-                    if (!filters.isEmpty)
-                      TextButton.icon(
-                        onPressed: controller.clearAll,
-                        icon: const Icon(Icons.clear_all_rounded),
-                        label: Text(_t(context, 'Clear all', 'すべて解除')),
-                      ),
-                  ],
+                  ),
                 ),
                 const SizedBox(height: 16),
                 TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
                   tabs: [
                     Tab(
                       icon: const Icon(Icons.playlist_remove_rounded),
                       text:
-                          '${_t(context, 'Playlists', 'プレイリスト')} (${filters.excludedPlaylists.length})',
+                          '${_t(context, 'Playlists', 'プレイリスト')} (${_numberFormat(context).format(filters.excludedPlaylists.length)})',
                     ),
                     Tab(
                       icon: const Icon(Icons.category_outlined),
                       text:
-                          '${_t(context, 'Genres', 'ジャンル')} (${filters.excludedGenres.length})',
+                          '${_t(context, 'Genres', 'ジャンル')} (${_numberFormat(context).format(filters.excludedGenres.length)})',
                     ),
                     Tab(
                       icon: const Icon(Icons.manage_search_rounded),
                       text:
-                          '${_t(context, 'Keywords', 'キーワード')} (${filters.excludedKeywords.length})',
+                          '${_t(context, 'Keywords', 'キーワード')} (${_numberFormat(context).format(filters.excludedKeywords.length)})',
                     ),
                   ],
                 ),
                 const SizedBox(height: 14),
                 Expanded(
+                  flex: 2,
                   child: TabBarView(
                     children: [
                       SingleChildScrollView(
                         child: _RuleGroup(
-                          icon: Icons.playlist_remove_rounded,
                           title: _t(context, 'Hidden playlists', '非表示プレイリスト'),
                           description: _t(
                             context,
@@ -357,7 +336,6 @@ class _LibraryFilterManagerSheet extends ConsumerWidget {
                       ),
                       SingleChildScrollView(
                         child: _RuleGroup(
-                          icon: Icons.category_outlined,
                           title: _t(context, 'Hidden genres', '非表示ジャンル'),
                           description: _t(
                             context,
@@ -379,7 +357,6 @@ class _LibraryFilterManagerSheet extends ConsumerWidget {
                       ),
                       SingleChildScrollView(
                         child: _RuleGroup(
-                          icon: Icons.manage_search_rounded,
                           title: _t(context, 'Hidden keywords', '非表示キーワード'),
                           description: _t(
                             context,
@@ -413,7 +390,6 @@ class _LibraryFilterManagerSheet extends ConsumerWidget {
 
 class _RuleGroup extends StatelessWidget {
   const _RuleGroup({
-    required this.icon,
     required this.title,
     required this.description,
     required this.rules,
@@ -425,7 +401,6 @@ class _RuleGroup extends StatelessWidget {
     required this.onRemove,
   });
 
-  final IconData icon;
   final String title;
   final String description;
   final List<String> rules;
@@ -439,102 +414,80 @@ class _RuleGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.24,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.42),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              onPressed: onAdd,
+              icon: const Icon(Icons.add_rounded),
+              label: Text(addLabel),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (rules.isEmpty)
+            Text(
+              emptyLabel,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Icon(icon, color: theme.colorScheme.primary, size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        description,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                for (final rule in rules)
+                  InputChip(
+                    label: Text(rule),
+                    onDeleted: () => onRemove(rule),
+                    deleteIcon: const Icon(Icons.close_rounded, size: 18),
                   ),
-                ),
-                const SizedBox(width: 10),
-                OutlinedButton.icon(
-                  onPressed: onAdd,
-                  icon: const Icon(Icons.add_rounded),
-                  label: Text(addLabel),
-                ),
               ],
             ),
+          if (suggestions.isNotEmpty) ...[
             const SizedBox(height: 10),
-            if (rules.isEmpty)
-              Text(
-                emptyLabel,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final rule in rules)
-                    InputChip(
-                      label: Text(rule),
-                      onDeleted: () => onRemove(rule),
-                      deleteIcon: const Icon(Icons.close_rounded, size: 18),
-                    ),
-                ],
+            Text(
+              _t(context, 'Suggestions', '候補'),
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w800,
               ),
-            if (suggestions.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text(
-                _t(context, 'Suggestions', '候補'),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final suggestion in suggestions.take(16))
-                    ActionChip(
-                      label: Text(suggestion),
-                      avatar: const Icon(Icons.add_rounded, size: 18),
-                      onPressed: () => onAddSuggestion(suggestion),
-                    ),
-                ],
-              ),
-            ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final suggestion in suggestions.take(16))
+                  ActionChip(
+                    label: Text(suggestion),
+                    avatar: const Icon(Icons.add_rounded, size: 18),
+                    onPressed: () => onAddSuggestion(suggestion),
+                  ),
+              ],
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -658,16 +611,27 @@ class _RuleTextDialogState extends State<_RuleTextDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _submit(),
-        decoration: InputDecoration(
-          labelText: widget.label,
-          helperText: widget.helperText,
-        ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(labelText: widget.label),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            widget.helperText,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

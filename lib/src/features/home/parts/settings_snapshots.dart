@@ -389,8 +389,6 @@ class _SnapshotBackgroundRefreshSetting extends ConsumerWidget {
             diagnostics,
             recordingEnabled: recordingEnabled,
           ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
             fontWeight: FontWeight.w600,
@@ -1030,8 +1028,6 @@ class _SnapshotRefreshHistory extends StatelessWidget {
               ? _snapshotRefreshLastEventLabel(context, diagnostics)
               : '${_snapshotRefreshEventLabel(context, latestEvent.event)} / '
                     '${_dateTimeFormat(context).format(latestEvent.at.toLocal())}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -1302,11 +1298,7 @@ String _snapshotRefreshLogStorageLabel(
     zh: '$count 个日文件 / $size / $days 天后自动删除',
     ko: '일별 파일 $count개 / $size / $days일 후 자동 삭제',
     template: "{0} daily files / {1} / delete after {2} days",
-    values: () => [
-      _numberFormat(context).format(count),
-      size,
-      _numberFormat(context).format(days),
-    ],
+    values: () => [count, size, _numberFormat(context).format(days)],
   );
 }
 

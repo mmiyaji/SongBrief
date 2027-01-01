@@ -812,12 +812,44 @@ class _BottomTabsState extends ConsumerState<_BottomTabs> {
   Widget build(BuildContext context) {
     final selectedSection = ref.watch(homeSectionProvider);
     final theme = Theme.of(context);
-    final useCompactLabels = MediaQuery.sizeOf(context).width < 360;
+    final available =
+        (MediaQuery.sizeOf(context).width - 44) / HomeSection.values.length;
+    final labelStyle = theme.navigationBarTheme.labelTextStyle?.resolve({
+      WidgetState.selected,
+    });
+    final textScaler = MediaQuery.textScalerOf(context);
+    final longLocale = const {
+      'de',
+      'es',
+      'fr',
+      'pt',
+    }.contains(Localizations.localeOf(context).languageCode);
+    final useCompactLabels =
+        MediaQuery.sizeOf(context).width < 360 ||
+        textScaler.scale(11) > 14 ||
+        (longLocale &&
+            HomeSection.values.any((section) {
+              final painter = TextPainter(
+                text: TextSpan(
+                  text: _sectionLabel(context, section),
+                  style: labelStyle,
+                ),
+                textDirection: Directionality.of(context),
+                textScaler: textScaler,
+                maxLines: 1,
+              )..layout();
+              final wide = painter.width > available - 8;
+              painter.dispose();
+              return wide;
+            }));
     return NavigationBar(
       selectedIndex: selectedSection.index,
       height: 72,
       backgroundColor: Colors.transparent,
       indicatorColor: theme.colorScheme.primary.withValues(alpha: 0.22),
+      indicatorShape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(9)),
+      ),
       destinations: _navigationDestinations(context, compact: useCompactLabels),
       onDestinationSelected: _selectDestination,
     );
@@ -841,7 +873,7 @@ class _MobilePlaybackChrome extends ConsumerWidget {
         : _playbackTrack(overview, playback);
     final track = activeTrack ?? overview?.latestTrack;
     final isLight = colors.brightness == Brightness.light;
-    const radius = BorderRadius.all(Radius.circular(30));
+    const radius = BorderRadius.all(Radius.circular(16));
     return SafeArea(
       key: const ValueKey('mobile-playback-chrome'),
       top: false,
@@ -925,15 +957,12 @@ class _MiniPlayerBar extends ConsumerWidget {
     return DecoratedBox(
       key: const ValueKey('mini-player'),
       decoration: BoxDecoration(
+        // The enclosing mobile chrome owns the outline. A distinct inset
+        // surface identifies the player without another nested border.
         color: isLight
             ? colors.surfaceContainerHighest
-            : Colors.black.withValues(alpha: 0.36),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: isLight
-              ? colors.outlineVariant.withValues(alpha: 0.55)
-              : Colors.white.withValues(alpha: 0.1),
-        ),
+            : colors.surfaceContainerHighest.withValues(alpha: 0.48),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(
@@ -954,7 +983,7 @@ class _MiniPlayerBar extends ConsumerWidget {
                     ko: '현재 곡 상세 보기',
                   ),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                     onTap: () {
                       _showTrackDetailSheet(context, track);
                     },

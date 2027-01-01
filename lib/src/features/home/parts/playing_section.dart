@@ -661,6 +661,28 @@ class _HeroStatStrip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final stats = [
+      _HeroStat(
+        icon: Icons.play_arrow_rounded,
+        label: _t(context, 'Plays', '再生回数'),
+        value: _playCountLabel(context, track.playCount),
+        color: theme.colorScheme.onSurface,
+        onTap: () => _focusTrackInRanking(context, ref, track),
+      ),
+      _HeroStat(
+        icon: Icons.fast_forward_rounded,
+        label: _t(context, 'Skips', 'スキップ'),
+        value: _skipCountLabel(context, track.skipCount),
+        color: theme.colorScheme.onSurface,
+        onTap: () => _focusTrackInRanking(context, ref, track),
+      ),
+      _HeroStat(
+        icon: Icons.schedule_rounded,
+        label: _t(context, 'Last played', '最終再生'),
+        value: _replayDateLabel(context, ref, track, compact: true),
+        color: theme.colorScheme.onSurface,
+      ),
+    ];
     return Container(
       decoration: BoxDecoration(
         border: Border(
@@ -668,37 +690,57 @@ class _HeroStatStrip extends ConsumerWidget {
         ),
       ),
       padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: _HeroStat(
-              icon: Icons.play_arrow_rounded,
-              label: _t(context, 'Plays', '再生回数'),
-              value: _playCountLabel(context, track.playCount),
-              color: theme.colorScheme.onSurface,
-              onTap: () => _focusTrackInRanking(context, ref, track),
-            ),
-          ),
-          const _VerticalDividerLine(),
-          Expanded(
-            child: _HeroStat(
-              icon: Icons.fast_forward_rounded,
-              label: _t(context, 'Skips', 'スキップ'),
-              value: _skipCountLabel(context, track.skipCount),
-              color: theme.colorScheme.onSurface,
-              onTap: () => _focusTrackInRanking(context, ref, track),
-            ),
-          ),
-          const _VerticalDividerLine(),
-          Expanded(
-            child: _HeroStat(
-              icon: Icons.schedule_rounded,
-              label: _t(context, 'Last played', '最終再生'),
-              value: _replayDateLabel(context, ref, track, compact: true),
-              color: theme.colorScheme.onSurface,
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+          final locale = Localizations.localeOf(context);
+          final longLabels = const {
+            'de',
+            'fr',
+            'es',
+            'pt',
+          }.contains(locale.languageCode);
+          if (bounds.maxWidth < 260 * scale) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var index = 0; index < stats.length; index++) ...[
+                  if (index > 0) const Divider(height: 16),
+                  stats[index],
+                ],
+              ],
+            );
+          }
+          final threeColumns =
+              bounds.maxWidth >= (longLabels ? 460 : 350) * scale;
+          if (threeColumns) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: stats[0]),
+                const _VerticalDividerLine(),
+                Expanded(child: stats[1]),
+                const _VerticalDividerLine(),
+                Expanded(child: stats[2]),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: stats[0]),
+                  const _VerticalDividerLine(),
+                  Expanded(child: stats[1]),
+                ],
+              ),
+              const Divider(height: 16),
+              stats[2],
+            ],
+          );
+        },
       ),
     );
   }
@@ -747,8 +789,6 @@ class _HeroStat extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelLarge?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.w800,
@@ -758,18 +798,11 @@ class _HeroStat extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        // Shrink rather than truncate so values like "Today 09:12" stay
-        // readable on narrow screens such as the iPhone Duo outer display.
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            maxLines: 1,
-            style: theme.textTheme.titleLarge?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w900,
-            ),
+        Text(
+          value,
+          style: theme.textTheme.titleLarge?.copyWith(
+            color: color,
+            fontWeight: FontWeight.w900,
           ),
         ),
       ],
@@ -1286,50 +1319,92 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: _TrackArtworkImage(track: track, artwork: artwork),
-                ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final artworkSize = math.min(
+                    112.0,
+                    constraints.maxWidth * 0.32,
+                  );
+                  final controlsBeside =
+                      constraints.maxWidth - artworkSize - 14 >= 202 &&
+                      MediaQuery.textScalerOf(context).scale(16) <= 21;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox.square(
+                              key: const ValueKey('track-detail-artwork'),
+                              dimension: artworkSize,
+                              child: _TrackArtworkImage(
+                                track: track,
+                                artwork: artwork,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  track.title,
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  track.artist,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                if (!widget.isSupplemental &&
+                                    controlsBeside) ...[
+                                  const SizedBox(height: 4),
+                                  _PlaybackControls(
+                                    track: track,
+                                    compact: true,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!widget.isSupplemental && !controlsBeside) ...[
+                        const SizedBox(height: 8),
+                        _PlaybackControls(track: track, compact: true),
+                      ],
+                    ],
+                  );
+                },
               ),
-              const SizedBox(height: 18),
-              Text(
-                track.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                track.artist,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 18),
-              if (!widget.isSupplemental) ...[
-                _PlaybackControls(track: track),
-                const SizedBox(height: 10),
-              ],
-              if (overview?.isDemo != true) ...[
-                _SongReplayPreview(track: track),
-                const SizedBox(height: 10),
-              ],
-              _OpenInAppleMusicButton(track: track),
-              _SearchWebButton(
-                query: _trackWebSearchQuery(track),
-                subject: track.title,
-              ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               _TrackDetailsPanel(
                 track: track,
                 isSupplemental: widget.isSupplemental,
+              ),
+              if (overview?.isDemo != true) ...[
+                const SizedBox(height: 18),
+                _SongReplayPreview(track: track),
+              ],
+              const Divider(height: 24),
+              Wrap(
+                spacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _OpenInAppleMusicButton(track: track, compact: true),
+                  _SearchWebButton(
+                    query: _trackWebSearchQuery(track),
+                    subject: track.title,
+                    compact: true,
+                  ),
+                ],
               ),
               const SizedBox(height: 18),
               _TrackLibraryContextPanel(track: track),
@@ -2170,9 +2245,10 @@ String _playFromBeginningLabel(BuildContext context) {
 }
 
 class _PlaybackControls extends ConsumerWidget {
-  const _PlaybackControls({required this.track});
+  const _PlaybackControls({required this.track, this.compact = false});
 
   final LibraryTrack track;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2181,12 +2257,24 @@ class _PlaybackControls extends ConsumerWidget {
     final busy = state.isBusy;
     final isPlaying = state.isTrackPlaying(track.id, track: track);
 
+    Widget secondary({
+      required VoidCallback? onPressed,
+      required String tooltip,
+      required Widget icon,
+    }) => compact
+        ? IconButton(onPressed: onPressed, tooltip: tooltip, icon: icon)
+        : IconButton.filledTonal(
+            onPressed: onPressed,
+            tooltip: tooltip,
+            icon: icon,
+          );
     return Wrap(
-      spacing: 10,
-      runSpacing: 10,
+      key: compact ? const ValueKey('track-detail-transport') : null,
+      spacing: compact ? 2 : 10,
+      runSpacing: compact ? 4 : 10,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        IconButton.filledTonal(
+        secondary(
           onPressed: busy
               ? null
               : () {
@@ -2200,8 +2288,8 @@ class _PlaybackControls extends ConsumerWidget {
         IconButton.filled(
           style: IconButton.styleFrom(
             backgroundColor: theme.colorScheme.primary,
-            foregroundColor: Colors.white,
-            minimumSize: const Size.square(56),
+            foregroundColor: theme.colorScheme.onPrimary,
+            minimumSize: Size.square(compact ? 48 : 56),
           ),
           onPressed: busy
               ? null
@@ -2215,10 +2303,10 @@ class _PlaybackControls extends ConsumerWidget {
               : _t(context, 'Play this track', 'この曲を再生'),
           icon: Icon(
             isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            size: 32,
+            size: compact ? 24 : 32,
           ),
         ),
-        IconButton.filledTonal(
+        secondary(
           onPressed: busy
               ? null
               : () {
@@ -2230,7 +2318,7 @@ class _PlaybackControls extends ConsumerWidget {
           icon: const Icon(Icons.replay_rounded),
         ),
         if (state.isPlaying && !isPlaying)
-          IconButton.filledTonal(
+          secondary(
             onPressed: busy
                 ? null
                 : () {
@@ -2239,7 +2327,7 @@ class _PlaybackControls extends ConsumerWidget {
             tooltip: _t(context, 'Pause', '一時停止'),
             icon: const Icon(Icons.pause_rounded),
           ),
-        IconButton.filledTonal(
+        secondary(
           onPressed: busy
               ? null
               : () {
@@ -2355,69 +2443,13 @@ class _TrackDetailsPanel extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _TrackDetailRow(
-          icon: Icons.person_outline,
-          label: _t(context, 'Artist', 'アーティスト'),
-          value: track.artist,
-          onTap: artistTracks.isEmpty
-              ? null
-              : () => _showTrackGroupSheet(
-                  context,
-                  title: track.artist,
-                  subtitle: _t(context, 'Artist songs', 'アーティストの曲'),
-                  icon: Icons.person_outline,
-                  tracks: artistTracks,
-                  rankingScope: RankingScope.artists,
-                  rankingTitle: track.artist,
-                  webSearchQuery: _artistWebSearchQuery(track.artist),
-                  webSearchSubject: track.artist,
-                ),
-        ),
-        const SizedBox(height: 10),
-        _TrackDetailRow(
-          icon: Icons.album_outlined,
-          label: _t(context, 'Album', 'アルバム'),
-          value: track.albumTitle,
-          onTap: albumTracks.isEmpty
-              ? null
-              : () => _showTrackGroupSheet(
-                  context,
-                  title: track.albumTitle,
-                  subtitle: albumArtist,
-                  icon: Icons.album_outlined,
-                  tracks: albumTracks,
-                  rankingScope: RankingScope.albums,
-                  rankingTitle: _albumRankingTitle(track),
-                  webSearchQuery: _albumWebSearchQuery(track),
-                  webSearchSubject: track.albumTitle,
-                ),
-        ),
-        const SizedBox(height: 10),
-        _TrackDetailRow(
-          icon: Icons.mic_external_on_outlined,
-          label: _t(context, 'Album artist', 'アルバムアーティスト'),
-          value: albumArtist,
-          onTap: albumArtistTracks.isEmpty
-              ? null
-              : () => _showTrackGroupSheet(
-                  context,
-                  title: albumArtist,
-                  subtitle: _t(context, 'Album artist songs', 'アルバムアーティストの曲'),
-                  icon: Icons.mic_external_on_outlined,
-                  tracks: albumArtistTracks,
-                  rankingScope: RankingScope.artists,
-                  rankingTitle: albumArtist,
-                  webSearchQuery: _artistWebSearchQuery(albumArtist),
-                  webSearchSubject: albumArtist,
-                ),
-        ),
-        const SizedBox(height: 10),
         LayoutBuilder(
           builder: (context, constraints) {
-            final compact = constraints.maxWidth < 420;
+            final compact =
+                constraints.maxWidth <
+                250 * (MediaQuery.textScalerOf(context).scale(16) / 16);
             final cards = [
               _TrackStatCard(
-                icon: Icons.play_arrow_outlined,
                 label: _t(context, 'Plays', '再生回数'),
                 value: isSupplemental && track.playCount == 0
                     ? _replayNotRecorded(context)
@@ -2437,7 +2469,6 @@ class _TrackDetailsPanel extends ConsumerWidget {
                 onTap: () => _showSongReplayHistory(context, track),
               ),
               _TrackStatCard(
-                icon: Icons.fast_forward_outlined,
                 label: _t(context, 'Skips', 'スキップ'),
                 value: isSupplemental
                     ? _t(context, 'Not tracked', '未計測', zh: '未记录', ko: '측정 안 함')
@@ -2449,21 +2480,21 @@ class _TrackDetailsPanel extends ConsumerWidget {
             if (compact) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [cards[0], const SizedBox(height: 10), cards[1]],
+                children: [cards[0], const Divider(height: 1), cards[1]],
               );
             }
             return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: cards[0]),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(child: cards[1]),
               ],
             );
           },
         ),
-        const SizedBox(height: 10),
+        const Divider(height: 16),
         _TrackDetailRow(
-          icon: Icons.schedule_outlined,
           label: isSupplemental && track.lastPlayedAtIsObservation
               ? _t(context, 'Date noted', '履歴で確認した日', zh: '记录确认日', ko: '기록 확인일')
               : _t(context, 'Last played', '最後に再生した日'),
@@ -2479,16 +2510,77 @@ class _TrackDetailsPanel extends ConsumerWidget {
               ? _playedAtLabel(context, track.lastPlayedAt)
               : _replayDateLabel(context, ref, track, compact: false),
         ),
-        const SizedBox(height: 10),
+
+        const Divider(height: 20),
+        Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 8),
+          child: Text(
+            _t(context, 'Song information', '曲の情報', zh: '歌曲信息', ko: '곡 정보'),
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
         _TrackDetailRow(
-          icon: Icons.timer_outlined,
+          label: _t(context, 'Artist', 'アーティスト'),
+          value: track.artist,
+          onTap: artistTracks.isEmpty
+              ? null
+              : () => _showTrackGroupSheet(
+                  context,
+                  title: track.artist,
+                  subtitle: _t(context, 'Artist songs', 'アーティストの曲'),
+                  icon: Icons.person_outline,
+                  tracks: artistTracks,
+                  rankingScope: RankingScope.artists,
+                  rankingTitle: track.artist,
+                  webSearchQuery: _artistWebSearchQuery(track.artist),
+                  webSearchSubject: track.artist,
+                ),
+        ),
+        const Divider(height: 1),
+        _TrackDetailRow(
+          label: _t(context, 'Album', 'アルバム'),
+          value: track.albumTitle,
+          onTap: albumTracks.isEmpty
+              ? null
+              : () => _showTrackGroupSheet(
+                  context,
+                  title: track.albumTitle,
+                  subtitle: albumArtist,
+                  icon: Icons.album_outlined,
+                  tracks: albumTracks,
+                  rankingScope: RankingScope.albums,
+                  rankingTitle: _albumRankingTitle(track),
+                  webSearchQuery: _albumWebSearchQuery(track),
+                  webSearchSubject: track.albumTitle,
+                ),
+        ),
+        const Divider(height: 1),
+        _TrackDetailRow(
+          label: _t(context, 'Album artist', 'アルバムアーティスト'),
+          value: albumArtist,
+          onTap: albumArtistTracks.isEmpty
+              ? null
+              : () => _showTrackGroupSheet(
+                  context,
+                  title: albumArtist,
+                  subtitle: _t(context, 'Album artist songs', 'アルバムアーティストの曲'),
+                  icon: Icons.mic_external_on_outlined,
+                  tracks: albumArtistTracks,
+                  rankingScope: RankingScope.artists,
+                  rankingTitle: albumArtist,
+                  webSearchQuery: _artistWebSearchQuery(albumArtist),
+                  webSearchSubject: albumArtist,
+                ),
+        ),
+        const Divider(height: 1),
+        _TrackDetailRow(
           label: _t(context, 'Duration', '曲の長さ'),
           value: _durationLabel(track.duration),
         ),
         if (track.genre != null) ...[
-          const SizedBox(height: 10),
+          const Divider(height: 1),
           _TrackDetailRow(
-            icon: Icons.category_outlined,
             label: _t(context, 'Genre', 'ジャンル'),
             value: track.genre!,
             onTap: genreTracks.isEmpty
@@ -2521,84 +2613,77 @@ class _TrackLibraryContextPanel extends ConsumerWidget {
     final lyrics = lyricsAsync.asData?.value?.trim();
     final isLoadingLyrics = lyricsAsync.isLoading;
 
-    return GlassSurface(
-      padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x22FFFFFF),
-      borderOpacity: 0.12,
-      shadowOpacity: 0.08,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _TrackContextTitle(
-            icon: Icons.playlist_play_rounded,
-            title: _t(context, 'Playlists', 'プレイリスト'),
-          ),
-          const SizedBox(height: 12),
-          if (track.playlistNames.isEmpty)
-            _TrackContextEmptyText(
-              text: _t(
-                context,
-                'No playlist membership was returned for this song.',
-                'この曲が登録されているプレイリストは取得されていません。',
-              ),
-            )
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final playlistName in track.playlistNames)
-                  _TrackMetadataChip(
-                    icon: Icons.queue_music_rounded,
-                    label: playlistName,
-                    onTap: overview == null
-                        ? null
-                        : () {
-                            final tracks = _tracksByPlaylist(
-                              overview,
-                              playlistName,
-                            );
-                            if (tracks.isEmpty) {
-                              return;
-                            }
-                            _showTrackGroupSheet(
-                              context,
-                              title: playlistName,
-                              subtitle: _t(
-                                context,
-                                'Playlist songs',
-                                'プレイリスト内の曲',
-                              ),
-                              icon: Icons.playlist_play_rounded,
-                              tracks: tracks,
-                            );
-                          },
-                  ),
-              ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _TrackContextTitle(
+          icon: Icons.playlist_play_rounded,
+          title: _t(context, 'Playlists', 'プレイリスト'),
+        ),
+        const SizedBox(height: 12),
+        if (track.playlistNames.isEmpty)
+          _TrackContextEmptyText(
+            text: _t(
+              context,
+              'No playlist membership was returned for this song.',
+              'この曲が登録されているプレイリストは取得されていません。',
             ),
-          const SizedBox(height: 20),
-          _TrackContextTitle(
-            icon: Icons.lyrics_outlined,
-            title: _t(context, 'Lyrics', '歌詞'),
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final playlistName in track.playlistNames)
+                _TrackMetadataChip(
+                  icon: Icons.queue_music_rounded,
+                  label: playlistName,
+                  onTap: overview == null
+                      ? null
+                      : () {
+                          final tracks = _tracksByPlaylist(
+                            overview,
+                            playlistName,
+                          );
+                          if (tracks.isEmpty) {
+                            return;
+                          }
+                          _showTrackGroupSheet(
+                            context,
+                            title: playlistName,
+                            subtitle: _t(
+                              context,
+                              'Playlist songs',
+                              'プレイリスト内の曲',
+                            ),
+                            icon: Icons.playlist_play_rounded,
+                            tracks: tracks,
+                          );
+                        },
+                ),
+            ],
           ),
-          const SizedBox(height: 12),
-          if (isLoadingLyrics && !lyricsAsync.hasValue)
-            const _LyricsSkeleton()
-          else if (lyrics == null || lyrics.isEmpty)
-            _TrackContextEmptyText(
-              text: _t(
-                context,
-                'No local lyrics were found for this song.',
-                'この曲のローカル歌詞は見つかりませんでした。',
-                zh: '未找到此歌曲的本地歌词。',
-                ko: '이 곡의 로컬 가사를 찾을 수 없습니다.',
-              ),
-            )
-          else
-            _CollapsibleLyricsText(lyrics: lyrics),
-        ],
-      ),
+        const Divider(height: 24),
+        _TrackContextTitle(
+          icon: Icons.lyrics_outlined,
+          title: _t(context, 'Lyrics', '歌詞'),
+        ),
+        const SizedBox(height: 12),
+        if (isLoadingLyrics && !lyricsAsync.hasValue)
+          const _LyricsSkeleton()
+        else if (lyrics == null || lyrics.isEmpty)
+          _TrackContextEmptyText(
+            text: _t(
+              context,
+              'No local lyrics were found for this song.',
+              'この曲のローカル歌詞は見つかりませんでした。',
+              zh: '未找到此歌曲的本地歌词。',
+              ko: '이 곡의 로컬 가사를 찾을 수 없습니다.',
+            ),
+          )
+        else
+          _CollapsibleLyricsText(lyrics: lyrics),
+      ],
     );
   }
 }
@@ -2785,14 +2870,8 @@ class _TrackMetadataChip extends StatelessWidget {
 }
 
 class _TrackDetailRow extends StatelessWidget {
-  const _TrackDetailRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.onTap,
-  });
+  const _TrackDetailRow({required this.label, required this.value, this.onTap});
 
-  final IconData icon;
   final String label;
   final String value;
   final VoidCallback? onTap;
@@ -2800,72 +2879,71 @@ class _TrackDetailRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final content = GlassSurface(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-      radius: 24,
-      tint: const Color(0x2CFFFFFF),
-      borderOpacity: 0.12,
-      shadowOpacity: 0.1,
-      child: Row(
-        children: [
-          Icon(icon, color: theme.colorScheme.primary, size: 24),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final colors = theme.colorScheme;
+    final content = LayoutBuilder(
+      builder: (context, bounds) {
+        final stacked =
+            bounds.maxWidth < 300 ||
+            MediaQuery.textScalerOf(context).scale(16) > 23;
+        final labelText = Text(
+          label,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        );
+        final valueText = Text(
+          value,
+          textAlign: stacked ? TextAlign.start : TextAlign.end,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurface,
+            fontWeight: FontWeight.w600,
+          ),
+        );
+        return ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
               children: [
-                Text(
-                  label,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.w900,
-                  ),
+                Expanded(
+                  child: stacked
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            labelText,
+                            const SizedBox(height: 4),
+                            valueText,
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            Expanded(flex: 4, child: labelText),
+                            const SizedBox(width: 12),
+                            Expanded(flex: 6, child: valueText),
+                          ],
+                        ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  value,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
+                if (onTap != null) ...[
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: colors.onSurfaceVariant,
                   ),
-                ),
+                ],
               ],
             ),
           ),
-          if (onTap != null) ...[
-            const SizedBox(width: 8),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ],
-        ],
-      ),
+        );
+      },
     );
-
-    if (onTap == null) {
-      return content;
-    }
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(24),
-      onTap: onTap,
-      child: content,
-    );
+    return onTap == null ? content : InkWell(onTap: onTap, child: content);
   }
 }
 
 class _TrackStatCard extends StatelessWidget {
-  const _TrackStatCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.onTap,
-  });
+  const _TrackStatCard({required this.label, required this.value, this.onTap});
 
-  final IconData icon;
   final String label;
   final String value;
   final VoidCallback? onTap;
@@ -2873,59 +2951,46 @@ class _TrackStatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final content = GlassSurface(
-      padding: const EdgeInsets.all(18),
-      radius: 24,
-      tint: const Color(0x2CFFFFFF),
-      borderOpacity: 0.12,
-      shadowOpacity: 0.1,
-      child: Row(
-        children: [
-          Icon(icon, color: theme.colorScheme.primary, size: 24),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final colors = theme.colorScheme;
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Row(
               children: [
-                Text(
-                  label,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.w900,
+                Flexible(
+                  child: Text(
+                    value,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: colors.onSurface,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.w900,
+                if (onTap != null) ...[
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: colors.onSurfaceVariant,
                   ),
-                ),
+                ],
               ],
             ),
-          ),
-          if (onTap != null) ...[
-            const SizedBox(width: 8),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
           ],
-        ],
+        ),
       ),
     );
-
-    if (onTap == null) {
-      return content;
-    }
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(24),
-      onTap: onTap,
-      child: content,
-    );
+    return onTap == null ? content : InkWell(onTap: onTap, child: content);
   }
 }

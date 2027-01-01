@@ -65,6 +65,7 @@ class _LibrarySectionState extends State<_LibrarySection> {
   }
 
   void _setMode(_LibraryBrowseMode mode) {
+    if (_mode == mode) return;
     setState(() {
       _mode = mode;
       _visibleCount = _initialVisibleCount;
@@ -272,55 +273,86 @@ class _LibrarySearchPanel extends StatelessWidget {
           LayoutBuilder(
             builder: (context, constraints) {
               final compact = constraints.maxWidth < 500;
-              final textScale = MediaQuery.textScalerOf(context).scale(14);
               Widget modeControl({required double width}) {
-                final fits = width >= 330 && textScale <= 14;
-                final control = SegmentedButton<_LibraryBrowseMode>(
-                  expandedInsets: fits ? EdgeInsets.zero : null,
-                  showSelectedIcon: false,
-                  style: SegmentedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                  ),
-                  segments: [
-                    for (final value in _LibraryBrowseMode.values)
-                      ButtonSegment(
-                        value: value,
-                        label: Text(
-                          compact
-                              ? switch (value) {
-                                  _LibraryBrowseMode.artists => _t(
-                                    context,
-                                    'Artists',
-                                    '歌手',
-                                    zh: '艺人',
-                                    ko: '아티스트',
-                                  ),
-                                  _LibraryBrowseMode.playlists => _t(
-                                    context,
-                                    'Lists',
-                                    'リスト',
-                                    zh: '列表',
-                                    ko: '목록',
-                                  ),
-                                  _ => _libraryBrowseModeLabel(context, value),
-                                }
-                              : _libraryBrowseModeLabel(context, value),
-                          textAlign: TextAlign.center,
+                String labelFor(_LibraryBrowseMode value) => compact
+                    ? switch (value) {
+                        _LibraryBrowseMode.artists => _t(
+                          context,
+                          'Artists',
+                          '歌手',
+                          zh: '艺人',
+                          ko: '아티스트',
+                        ),
+                        _LibraryBrowseMode.playlists => _t(
+                          context,
+                          'Lists',
+                          'リスト',
+                          zh: '歌单',
+                          ko: '목록',
+                        ),
+                        _ => _libraryBrowseModeLabel(context, value),
+                      }
+                    : _libraryBrowseModeLabel(context, value);
+                final labels = {
+                  for (final value in _LibraryBrowseMode.values)
+                    value: labelFor(value),
+                };
+                final scaler = MediaQuery.textScalerOf(context);
+                final style = theme.textTheme.labelLarge;
+                var naturalWidth = 0.0;
+                for (final label in labels.values) {
+                  final painter = TextPainter(
+                    text: TextSpan(text: label, style: style),
+                    textDirection: Directionality.of(context),
+                    textScaler: scaler,
+                    maxLines: 1,
+                  )..layout();
+                  naturalWidth = math.max(naturalWidth, painter.width + 18);
+                  painter.dispose();
+                }
+                final fits = width >= naturalWidth * labels.length;
+                if (fits) {
+                  return SegmentedButton<_LibraryBrowseMode>(
+                    expandedInsets: EdgeInsets.zero,
+                    showSelectedIcon: false,
+                    style: SegmentedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                    ),
+                    segments: [
+                      for (final value in labels.keys)
+                        ButtonSegment(
+                          value: value,
+                          label: Text(
+                            labels[value]!,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                    ],
+                    selected: {mode},
+                    onSelectionChanged: loading
+                        ? null
+                        : (selection) => onModeChanged(selection.first),
+                  );
+                }
+                // All five choices remain visible, without an unexplained
+                // horizontal cutoff for long labels or larger type.
+                return Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final value in labels.keys)
+                      Tooltip(
+                        message: _libraryBrowseModeLabel(context, value),
+                        child: ChoiceChip(
+                          showCheckmark: false,
+                          label: Text(labels[value]!),
+                          selected: mode == value,
+                          onSelected: loading
+                              ? null
+                              : (_) => onModeChanged(value),
                         ),
                       ),
                   ],
-                  selected: {mode},
-                  onSelectionChanged: loading
-                      ? null
-                      : (selection) => onModeChanged(selection.first),
-                );
-                if (fits) return control;
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minWidth: width),
-                    child: control,
-                  ),
                 );
               }
 

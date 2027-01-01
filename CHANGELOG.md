@@ -1,5 +1,11 @@
 # Changelog
 
+## [27.101.1] - Unreleased (candidate cut 2027-01-01 JST)
+
+- Adopt calendar-based release names `YY.MDD.N` (month/day packed as MMDD without a leading zero).
+- Keep the source build and independent UTC distribution build number separate.
+- Refine mobile playback chrome corner radii and remove the nested outline.
+
 ## [1.0.4] - Unreleased
 
 ### Fixed

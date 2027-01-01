@@ -692,15 +692,34 @@ class _SongReplayPreview extends ConsumerWidget {
     return Semantics(
       container: true,
       label: [title, track.title].join(' · '),
-      child: Card(
+      child: Column(
         key: const ValueKey('song-replay-preview'),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [heading, chart],
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
+          const SizedBox(height: 8),
+          chart,
+          OutlinedButton(
+            onPressed: () => _showSongReplayHistory(context, track),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                Flexible(
+                  child: Text(
+                    _t(context, 'View all', 'すべてを見る', zh: '查看全部', ko: '전체 보기'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(Icons.chevron_right_rounded, size: 18),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

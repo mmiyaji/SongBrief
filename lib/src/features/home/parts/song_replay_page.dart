@@ -325,14 +325,10 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                                     children: [
                                       Text(
                                         track.title,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
                                         style: theme.textTheme.titleLarge,
                                       ),
                                       Text(
                                         track.artist,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
                                         style: theme.textTheme.bodyMedium
                                             ?.copyWith(
                                               color: colors.onSurfaceVariant,
@@ -344,68 +340,89 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                               ],
                             ),
                             const SizedBox(height: 12),
-                            Wrap(
-                              spacing: 16,
-                              runSpacing: 5,
-                              children: [
-                                _ReplayStat(
-                                  label: outside
-                                      ? _t(
-                                          context,
-                                          'Known total',
-                                          '確認した累計',
-                                          zh: '已知总计',
-                                          ko: '확인된 누계',
-                                        )
-                                      : _t(
-                                          context,
-                                          'Lifetime',
-                                          '累計',
-                                          zh: '总计',
-                                          ko: '누계',
-                                        ),
-                                  value: outside && track.playCount == 0
-                                      ? _replayNotRecorded(context)
-                                      : _playCountLabel(
-                                          context,
-                                          track.playCount,
-                                        ),
-                                ),
-                                _ReplayStat(
-                                  label: _period == _ReplayPeriod.month
-                                      ? _t(
-                                          context,
-                                          'Recorded plays this month',
-                                          'この月の再生回数（記録分）',
-                                          zh: '本月已记录播放次数',
-                                          ko: '이번 달 기록된 재생 횟수',
-                                        )
-                                      : _t(
-                                          context,
-                                          'Dated plays',
-                                          '日時がわかる記録',
-                                          zh: '有日期的播放',
-                                          ko: '날짜가 확인된 재생',
-                                        ),
-                                  value: pendingWithoutDates
-                                      ? _t(
-                                          context,
-                                          'Loading…',
-                                          '読み込み中…',
-                                          zh: '加载中…',
-                                          ko: '불러오는 중…',
-                                        )
-                                      : rangeCount == null
-                                      ? _t(
-                                          context,
-                                          'Not recorded',
-                                          '記録なし',
-                                          zh: '无记录',
-                                          ko: '기록 없음',
-                                        )
-                                      : _playCountLabel(context, rangeCount),
-                                ),
-                              ],
+                            const Divider(height: 20),
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final scale =
+                                    MediaQuery.textScalerOf(context).scale(16) /
+                                    16;
+                                final width =
+                                    constraints.maxWidth >= 260 * scale
+                                    ? (constraints.maxWidth - 16) / 2
+                                    : constraints.maxWidth;
+                                return Wrap(
+                                  spacing: 16,
+                                  runSpacing: 12,
+                                  children: [
+                                    SizedBox(
+                                      width: width,
+                                      child: _ReplayStat(
+                                        label: outside
+                                            ? _t(
+                                                context,
+                                                'Known total',
+                                                '確認した累計',
+                                                zh: '已知总计',
+                                                ko: '확인된 누계',
+                                              )
+                                            : _t(
+                                                context,
+                                                'Lifetime',
+                                                '累計',
+                                                zh: '总计',
+                                                ko: '누계',
+                                              ),
+                                        value: outside && track.playCount == 0
+                                            ? _replayNotRecorded(context)
+                                            : _playCountLabel(
+                                                context,
+                                                track.playCount,
+                                              ),
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      width: width,
+                                      child: _ReplayStat(
+                                        label: _period == _ReplayPeriod.month
+                                            ? _t(
+                                                context,
+                                                'Recorded plays this month',
+                                                'この月の再生回数（記録分）',
+                                                zh: '本月已记录播放次数',
+                                                ko: '이번 달 기록된 재생 횟수',
+                                              )
+                                            : _t(
+                                                context,
+                                                'Dated plays',
+                                                '日時がわかる記録',
+                                                zh: '有日期的播放',
+                                                ko: '날짜가 확인된 재생',
+                                              ),
+                                        value: pendingWithoutDates
+                                            ? _t(
+                                                context,
+                                                'Loading…',
+                                                '読み込み中…',
+                                                zh: '加载中…',
+                                                ko: '불러오는 중…',
+                                              )
+                                            : rangeCount == null
+                                            ? _t(
+                                                context,
+                                                'Not recorded',
+                                                '記録なし',
+                                                zh: '无记录',
+                                                ko: '기록 없음',
+                                              )
+                                            : _playCountLabel(
+                                                context,
+                                                rangeCount,
+                                              ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                             if (hasUnattributedPlays)
                               Padding(
@@ -441,6 +458,14 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                           children: [
                             SegmentedButton<_ReplayPeriod>(
                               key: const ValueKey('song-replay-period'),
+                              direction:
+                                  bodyWidth <
+                                      260 *
+                                          (MediaQuery.textScalerOf(context)
+                                                  .scale(16) /
+                                              16)
+                                  ? Axis.vertical
+                                  : Axis.horizontal,
                               showSelectedIcon: false,
                               segments: [
                                 for (final period in _ReplayPeriod.values)
@@ -1072,7 +1097,11 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
     String observedLabel,
     String unknown,
   ) {
-    if (day < 1 || day > total) return const SizedBox(height: 46);
+    final cellHeight = math.max(
+      46.0,
+      MediaQuery.textScalerOf(context).scale(18) + 18,
+    );
+    if (day < 1 || day > total) return SizedBox(height: cellHeight);
     final colors = Theme.of(context).colorScheme;
     final recorded = dated.contains(day);
     final seen = observed.contains(day);
@@ -1090,7 +1119,7 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
           knownZero.contains(day) ? _playCountLabel(context, 0) : unknown,
       ].join(' · '),
       child: SizedBox(
-        height: 46,
+        height: cellHeight,
         child: InkWell(
           key: ValueKey(_replayKey('day', date)),
           onTap: () => setState(() {
@@ -1112,9 +1141,11 @@ class _SongReplayPageState extends ConsumerState<_SongReplayPage> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   ExcludeSemantics(
-                    child: Text(
-                      MaterialLocalizations.of(context).formatDecimal(day),
-                      maxLines: 1,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        MaterialLocalizations.of(context).formatDecimal(day),
+                      ),
                     ),
                   ),
                   Row(
@@ -1538,14 +1569,27 @@ class _ReplayStat extends StatelessWidget {
   final String value;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 6,
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [
-      Text(label, style: Theme.of(context).textTheme.bodySmall),
-      Text(value, style: Theme.of(context).textTheme.titleSmall),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _ReplayLegendDot extends StatelessWidget {
@@ -1564,7 +1608,9 @@ class _ReplayLegendDot extends StatelessWidget {
     children: [
       _ReplayDot(color: color, hollow: hollow),
       const SizedBox(width: 5),
-      Text(label, style: Theme.of(context).textTheme.labelSmall),
+      Flexible(
+        child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+      ),
     ],
   );
 }

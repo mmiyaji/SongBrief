@@ -942,8 +942,10 @@ const deCopy = <String, String>{
   "— Not recorded": "— Nicht erfasst",
   "Open listening calendar": "Hörkalender öffnen",
   "Recording and sync": "Aufzeichnung und Sync",
-  "Matching completed-date records are not available.": "Keine Aufzeichnungen für vergleichbare abgeschlossene Tage verfügbar.",
-  "Completed-date comparison (observed)": "Vergleich abgeschlossener Tage (beobachtet)",
+  "Matching completed-date records are not available.":
+      "Keine Aufzeichnungen für vergleichbare abgeschlossene Tage verfügbar.",
+  "Completed-date comparison (observed)":
+      "Vergleich abgeschlossener Tage (beobachtet)",
   "Observed change: {0}": "Beobachtete Änderung: {0}",
   "Upcoming week": "Kommende Woche",
   "Library play-count changes observed within the calendar period.": "Innerhalb des Kalenderzeitraums beobachtete Zuwächse bei Wiedergaben in deiner Mediathek.",
@@ -951,11 +953,18 @@ const deCopy = <String, String>{
   "Could not load records for this period. Try again after refreshing.": "Die Aufzeichnungen für diesen Zeitraum konnten nicht geladen werden. Aktualisiere die Ansicht und versuche es erneut.",
   "Not enough comparable records within this period. Unobserved plays are not counted.": "Für diesen Zeitraum sind nicht genügend vergleichbare Aufzeichnungen vorhanden. Nicht beobachtete Wiedergaben werden nicht gezählt.",
   "Observed: {0} – {1}": "Beobachtet: {0} – {1}",
-  "Comparable record intervals: {0}": "Vergleichbare Aufzeichnungsintervalle: {0}",
+  "Comparable record intervals: {0}":
+      "Vergleichbare Aufzeichnungsintervalle: {0}",
   "Intervals crossing boundaries or with invalid counters are excluded.": "Intervalle über Zeitraumsgrenzen oder mit ungültigen Zählern werden ausgeschlossen.",
   "No play-count increases were observed in comparable records.": "In den vergleichbaren Aufzeichnungen wurden keine zusätzlichen Wiedergaben beobachtet.",
   "Some songs lack comparable counters and are not counted.": "Einige Titel haben keine vergleichbaren Zähler und werden nicht gezählt.",
   "Cross-boundary observation": "Periodenübergreifende Beobachtung",
   "Observed interval highlights": "Höhepunkte des beobachteten Zeitraums",
   "All-time rankings": "Gesamtranglisten",
+  "Nav compact playing": "Läuft",
+  "Nav compact overview": "Stat.",
+  "Nav compact rankings": "Rang",
+  "Nav compact library": "Musik",
+  "Nav compact settings": "Setup",
+  "Song information": "Titelinformationen",
 };

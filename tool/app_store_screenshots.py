@@ -169,8 +169,8 @@ def update_screenshots(api, manifest):
 
 def main():
     from app_store_release import AppStoreAPI
-    version = next(line.split(":", 1)[1].strip().split("+")[0]
-                   for line in Path("pubspec.yaml").read_text().splitlines() if line.startswith("version:"))
+    from ios_release_version import read_version_name
+    version = read_version_name()
     manifest = read_manifest(Path("store_assets") / f"v{version}" / "upload-manifest.json")
     if manifest["version"] != version or manifest["build"] != os.environ.get("RELEASE_BUILD_NUMBER"):
         raise RuntimeError("The explicit release build/version must match the screenshot manifest.")

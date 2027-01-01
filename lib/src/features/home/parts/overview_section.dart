@@ -444,29 +444,53 @@ class _OverviewSignals extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 220) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var index = 0; index < tiles.length; index++) ...[
-                tiles[index],
-                if (index < tiles.length - 1) const SizedBox(height: 10),
-              ],
-            ],
-          );
-        }
-
-        return Row(
+        final columns = _overviewMetricColumns(
+          context,
+          constraints.maxWidth,
+          tiles.map((tile) => tile.label),
+          horizontalPadding: 24,
+          gap: 10,
+        );
+        final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 6,
           children: [
-            for (var index = 0; index < tiles.length; index++) ...[
-              Expanded(child: tiles[index]),
-              if (index < tiles.length - 1) const SizedBox(width: 10),
-            ],
+            for (final tile in tiles) SizedBox(width: width, child: tile),
           ],
         );
       },
     );
   }
+}
+
+/// Equal metrics should share the same baseline. Avoid tiny labels or split
+/// words in long translations by choosing columns from measured label widths.
+int _overviewMetricColumns(
+  BuildContext context,
+  double width,
+  Iterable<String> labels, {
+  required double horizontalPadding,
+  required double gap,
+}) {
+  final style = Theme.of(context).textTheme.labelMedium
+      ?.copyWith(fontWeight: FontWeight.w700);
+  final scaler = MediaQuery.textScalerOf(context);
+  var minimum = 88.0;
+  for (final label in labels) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    minimum = math.max(minimum, painter.width + horizontalPadding + 2);
+    painter.dispose();
+  }
+  for (final columns in [3, 2]) {
+    if ((width - (columns - 1) * gap) / columns >= minimum) return columns;
+  }
+  return 1;
 }
 
 class _SignalTile extends StatelessWidget {
@@ -503,7 +527,7 @@ class _SignalTile extends StatelessWidget {
               style: theme.textTheme.titleLarge,
             ),
             const SizedBox(height: 2),
-            _EllipsisTextWithTooltip(
+            Text(
               label,
               style: theme.textTheme.labelMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
@@ -751,8 +775,13 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                 ),
               ];
 
-              final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
-              final columns = constraints.maxWidth >= 300 && !largeText ? 3 : 1;
+              final columns = _overviewMetricColumns(
+                context,
+                constraints.maxWidth,
+                metrics.map((metric) => metric.label),
+                horizontalPadding: 0,
+                gap: 12,
+              );
               final itemWidth =
                   (constraints.maxWidth - (columns - 1) * 12) / columns;
               return Wrap(
@@ -1452,7 +1481,11 @@ class _SummaryGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
-        final columns = constraints.maxWidth >= 560 && !largeText ? 4 : 2;
+        final columns = largeText || constraints.maxWidth < 280
+            ? 1
+            : constraints.maxWidth >= 620
+            ? 4
+            : 2;
         final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
         return Wrap(
           spacing: 10,
@@ -1518,9 +1551,8 @@ class _SummaryCard extends StatelessWidget {
                       triggerMode: TooltipTriggerMode.longPress,
                       style: theme.textTheme.titleMedium,
                     ),
-                    _EllipsisTextWithTooltip(
+                    Text(
                       value.label,
-                      triggerMode: TooltipTriggerMode.longPress,
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                         fontWeight: FontWeight.w700,

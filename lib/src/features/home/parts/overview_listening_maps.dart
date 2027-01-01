@@ -89,17 +89,17 @@ class _ListeningMapsDetailSheet extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               _ReleaseYearPlayMapCard(overview: overview, expanded: true),
-              const SizedBox(height: 14),
+              const _AnalysisSectionDivider(),
               _GenreStackedReleaseBarsCard(overview: overview),
               if (snapshotRecordingEnabled) ...[
-                const SizedBox(height: 14),
+                const _AnalysisSectionDivider(),
                 _ActivityHeatmapCard(
                   overview: overview,
                   history: history,
                   expanded: true,
                 ),
               ],
-              const SizedBox(height: 14),
+              const _AnalysisSectionDivider(),
               _DecadeMixCard(overview: overview),
             ],
           ),
@@ -159,7 +159,7 @@ class _OverviewAnalyticsPanel extends StatelessWidget {
               tooltip: _t(context, 'Expand listening maps', 'リスニングマップを拡大'),
             ),
           ),
-          const SizedBox(height: 14),
+          const _AnalysisSectionDivider(),
           LayoutBuilder(
             builder: (context, constraints) {
               final releaseCard = _ReleaseYearPlayMapCard(overview: overview);
@@ -180,7 +180,7 @@ class _OverviewAnalyticsPanel extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   releaseCard,
-                  const SizedBox(height: 12),
+                  const _AnalysisSectionDivider(),
                   heatmapCard,
                 ],
               );
@@ -245,7 +245,6 @@ class _ReleaseYearPlayMapCardState extends State<_ReleaseYearPlayMapCard> {
           );
 
     return _OverviewAnalysisCard(
-      icon: Icons.timeline_rounded,
       title: _releaseYearMetricTitle(context, metric),
       subtitle: topBucket == null
           ? _t(
@@ -310,22 +309,23 @@ class _ReleaseYearPlayMapCardState extends State<_ReleaseYearPlayMapCard> {
                   ),
                 ],
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                _AnalysisMetricGrid(
                   children: [
-                    _AnalysisPill(
+                    _AnalysisMetric(
                       label: _t(context, 'Years', '年数'),
                       value: number.format(buckets.length),
                     ),
                     if (topBucket != null)
-                      _AnalysisPill(
+                      _AnalysisMetric(
                         label: _t(context, 'Top year', '最多年'),
-                        value:
-                            '${topBucket.year} / '
-                            '${_releaseYearMetricValueLabel(context, metric, topBucket)}',
+                        value: topBucket.year.toString(),
+                        detail: _releaseYearMetricValueLabel(
+                          context,
+                          metric,
+                          topBucket,
+                        ),
                       ),
-                    _AnalysisPill(
+                    _AnalysisMetric(
                       label: metric == _ReleaseYearMetric.plays
                           ? _t(context, 'Avg / song', '曲平均')
                           : _t(context, 'Plays', '再生回数'),
@@ -472,8 +472,11 @@ class _InteractiveReleaseYearChartState
     final minYear = buckets.first.year;
     final maxYear = buckets.last.year;
     final yearSpan = maxYear - minYear;
-    final minX = (yearSpan == 0 ? minYear - 1 : minYear).toDouble();
-    final maxX = (yearSpan == 0 ? maxYear + 1 : maxYear).toDouble();
+    // Leave a small margin around both endpoint markers. Their centers
+    // still represent exact years, but the plotted circles are not clipped.
+    final yearPadding = yearSpan == 0 ? 1.0 : math.max(0.5, yearSpan * 0.025);
+    final minX = minYear - yearPadding;
+    final maxX = maxYear + yearPadding;
     final spots = buckets
         .map(
           (bucket) =>
@@ -492,17 +495,22 @@ class _InteractiveReleaseYearChartState
               maxX: maxX,
               minY: 0,
               maxY: maxY,
-              clipData: const FlClipData.all(),
-              borderData: FlBorderData(show: false),
-              gridData: FlGridData(
-                drawVerticalLine: yearSpan <= 16,
-                verticalInterval: 1,
-                getDrawingVerticalLine: (value) => FlLine(
-                  color: theme.colorScheme.outlineVariant.withValues(
-                    alpha: 0.2,
-                  ),
-                  strokeWidth: 1,
+              // A recorded zero belongs on the baseline, so keep its marker
+              // visible without ever changing the numerical zero of the axis.
+              clipData: const FlClipData(
+                top: true,
+                bottom: false,
+                left: true,
+                right: true,
+              ),
+              borderData: FlBorderData(
+                show: true,
+                border: Border(
+                  bottom: BorderSide(color: theme.colorScheme.outlineVariant),
                 ),
+              ),
+              gridData: FlGridData(
+                drawVerticalLine: false,
                 horizontalInterval: maxY / 3,
                 getDrawingHorizontalLine: (value) => FlLine(
                   color: theme.colorScheme.outlineVariant.withValues(
@@ -760,7 +768,10 @@ FlTitlesData _releaseYearTitlesData({
     if ((value - year).abs() > 0.01 || year < minYear || year > maxYear) {
       return const SizedBox.shrink();
     }
-    final axisWidth = meta.parentAxisSize;
+    final paddedSpan = meta.max - meta.min;
+    final axisWidth = maxYear == minYear || paddedSpan <= 0
+        ? meta.parentAxisSize
+        : meta.parentAxisSize * (maxYear - minYear) / paddedSpan;
     if (visibleYears == null || visibleYearsAxisWidth != axisWidth) {
       visibleYearsAxisWidth = axisWidth;
       visibleYears = _visibleReleaseYears(
@@ -965,7 +976,6 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
         : ref.watch(_calendarHistoryReadyProvider(widget.history));
     if (ready.isLoading) {
       return _OverviewAnalysisCard(
-        icon: Icons.grid_on_rounded,
         title: title,
         subtitle: '',
         child: _LoadingSkeleton(
@@ -1059,7 +1069,6 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
         !widget.expanded || _view == _ActivityHeatmapView.calendar;
 
     return _OverviewAnalysisCard(
-      icon: Icons.grid_on_rounded,
       title: title,
       subtitle: sourceLabel,
       trailing: widget.expanded
@@ -1231,21 +1240,18 @@ class _ActivityHeatmapCardState extends ConsumerState<_ActivityHeatmapCard> {
               ),
             if (!calendarVisible) ...[
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              _AnalysisMetricGrid(
                 children: [
-                  _AnalysisPill(
+                  _AnalysisMetric(
                     label: _t(context, 'Active days', '再生日'),
                     value: _numberFormat(context).format(summary.activeDays),
                   ),
-                  _AnalysisPill(
+                  _AnalysisMetric(
                     label: _t(context, 'Longest streak', '最長連続'),
                     value: _dayCountLabel(context, summary.longestStreak),
                   ),
                   if (summary.bestWeekday != null)
-                    _AnalysisPill(
+                    _AnalysisMetric(
                       label: _t(context, 'Best weekday', 'よく聴く曜日'),
                       value: _weekdayLabel(context, summary.bestWeekday!),
                     ),
@@ -1459,40 +1465,62 @@ class _ActivityHeatmapCalendar extends StatelessWidget {
               ),
           ],
         ),
-        // Always one line, so switching modes never shifts the calendar.
+        // Reserve the tallest localized caption at this text size/width.
+        // Switching modes remains stable, including long translations or
+        // accessibility text sizes, without shrinking or truncating the copy.
         Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            switch (mode) {
-              _ActivityCalendarMode.song => _t(
-                context,
-                'Cover of the most-played song each day',
-                'その日いちばん聴いた曲',
-                zh: '当天播放最多的歌曲',
-                ko: '그날 가장 많이 들은 곡',
-              ),
-              _ActivityCalendarMode.album => _t(
-                context,
-                'Cover of the most-played album each day',
-                'その日いちばん聴いたアルバム',
-                zh: '当天播放最多的专辑',
-                ko: '그날 가장 많이 들은 앨범',
-              ),
-              _ActivityCalendarMode.artist => _t(
-                context,
-                'Top song of the most-played artist each day',
-                'その日いちばん聴いたアーティストの代表曲',
-                zh: '当天播放最多的艺人的代表歌曲',
-                ko: '그날 가장 많이 들은 아티스트의 대표 곡',
-              ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              String caption(_ActivityCalendarMode option) => switch (option) {
+                _ActivityCalendarMode.song => _t(
+                  context,
+                  'Cover of the most-played song each day',
+                  'その日いちばん聴いた曲',
+                  zh: '当天播放最多的歌曲',
+                  ko: '그날 가장 많이 들은 곡',
+                ),
+                _ActivityCalendarMode.album => _t(
+                  context,
+                  'Cover of the most-played album each day',
+                  'その日いちばん聴いたアルバム',
+                  zh: '当天播放最多的专辑',
+                  ko: '그날 가장 많이 들은 앨범',
+                ),
+                _ActivityCalendarMode.artist => _t(
+                  context,
+                  'Top song of the most-played artist each day',
+                  'その日いちばん聴いたアーティストの代表曲',
+                  zh: '当天播放最多的艺人的代表歌曲',
+                  ko: '그날 가장 많이 들은 아티스트의 대표 곡',
+                ),
+              };
+              final style = theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              );
+              final painter = TextPainter(
+                textDirection: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+                locale: Localizations.localeOf(context),
+                textAlign: TextAlign.center,
+              );
+              var height = 0.0;
+              for (final option in _ActivityCalendarMode.values) {
+                painter.text = TextSpan(text: caption(option), style: style);
+                painter.layout(maxWidth: constraints.maxWidth);
+                height = math.max(height, painter.height);
+              }
+              painter.dispose();
+              return SizedBox(
+                height: height,
+                child: Text(
+                  caption(mode),
+                  key: const ValueKey('activity-calendar-mode-caption'),
+                  textAlign: TextAlign.center,
+                  style: style,
+                ),
+              );
             },
-            key: const ValueKey('activity-calendar-mode-caption'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
           ),
         ),
         const SizedBox(height: 12),
@@ -1634,16 +1662,16 @@ class _ActivityHeatmapCalendar extends StatelessWidget {
         ),
         for (var weekIndex = 0; weekIndex < weeks.length; weekIndex++)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: 6),
             child: Container(
               key: ValueKey('activity-calendar-week-$weekIndex'),
-              padding: const EdgeInsets.fromLTRB(5, 6, 5, 7),
+              padding: const EdgeInsets.fromLTRB(0, 6, 0, 7),
               decoration: BoxDecoration(
-                color: theme.colorScheme.surface.withValues(alpha: 0.24),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: theme.colorScheme.outlineVariant.withValues(
-                    alpha: 0.35,
+                border: Border(
+                  bottom: BorderSide(
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: 0.42,
+                    ),
                   ),
                 ),
               ),
@@ -1906,6 +1934,9 @@ class _ActivityCalendarDayCell extends StatelessWidget {
                     aspectRatio: 1,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
+                        color: selected
+                            ? theme.colorScheme.primary.withValues(alpha: 0.08)
+                            : null,
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
                           color: selected
@@ -2689,12 +2720,9 @@ class _ActivityHighlights extends StatelessWidget {
     final calmDays = days
         .where((day) => day.hasRecord && day.playCount == 0)
         .length;
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
+    return _AnalysisMetricGrid(
       children: [
-        _ActivityMetricTile(
-          icon: Icons.local_fire_department_rounded,
+        _AnalysisMetric(
           label: _t(context, 'Peak day', 'ピーク日'),
           value: peakDay == null
               ? '-'
@@ -2703,8 +2731,7 @@ class _ActivityHighlights extends StatelessWidget {
               ? _t(context, 'No activity yet', 'まだ記録がありません')
               : _playCountLabel(context, peakDay.playCount),
         ),
-        _ActivityMetricTile(
-          icon: Icons.show_chart_rounded,
+        _AnalysisMetric(
           label: _t(context, 'Current streak', '現在の連続'),
           value: _dayCountLabel(context, summary.currentStreak),
           detail: _t(
@@ -2713,86 +2740,17 @@ class _ActivityHighlights extends StatelessWidget {
             '今日まで続いている再生日数',
           ),
         ),
-        _ActivityMetricTile(
-          icon: Icons.timeline_rounded,
+        _AnalysisMetric(
           label: _t(context, 'Longest streak', '最長連続'),
           value: _dayCountLabel(context, summary.longestStreak),
           detail: _t(context, 'Best run in this range', 'この期間で最長の流れ'),
         ),
-        _ActivityMetricTile(
-          icon: Icons.nights_stay_rounded,
+        _AnalysisMetric(
           label: _t(context, 'Quiet days', '静かな日'),
           value: _dayCountLabel(context, calmDays),
           detail: _t(context, 'Days without detected plays', '再生増加がない日'),
         ),
       ],
-    );
-  }
-}
-
-class _ActivityMetricTile extends StatelessWidget {
-  const _ActivityMetricTile({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.detail,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      width: 180,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest.withValues(
-            alpha: 0.34,
-          ),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.36),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: theme.colorScheme.primary, size: 20),
-              const SizedBox(height: 8),
-              Text(
-                label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                value,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                detail,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -2810,7 +2768,6 @@ class _GenreStackedReleaseBarsCard extends StatelessWidget {
     final legendItems = _genreLegendItems(stacks);
 
     return _OverviewAnalysisCard(
-      icon: Icons.stacked_bar_chart_rounded,
       title: _t(context, 'Genre stack by release year', '発売年別ジャンル積み上げ'),
       subtitle: _t(
         context,
@@ -3129,7 +3086,6 @@ class _DecadeMixCard extends StatelessWidget {
     );
 
     return _OverviewAnalysisCard(
-      icon: Icons.view_timeline_rounded,
       title: _t(context, 'Era mix', '年代ミックス'),
       subtitle: _t(
         context,
@@ -3329,14 +3285,12 @@ class _LegendChip extends StatelessWidget {
 
 class _OverviewAnalysisCard extends StatelessWidget {
   const _OverviewAnalysisCard({
-    required this.icon,
     required this.title,
     required this.subtitle,
     required this.child,
     this.trailing,
   });
 
-  final IconData icon;
   final String title;
   final String subtitle;
   final Widget child;
@@ -3345,66 +3299,40 @@ class _OverviewAnalysisCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.36,
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.38),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  child: Icon(icon, color: theme.colorScheme.primary, size: 20),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w900,
-                        ),
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                ?trailing,
-              ],
+                    ),
+                  ],
+                ],
+              ),
             ),
-            const SizedBox(height: 14),
-            child,
+            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
           ],
         ),
-      ),
+        const SizedBox(height: 14),
+        child,
+      ],
     );
   }
 }
@@ -3429,14 +3357,15 @@ class _AnalysisInlineTooltip extends StatelessWidget {
     final radius = BorderRadius.circular(14);
     final textScaler = MediaQuery.textScalerOf(context);
     final content = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.08),
-        borderRadius: radius,
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.16),
-        ),
-      ),
+      padding: onTap == null
+          ? const EdgeInsets.symmetric(vertical: 4)
+          : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: onTap == null
+          ? null
+          : BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+            ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final labelPainter = TextPainter(
@@ -3547,61 +3476,119 @@ class _AnalysisInlineTooltip extends StatelessWidget {
   }
 }
 
-class _AnalysisPill extends StatelessWidget {
-  const _AnalysisPill({required this.label, required this.value});
+class _AnalysisSectionDivider extends StatelessWidget {
+  const _AnalysisSectionDivider();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 16),
+    child: Divider(
+      height: 1,
+      color: Theme.of(context).colorScheme.outlineVariant,
+    ),
+  );
+}
+
+class _AnalysisMetricGrid extends StatelessWidget {
+  const _AnalysisMetricGrid({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(1);
+      final columns = constraints.maxWidth >= 560 * scale
+          ? 3
+          : constraints.maxWidth >= 260 * scale
+          ? 2
+          : 1;
+      final width = (constraints.maxWidth - (columns - 1) * 16) / columns;
+      return Wrap(
+        spacing: 16,
+        runSpacing: 12,
+        children: [
+          for (final child in children) SizedBox(width: width, child: child),
+        ],
+      );
+    },
+  );
+}
+
+class _AnalysisMetric extends StatelessWidget {
+  const _AnalysisMetric({
+    required this.label,
+    required this.value,
+    this.detail,
+  });
 
   final String label;
   final String value;
+  final String? detail;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.16),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: Text(
-          '$label  $value',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurface,
-            fontWeight: FontWeight.w800,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-      ),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (detail != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            detail!,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
 
 class _AnalyticsEmptyState extends StatelessWidget {
-  const _AnalyticsEmptyState({required this.label});
+  const _AnalyticsEmptyState({required this.label, this.framed = false});
 
   final String label;
+  // Shared recap artwork keeps its original presentation, even in empty state.
+  final bool framed;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface.withValues(alpha: 0.42),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.32),
-        ),
-      ),
+      padding: framed
+          ? const EdgeInsets.symmetric(horizontal: 14, vertical: 24)
+          : const EdgeInsets.symmetric(vertical: 6),
+      decoration: framed
+          ? BoxDecoration(
+              color: theme.colorScheme.surface.withValues(alpha: 0.42),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.32),
+              ),
+            )
+          : null,
       child: Text(
         label,
-        textAlign: TextAlign.center,
+        textAlign: framed ? TextAlign.center : TextAlign.start,
         style: theme.textTheme.bodySmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w700,
+          fontWeight: framed ? FontWeight.w700 : null,
         ),
       ),
     );

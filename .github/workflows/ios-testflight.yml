@@ -38,7 +38,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-testflight-${{ inputs.inspect_testflight && 'status-' || '' }}${{ github.ref }}
+  group: ios-testflight-${{ inputs.inspect_testflight && 'status' || 'release' }}
   cancel-in-progress: false
 
 env:
@@ -97,23 +97,17 @@ jobs:
           flutter --version
           xcodebuild -version
 
-      - name: Resolve build number
+      - name: Test calendar version and IPA guards
+        run: python3 -m unittest discover -s tool -p 'test_ios_release_version.py'
+
+      - name: Resolve frozen marketing version and build number
+        env:
+          REQUESTED_BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
           set -euo pipefail
-          VERSION_NAME="$(sed -nE 's/^version:[[:space:]]*([0-9A-Za-z.+-]+).*/\1/p' pubspec.yaml | head -n 1 | cut -d + -f 1)"
-          if [ -z "$VERSION_NAME" ]; then
-            echo "Could not resolve version name from pubspec.yaml."
-            exit 1
-          fi
-          if [ -n "${{ inputs.build_number }}" ]; then
-            BUILD_NUMBER="${{ inputs.build_number }}"
-          else
-            BUILD_NUMBER="$(date -u +%y%m%d%H%M)"
-          fi
-          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
-          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
-          echo "Using version name: $VERSION_NAME"
-          echo "Using build number: $BUILD_NUMBER"
+          VALUES="$(python3 tool/ios_release_version.py resolve --build="$REQUESTED_BUILD_NUMBER")"
+          printf '%s\n' "$VALUES" >> "$GITHUB_ENV"
+          printf '%s\n' "$VALUES"
 
       - name: Validate production ad configuration
         run: |
@@ -430,6 +424,7 @@ jobs:
           fi
           echo "IPA_PATH=$IPA_PATH" >> "$GITHUB_ENV"
           echo "Produced IPA: $IPA_PATH"
+          python3 tool/ios_release_version.py verify-ipa "$IPA_PATH" --version "$VERSION_NAME" --build "$BUILD_NUMBER"
 
           DSYM_PATH="build/ios/archive/Runner.xcarchive/dSYMs/Runner.app.dSYM"
           if [ ! -d "$DSYM_PATH" ]; then
@@ -476,10 +471,11 @@ jobs:
           : "${APP_STORE_CONNECT_API_ISSUER_ID:?Missing APP_STORE_CONNECT_API_ISSUER_ID secret}"
           : "${APP_STORE_CONNECT_API_PRIVATE_KEY:?Missing APP_STORE_CONNECT_API_PRIVATE_KEY secret}"
           : "${APP_STORE_APPLE_ID:?Missing APP_STORE_APPLE_ID or SONGBRIEF_APP_STORE_ID secret}"
+          python3 -m venv "$RUNNER_TEMP/upload-guard-venv"
+          "$RUNNER_TEMP/upload-guard-venv/bin/pip" install --quiet 'PyJWT[crypto]==2.10.1'
+          "$RUNNER_TEMP/upload-guard-venv/bin/python" tool/ios_release_version.py guard-upload --build "$BUILD_NUMBER"
           if [ "$PRIVATE_DIAGNOSTICS" = "true" ]; then
-            python3 -m venv "$RUNNER_TEMP/private-guard-venv"
-            "$RUNNER_TEMP/private-guard-venv/bin/pip" install --quiet 'PyJWT[crypto]==2.10.1'
-            SONGBRIEF_REQUIRE_SINGLE_TESTER=1 "$RUNNER_TEMP/private-guard-venv/bin/python" tool/testflight_status.py > "$RUNNER_TEMP/private-guard-status.json"
+            SONGBRIEF_REQUIRE_SINGLE_TESTER=1 "$RUNNER_TEMP/upload-guard-venv/bin/python" tool/testflight_status.py > "$RUNNER_TEMP/private-guard-status.json"
           fi
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           printf '%s' "$APP_STORE_CONNECT_API_PRIVATE_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
@@ -530,7 +526,9 @@ jobs:
       - name: Install API token dependency
         run: python -m pip install 'PyJWT[crypto]==2.10.1'
       - name: Test submission guards
-        run: python -m unittest discover -s tool -p 'test_app_store*.py'
+        run: |
+          python -m unittest discover -s tool -p 'test_app_store*.py'
+          python -m unittest discover -s tool -p 'test_ios_release_version.py'
       - name: Inspect or submit App Store version
         env:
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}

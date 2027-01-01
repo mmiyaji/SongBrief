@@ -11,21 +11,15 @@ without an iPhone attached.
 
 ## Release Status
 
-- Latest TestFlight update: `1.0.3` (source build `4`,
-  `CFBundleVersion` `2609211157`), available to the existing internal tester
-  group `ruhenheim`. See [release notes](docs/release-notes/v1.0.3.md).
-
-- Current App Store version: `1.0.2` (public availability verified on 2026-09-21)
-- Submitted App Store update: `1.0.3` (source build `4`, build `2609211157`;
-  `WAITING_FOR_REVIEW`, automatic release after approval)
-- Latest accepted TestFlight upload: `1.0.3` (`CFBundleVersion` `2609211157`),
-  built by [iOS TestFlight #57](https://github.com/mmiyaji/SongBrief/actions/runs/35596634016)
-  on 2026-09-21
+- Current public App Store version: `1.2.12` (not changed by this candidate).
+- Previously accepted internal TestFlight version: `1.2.15` (distribution build `2701011133`).
+- Next local candidate: `27.101.1` (source build `25`, not uploaded or published).
+  See [CalVer policy](docs/versioning.md) and [candidate release notes](docs/release-notes/v27.101.1.md).
 - Public site: https://songbrief.ruhenheim.org/
 - Privacy Policy: https://songbrief.ruhenheim.org/privacy/
 - Terms of Use: https://songbrief.ruhenheim.org/terms/
 - Initial release notes: [docs/release-notes/v1.0.0.md](docs/release-notes/v1.0.0.md)
-- Next release notes: [docs/release-notes/v1.0.3.md](docs/release-notes/v1.0.3.md)
+- Historical release notes: [docs/release-notes/v1.0.3.md](docs/release-notes/v1.0.3.md)
 
 Previous release verification (`1.0.2`):
 
@@ -223,7 +217,11 @@ runs the native `RunnerTests` suite with simulator signing enabled, creates and
 verifies the production IPA, stores the IPA as a workflow artifact, and uploads
 it to App Store Connect when `upload_to_testflight` is enabled. Its optional
 `build_number` input overrides `CFBundleVersion`; when omitted, CI uses the UTC
-`yyMMddHHmm` timestamp.
+`yyMMddHHmm` timestamp. The marketing version is frozen in `pubspec.yaml`
+when the candidate is cut in JST; retrying or publishing on another day does
+not change it. Distribution build numbers are validated separately and must
+strictly increase; the IPA verifies the app and widget use the exact same
+marketing/build pair before upload.
 
 To check processing and tester availability without uploading another build,
 dispatch the same workflow with `inspect_testflight=true` and
@@ -234,7 +232,7 @@ not printed in the status report.
 The `app_store_action` input supports `inspect`, `prepare`, and `submit` for the
 already-uploaded version in `pubspec.yaml`. Preparation and submission require
 an explicit `build_number`, verify its version and processing state, preserve
-existing store metadata, and set automatic release after approval. The final
+existing store metadata, and retain manual release after approval. The final
 submission checks that the review contains only the intended app version.
 
 ## Crash Reporting Notes

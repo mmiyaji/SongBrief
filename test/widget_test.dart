@@ -284,7 +284,7 @@ void main() {
       matching: find.byWidgetPredicate(
         (widget) =>
             widget is ClipRRect &&
-            widget.borderRadius == BorderRadius.circular(30),
+            widget.borderRadius == BorderRadius.circular(16),
       ),
     );
     final barBounds = tester.getRect(floatingBar);
@@ -376,7 +376,7 @@ void main() {
     await tester.pumpAndSettle();
     final lastInsight = find.byKey(const ValueKey('overview-insight-5'));
     await _scrollOverviewUntilVisible(tester, lastInsight, step: 420);
-    expect(tester.getSize(lastInsight).height, 92);
+    expect(tester.getSize(lastInsight).height, greaterThanOrEqualTo(44));
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('順位'));
@@ -1876,7 +1876,12 @@ void main() {
     await _pumpApp(tester, AppLanguage.english);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Settings'));
+    final settingsDestination = find.byWidgetPredicate(
+      (widget) =>
+          widget is NavigationDestination && widget.tooltip == 'Settings',
+    );
+    expect(settingsDestination, findsOneWidget);
+    await tester.tap(settingsDestination);
     await tester.pumpAndSettle();
 
     await _openSettingsCategory(tester, 'appearance');

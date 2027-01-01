@@ -66,7 +66,9 @@ class _TasteAndCollectionPanel extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 820;
+        final wide =
+            constraints.maxWidth >=
+            820 * MediaQuery.textScalerOf(context).scale(1);
         final cards = [
           _RediscoveryCard(tracks: rediscoveryTracks),
           _DiversityScoreCard(score: diversity),
@@ -78,9 +80,9 @@ class _TasteAndCollectionPanel extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(child: cards[0]),
-              const SizedBox(width: 12),
+              const SizedBox(width: 24),
               Expanded(child: cards[1]),
-              const SizedBox(width: 12),
+              const SizedBox(width: 24),
               Expanded(child: cards[2]),
             ],
           );
@@ -90,9 +92,9 @@ class _TasteAndCollectionPanel extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             cards[0],
-            const SizedBox(height: 12),
+            const _AnalysisSectionDivider(),
             cards[1],
-            const SizedBox(height: 12),
+            const _AnalysisSectionDivider(),
             cards[2],
           ],
         );
@@ -634,6 +636,7 @@ class _RecapSummaryCardContent extends StatelessWidget {
               if (!week.hasData && !month.hasData && !year.hasData) ...[
                 const SizedBox(height: 14),
                 _AnalyticsEmptyState(
+                  framed: true,
                   label: _t(
                     context,
                     'Recaps appear after daily listening records accumulate.',
@@ -845,7 +848,6 @@ class _RediscoveryCard extends StatelessWidget {
     const previewCount = 3;
     final title = _t(context, 'Rediscovery', '再発見');
     return _OverviewAnalysisCard(
-      icon: Icons.history_toggle_off_rounded,
       title: title,
       subtitle: _t(
         context,
@@ -900,22 +902,9 @@ class _RediscoveryTrackRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         onTap: () => _showTrackDetailSheet(context, track),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
           child: Row(
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.history_rounded,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -972,7 +961,6 @@ class _DiversityScoreCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return _OverviewAnalysisCard(
-      icon: Icons.travel_explore_rounded,
       title: _t(context, 'Diversity score', '聴取多様性スコア'),
       subtitle: _t(context, 'Focused listener to explorer', '一途リスナーから探検家まで'),
       child: Column(
@@ -1094,7 +1082,6 @@ class _AlbumCompletionCardState extends State<_AlbumCompletionCard> {
         .take(_visibleCount)
         .toList(growable: false);
     return _OverviewAnalysisCard(
-      icon: Icons.verified_rounded,
       title: _t(context, 'Album completion', 'アルバム制覇率'),
       subtitle: _t(context, 'Played-track coverage by album', 'アルバム内の再生済み曲の割合'),
       child: widget.albums.isEmpty
@@ -1158,6 +1145,12 @@ class _AlbumCompletionRow extends StatelessWidget {
                     : theme.colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w900,
               ),
+            ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: theme.colorScheme.onSurfaceVariant,
+              size: 18,
             ),
           ],
         ),

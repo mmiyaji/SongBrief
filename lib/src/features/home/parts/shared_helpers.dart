@@ -46,7 +46,8 @@ class _SettingsRow extends StatelessWidget {
                       showOpenIcon: onTap != null,
                     );
 
-                if (constraints.maxWidth < 360) {
+                if (constraints.maxWidth < 430 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 19) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [labelText, const SizedBox(height: 4), valueText],
@@ -97,8 +98,6 @@ class _SettingsRowValue extends StatelessWidget {
           child: Text(
             value,
             textAlign: TextAlign.left,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: color,
               fontWeight: FontWeight.w800,
@@ -496,7 +495,8 @@ class _EmptyLibraryPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    return GlassSurface(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1083,7 +1083,7 @@ class _ErrorState extends ConsumerWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: GlassSurface(
+        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2291,7 +2291,9 @@ class _GroupSummaryValue {
   final String value;
 }
 
-const _fallbackAppVersionLabel = '1.0.1+2';
+// PackageInfo is authoritative for both marketing and archive build.
+// Do not show a stale or guessed version while the platform value is absent.
+const _fallbackAppVersionLabel = '—';
 
 String _hoursLabel(BuildContext context, int listeningSeconds) {
   final hours = listeningSeconds / 3600;
@@ -2906,6 +2908,7 @@ class _AdaptiveValueText extends StatelessWidget {
         final needsScaling =
             constraints.maxWidth.isFinite &&
             painter.width > constraints.maxWidth;
+        painter.dispose();
         final text = Text(
           value,
           maxLines: 1,
@@ -2954,6 +2957,7 @@ class _EllipsisTextWithTooltip extends StatelessWidget {
         final isTruncated =
             constraints.maxWidth.isFinite &&
             painter.width > constraints.maxWidth;
+        painter.dispose();
         final child = Text(
           text,
           maxLines: 1,
@@ -3055,20 +3059,30 @@ List<NavigationDestination> _navigationDestinations(
   BuildContext context, {
   required bool compact,
 }) {
-  return HomeSection.values
-      .map(
-        (section) => NavigationDestination(
-          icon: Icon(_sectionIcon(section)),
-          selectedIcon: Icon(_sectionSelectedIcon(section)),
-          label: compact
-              ? _sectionCompactLabel(context, section)
-              : _sectionLabel(context, section),
-        ),
-      )
-      .toList();
+  return HomeSection.values.map((section) {
+    final full = _sectionLabel(context, section);
+    final label = compact ? _sectionCompactLabel(context, section) : full;
+    Widget icon(IconData data) =>
+        label == full ? Icon(data) : Semantics(label: full, child: Icon(data));
+    return NavigationDestination(
+      icon: icon(_sectionIcon(section)),
+      selectedIcon: icon(_sectionSelectedIcon(section)),
+      label: label,
+      tooltip: full,
+    );
+  }).toList();
 }
 
 String _sectionCompactLabel(BuildContext context, HomeSection section) {
+  final key = switch (section) {
+    HomeSection.playing => 'Nav compact playing',
+    HomeSection.overview => 'Nav compact overview',
+    HomeSection.rankings => 'Nav compact rankings',
+    HomeSection.library => 'Nav compact library',
+    HomeSection.settings => 'Nav compact settings',
+  };
+  final translated = additionalLocalizedText(context, key);
+  if (translated != null) return translated;
   return switch (section) {
     HomeSection.playing => _t(context, 'Play', '再生', zh: '播放', ko: '재생'),
     HomeSection.overview => _t(context, 'Stats', '概要', zh: '概览', ko: '개요'),

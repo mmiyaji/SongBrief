@@ -111,6 +111,27 @@ void main() {
                     }
                   : key;
               final label = copy[displayKey]!;
+              // Mobile navigation may use a short, localized label to avoid
+              // ellipsis, while retaining the full accessible name.
+              final navKey = switch (displayKey) {
+                'Playing' => 'Nav compact playing',
+                'Overview' => 'Nav compact overview',
+                'Rankings' => 'Nav compact rankings',
+                'Library' => 'Nav compact library',
+                'Settings' => 'Nav compact settings',
+                _ => null,
+              };
+              if (phone && navKey != null) {
+                final bar = tester.widget<NavigationBar>(
+                  find.byType(NavigationBar),
+                );
+                final destination = bar.destinations
+                    .cast<NavigationDestination>()
+                    .singleWhere((d) => d.tooltip == label);
+                expect(destination.label, anyOf(label, copy[navKey]));
+                expect(find.text(destination.label), findsWidgets);
+                continue;
+              }
               if (section == HomeSection.overview ||
                   (phone && section == HomeSection.playing)) {
                 await _scrollOverviewUntilVisible(tester, find.text(label));

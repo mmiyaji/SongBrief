@@ -172,30 +172,22 @@ class _OverviewInsightPanel extends StatelessWidget {
     return LayoutBuilder(
       key: const ValueKey('overview-insights'),
       builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 720
-            ? 3
-            : constraints.maxWidth >= 460
-            ? 2
-            : 1;
-        return GridView.builder(
-          // Keep the grid's scroll offset separate from the tile's open state.
-          key: const PageStorageKey<String>('overview-insights-grid'),
-          padding: EdgeInsets.zero,
-          primary: false,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: insights.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            mainAxisExtent: columns == 1 ? 92 : null,
-            childAspectRatio: 2.05,
-          ),
-          itemBuilder: (context, index) => _OverviewInsightTile(
-            key: ValueKey('overview-insight-$index'),
-            value: insights[index],
-          ),
+        final largeText = MediaQuery.textScalerOf(context).scale(14) > 17;
+        final columns = constraints.maxWidth >= 690 && !largeText ? 2 : 1;
+        final width = (constraints.maxWidth - (columns - 1) * 18) / columns;
+        return Wrap(
+          spacing: 18,
+          runSpacing: 6,
+          children: [
+            for (var index = 0; index < insights.length; index++)
+              SizedBox(
+                width: width,
+                child: _OverviewInsightTile(
+                  key: ValueKey('overview-insight-$index'),
+                  value: insights[index],
+                ),
+              ),
+          ],
         );
       },
     );
@@ -416,88 +408,67 @@ class _OverviewInsightTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final radius = BorderRadius.circular(16);
+    final radius = BorderRadius.circular(8);
     final content = DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.48,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.42),
+        border: Border(
+          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(13),
-              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
               child: Icon(
                 value.icon,
                 color: theme.colorScheme.primary,
                 size: 20,
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _EllipsisTextWithTooltip(
+                  Text(
                     value.label,
-                    triggerMode: TooltipTriggerMode.longPress,
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 3),
-                  _AdaptiveValueText(
-                    value: value.value,
-                    tooltipMessage: '${value.label}: ${value.value}',
-                    triggerMode: TooltipTriggerMode.longPress,
+                  Text(
+                    value.value,
                     style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  _EllipsisTextWithTooltip(
+                  const SizedBox(height: 3),
+                  Text(
                     value.detail,
-                    triggerMode: TooltipTriggerMode.longPress,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
               ),
             ),
-            if (value.onTap != null) ...[
-              const SizedBox(width: 6),
+            if (value.onTap != null)
               Icon(
                 Icons.chevron_right_rounded,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
-            ],
           ],
         ),
       ),
     );
-
-    if (value.onTap == null) {
-      return content;
-    }
-
+    if (value.onTap == null) return content;
     return Material(
-      color: Colors.transparent,
-      borderRadius: radius,
+      type: MaterialType.transparency,
       child: InkWell(borderRadius: radius, onTap: value.onTap, child: content),
     );
   }
@@ -531,37 +502,32 @@ class _SmartListsPanel extends StatelessWidget {
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 720
-                  ? 4
-                  : constraints.maxWidth >= 460
-                  ? 2
-                  : 1;
-              return GridView.builder(
-                padding: EdgeInsets.zero,
-                primary: false,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: lists.length,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: columns,
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  mainAxisExtent: columns == 1 ? 124 : null,
-                  childAspectRatio: 1.55,
-                ),
-                itemBuilder: (context, index) => _SmartListCard(
-                  key: ValueKey('overview-smart-list-$index'),
-                  list: lists[index],
-                  onTap: lists[index].tracks.isEmpty
-                      ? null
-                      : () => _showTrackGroupSheet(
-                          context,
-                          title: lists[index].title,
-                          subtitle: lists[index].subtitle,
-                          icon: lists[index].icon,
-                          tracks: lists[index].tracks,
-                        ),
-                ),
+              final largeText = MediaQuery.textScalerOf(context).scale(14) > 17;
+              final columns = constraints.maxWidth >= 690 && !largeText ? 2 : 1;
+              final width =
+                  (constraints.maxWidth - (columns - 1) * 18) / columns;
+              return Wrap(
+                spacing: 18,
+                runSpacing: 4,
+                children: [
+                  for (var index = 0; index < lists.length; index++)
+                    SizedBox(
+                      width: width,
+                      child: _SmartListCard(
+                        key: ValueKey('overview-smart-list-$index'),
+                        list: lists[index],
+                        onTap: lists[index].tracks.isEmpty
+                            ? null
+                            : () => _showTrackGroupSheet(
+                                context,
+                                title: lists[index].title,
+                                subtitle: lists[index].subtitle,
+                                icon: lists[index].icon,
+                                tracks: lists[index].tracks,
+                              ),
+                      ),
+                    ),
+                ],
               );
             },
           ),
@@ -581,85 +547,91 @@ class _SmartListCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final preview = list.tracks.take(2).map((track) => track.title).join(', ');
-    final radius = BorderRadius.circular(16);
+    final radius = BorderRadius.circular(8);
+    final count = _numberFormat(context).format(list.tracks.length);
     final content = DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.44,
-        ),
-        borderRadius: radius,
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.38),
+        border: Border(
+          bottom: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(list.icon, size: 20, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(
+                list.icon,
+                size: 20,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
                     list.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w900,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                ),
-                Text(
-                  _numberFormat(context).format(list.tracks.length),
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: theme.colorScheme.primary,
-                    fontWeight: FontWeight.w900,
+                  const SizedBox(height: 4),
+                  Text(
+                    list.subtitle,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-                if (onTap != null) ...[
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+                  const SizedBox(height: 4),
+                  if (preview.isNotEmpty)
+                    _EllipsisTextWithTooltip(
+                      preview,
+                      triggerMode: TooltipTriggerMode.longPress,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    Text(
+                      list.emptyLabel,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                 ],
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              list.subtitle,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w600,
               ),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
             Text(
-              preview.isEmpty ? list.emptyLabel : preview,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: preview.isEmpty
+              count,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: onTap == null
                     ? theme.colorScheme.onSurfaceVariant
-                    : theme.colorScheme.onSurface,
+                    : theme.colorScheme.primary,
                 fontWeight: FontWeight.w800,
               ),
+            ),
+            SizedBox(
+              width: 20,
+              child: onTap == null
+                  ? null
+                  : Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
             ),
           ],
         ),
       ),
     );
-
-    if (onTap == null) {
-      return content;
-    }
-
+    if (onTap == null) return content;
     return Material(
-      color: Colors.transparent,
+      type: MaterialType.transparency,
       child: InkWell(borderRadius: radius, onTap: onTap, child: content),
     );
   }

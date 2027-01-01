@@ -87,6 +87,71 @@ class ReleaseGuardTests(unittest.TestCase):
         self.assertFalse(any("reviewSubmission" in path or "ReleaseRequest" in path
                              for method, path, data in api.writes))
 
+    def test_calver_new_draft_uses_manual_release_and_version_specific_notes(self):
+        version = target()
+        version["attributes"].update({"versionString": "27.101.1", "releaseType": MANUAL_RELEASE})
+        previous = {"attributes": {"appStoreState": "READY_FOR_SALE", "versionString": "1.2.15",
+                                   "copyright": "SongBrief"}}
+        locales = [
+            {"id": locale, "attributes": {"locale": locale, "description": "Existing description",
+                                          "whatsNew": note}}
+            for locale, note in WHATS_NEW["27.101.1"].items()
+        ]
+        api = FakeAPI({
+            ("GET", "builds"): [{"id": "build", "attributes": {"processingState": "VALID", "version": "2701011200"}}],
+            ("GET", "builds/build/preReleaseVersion"): {"attributes": {"version": "27.101.1", "platform": "IOS"}},
+            ("POST", "appStoreVersions"): version,
+            ("PATCH", "appStoreVersions/version"): version,
+            ("PATCH", "appStoreVersions/version/relationships/build"): None,
+            ("GET", "appStoreVersions/version"): version,
+            ("GET", "appStoreVersions/version/build"): {"attributes": {"version": "2701011200"}},
+            ("GET", "appStoreVersions/version/appStoreVersionLocalizations"): locales,
+            ("GET", "appStoreVersions/version/appStoreReviewDetail"): {
+                "attributes": dict.fromkeys(("contactFirstName", "contactLastName", "contactEmail", "contactPhone"), "fixture")
+            },
+            **{("GET", f"appStoreVersionLocalizations/{item['id']}/appScreenshotSets"): [
+                {"attributes": {"screenshotDisplayType": "APP_IPHONE_67"}}
+            ] for item in locales},
+            **{("PATCH", f"appStoreVersionLocalizations/{item['id']}"): item for item in locales},
+        })
+
+        _, summary = prepare_release(api, [previous], "27.101.1", "2701011200")
+
+        self.assertEqual(summary["state"], "PREPARE_FOR_SUBMISSION")
+        self.assertEqual(summary["releaseType"], "MANUAL")
+        self.assertEqual(api.writes[0][2]["data"]["attributes"]["releaseType"], "MANUAL")
+        self.assertEqual(api.writes[1][2]["data"]["attributes"]["releaseType"], "MANUAL")
+        self.assertEqual(
+            {path.rsplit("/", 1)[1]: data["data"]["attributes"]["whatsNew"]
+             for method, path, data in api.writes if path.startswith("appStoreVersionLocalizations/")},
+            WHATS_NEW["27.101.1"],
+        )
+        self.assertFalse(any("reviewSubmission" in path or "ReleaseRequest" in path
+                             for method, path, data in api.writes))
+
+    def test_calver_requires_new_distribution_build_and_matches_uploaded_version(self):
+        api = FakeAPI({})
+        with self.assertRaises(ValueError):
+            prepare_release(api, [], "27.101.1", "25")
+        self.assertEqual(api.writes, [])
+        api = FakeAPI({
+            ("GET", "builds"): [{"id": "build", "attributes": {"processingState": "VALID"}}],
+            ("GET", "builds/build/preReleaseVersion"): {"attributes": {"version": "1.2.15", "platform": "IOS"}},
+        })
+        with self.assertRaisesRegex(RuntimeError, "matching"):
+            prepare_release(api, [], "27.101.1", "2701011200")
+        self.assertEqual(api.writes, [])
+
+    def test_calver_candidate_cannot_create_an_older_store_version(self):
+        api = FakeAPI({
+            ("GET", "builds"): [{"id": "build", "attributes": {"processingState": "VALID"}}],
+            ("GET", "builds/build/preReleaseVersion"): {"attributes": {"version": "27.101.1", "platform": "IOS"}},
+        })
+        previous = {"attributes": {"appStoreState": "READY_FOR_SALE", "versionString": "27.1105.1", "copyright": "SongBrief"}}
+        with self.assertRaisesRegex(RuntimeError, "must exceed"):
+            prepare_release(api, [previous], "27.101.1", "2701011200")
+        self.assertEqual(api.writes, [])
+
     def test_unrelated_review_items_block_submission(self):
         item = {"relationships": {"appStoreVersion": {"data": {"id": "version"}}}}
         api = FakeAPI({

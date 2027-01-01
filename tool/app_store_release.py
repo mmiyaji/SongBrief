@@ -11,6 +11,8 @@ from urllib.request import Request, urlopen
 
 import jwt
 
+from ios_release_version import read_version_name, validate_distribution_build, version_tuple
+
 WHATS_NEW = {
     "1.2.10": {
         "ja": "一部の同期環境で、同じ再生が重複してカウントされる問題を修正しました。\nアプリの動作の安定性を向上しました。",
@@ -26,6 +28,10 @@ WHATS_NEW = {
     },
     "1.2.15": {
         "ja": "画面表示や操作性を改善しました。",
+        "en-US": "Improved the interface and usability.",
+    },
+    "27.101.1": {
+        "ja": "画面表示と操作性を改善しました。",
         "en-US": "Improved the interface and usability.",
     },
 }
@@ -105,6 +111,10 @@ def prepare_release(api, versions, version_name, build_number):
         raise RuntimeError("Release notes are not configured for this version.")
     if not build_number:
         raise RuntimeError("An explicit RELEASE_BUILD_NUMBER is required.")
+    # Historical version-specific scripts/tests may still inspect older build
+    # trains. Distribution of the new CalVer train uses the independent UTC ID.
+    if version_tuple(version_name) >= version_tuple("27.101.1"):
+        validate_distribution_build(build_number)
     builds = api.request("builds", **{
         "filter[app]": api.app_id, "filter[version]": build_number, "limit": 200,
     })["data"]
@@ -134,9 +144,12 @@ def prepare_release(api, versions, version_name, build_number):
     ):
         raise RuntimeError("The target version is not editable; no changes were made.")
     if not target:
-        previous = next((item for item in versions if item["attributes"]["appStoreState"] == "READY_FOR_SALE"), None)
-        if previous is None:
+        released = [item for item in versions if item["attributes"]["appStoreState"] == "READY_FOR_SALE"]
+        if not released:
             raise RuntimeError("A released version is required to preserve existing metadata.")
+        previous = max(released, key=lambda item: version_tuple(item["attributes"]["versionString"]))
+        if version_tuple(version_name) <= version_tuple(previous["attributes"]["versionString"]):
+            raise RuntimeError("The candidate marketing version must exceed the released version.")
         target = api.request("appStoreVersions", method="POST", data={"data": {
             "type": "appStoreVersions",
             "attributes": {"platform": "IOS", "versionString": version_name,
@@ -223,11 +236,7 @@ def submit_release(api, target):
 
 def main():
     api = AppStoreAPI()
-    version_name = next(
-        line.split(":", 1)[1].strip().split("+")[0]
-        for line in Path("pubspec.yaml").read_text(encoding="utf-8").splitlines()
-        if line.startswith("version:")
-    )
+    version_name = read_version_name()
     versions = api.request(f"apps/{api.app_id}/appStoreVersions", **{
         "filter[platform]": "IOS", "limit": 200,
     })["data"]

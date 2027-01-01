@@ -946,8 +946,10 @@ const esCopy = <String, String>{
   "— Not recorded": "— Sin registrar",
   "Open listening calendar": "Abrir calendario de escucha",
   "Recording and sync": "Registro y sincronización",
-  "Matching completed-date records are not available.": "No hay registros de fechas completas comparables.",
-  "Completed-date comparison (observed)": "Comparación de días completos (observados)",
+  "Matching completed-date records are not available.":
+      "No hay registros de fechas completas comparables.",
+  "Completed-date comparison (observed)":
+      "Comparación de días completos (observados)",
   "Observed change: {0}": "Variación observada: {0}",
   "Upcoming week": "Próxima semana",
   "Library play-count changes observed within the calendar period.": "Aumentos de reproducciones de la biblioteca observados dentro del periodo del calendario.",
@@ -955,11 +957,18 @@ const esCopy = <String, String>{
   "Could not load records for this period. Try again after refreshing.": "No se pudieron cargar los registros de este periodo. Actualiza e inténtalo de nuevo.",
   "Not enough comparable records within this period. Unobserved plays are not counted.": "No hay suficientes registros comparables en este periodo. Las reproducciones no observadas no se contabilizan.",
   "Observed: {0} – {1}": "Observado: {0} – {1}",
-  "Comparable record intervals: {0}": "Intervalos de registros comparables: {0}",
+  "Comparable record intervals: {0}":
+      "Intervalos de registros comparables: {0}",
   "Intervals crossing boundaries or with invalid counters are excluded.": "Se excluyen los intervalos que cruzan los límites del periodo o tienen contadores no válidos.",
   "No play-count increases were observed in comparable records.": "No se observaron aumentos de reproducciones en los registros comparables.",
   "Some songs lack comparable counters and are not counted.": "Algunas canciones no tienen contadores comparables y no se contabilizan.",
   "Cross-boundary observation": "Observación entre períodos",
   "Observed interval highlights": "Aspectos destacados del intervalo observado",
   "All-time rankings": "Clasificaciones históricas",
+  "Nav compact playing": "Suena",
+  "Nav compact overview": "Datos",
+  "Nav compact rankings": "Top",
+  "Nav compact library": "Música",
+  "Nav compact settings": "Ajust.",
+  "Song information": "Información de la canción",
 };

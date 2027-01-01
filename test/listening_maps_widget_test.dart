@@ -421,7 +421,14 @@ void main() {
     await tester.pumpAndSettle();
 
     final chart = find.byType(LineChart).first;
-    final series = tester.widget<LineChart>(chart).data.lineBarsData.single;
+    final chartData = tester.widget<LineChart>(chart).data;
+    // Keep the truthful zero baseline and pad only the horizontal display
+    // axis, so a first/last release-year marker is no longer half clipped.
+    expect(chartData.minY, 0);
+    expect(chartData.minX, lessThan(1900));
+    expect(chartData.maxX, greaterThan(2020));
+    expect(chartData.clipData.bottom, isFalse);
+    final series = chartData.lineBarsData.single;
     expect(series.isCurved, isFalse);
     expect(series.barWidth, 0);
     expect(series.belowBarData.show, isFalse);
@@ -549,6 +556,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    final firstWeek = tester.widget<Container>(
+      find.byKey(const ValueKey('activity-calendar-week-0')).last,
+    );
+    final decoration = firstWeek.decoration! as BoxDecoration;
+    final weekBorder = decoration.border! as Border;
+    expect(decoration.color, isNull);
+    expect(weekBorder.top, BorderSide.none);
+    expect(weekBorder.bottom.width, greaterThan(0));
     // A week that has already ended is not partial, even with missing days.
     expect(
       find.descendant(
@@ -799,6 +814,7 @@ void main() {
         .byKey(const ValueKey('activity-calendar-mode-caption'))
         .last;
     final songCaptionHeight = tester.getSize(caption).height;
+    expect(tester.widget<Text>(caption).maxLines, isNull);
     final albumMode = find
         .byKey(const ValueKey('activity-calendar-mode-album'))
         .last;
@@ -811,6 +827,7 @@ void main() {
     expect(find.text('16 plays'), findsWidgets);
     // The caption keeps its height, so switching modes does not move the grid.
     expect(tester.getSize(caption).height, songCaptionHeight);
+    expect(tester.widget<Text>(caption).maxLines, isNull);
 
     await tester.tap(
       find.byKey(const ValueKey('activity-calendar-mode-artist')).last,

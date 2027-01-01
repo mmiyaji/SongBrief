@@ -1049,8 +1049,6 @@ class _PreferenceSelectorTile<T> extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text(
                             description,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                               fontWeight: FontWeight.w600,
@@ -1063,7 +1061,8 @@ class _PreferenceSelectorTile<T> extends StatelessWidget {
                         label: valueLabel,
                       );
 
-                      if (constraints.maxWidth < 430) {
+                      if (constraints.maxWidth < 430 ||
+                          MediaQuery.textScalerOf(context).scale(14) > 19) {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -1116,8 +1115,6 @@ class _PreferenceSelectorValue extends StatelessWidget {
           child: Text(
             label,
             textAlign: TextAlign.left,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurface,
               fontWeight: FontWeight.w900,

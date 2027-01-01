@@ -876,16 +876,28 @@ const zhHantCopy = <String, String>{
   "Completed-date comparison (observed)": "已結束日期比較（觀測值）",
   "Observed change: {0}": "觀測差值：{0}",
   "Upcoming week": "未來的一週",
-  "Library play-count changes observed within the calendar period.": "所選曆法期間內觀察到的資料庫播放次數增量。",
+  "Library play-count changes observed within the calendar period.":
+      "所選曆法期間內觀察到的資料庫播放次數增量。",
   "Counting in progress": "統計中",
-  "Could not load records for this period. Try again after refreshing.": "無法載入此期間的記錄。請重新整理後再試一次。",
-  "Not enough comparable records within this period. Unobserved plays are not counted.": "此期間內可比較的記錄不足。未觀察到的播放不列入統計。",
+  "Could not load records for this period. Try again after refreshing.":
+      "無法載入此期間的記錄。請重新整理後再試一次。",
+  "Not enough comparable records within this period. Unobserved plays are not counted.":
+      "此期間內可比較的記錄不足。未觀察到的播放不列入統計。",
   "Observed: {0} – {1}": "觀察範圍：{0} 至 {1}",
   "Comparable record intervals: {0}": "可比較的記錄區間：{0}",
-  "Intervals crossing boundaries or with invalid counters are excluded.": "跨越期間邊界或計數無效的區間不列入統計。",
-  "No play-count increases were observed in comparable records.": "可比較的記錄中未觀察到播放次數增加。",
-  "Some songs lack comparable counters and are not counted.": "部分歌曲缺少可比較的計數，不列入統計。",
+  "Intervals crossing boundaries or with invalid counters are excluded.":
+      "跨越期間邊界或計數無效的區間不列入統計。",
+  "No play-count increases were observed in comparable records.":
+      "可比較的記錄中未觀察到播放次數增加。",
+  "Some songs lack comparable counters and are not counted.":
+      "部分歌曲缺少可比較的計數，不列入統計。",
   "Cross-boundary observation": "跨期觀測",
   "Observed interval highlights": "觀測區間亮點",
   "All-time rankings": "累計排行榜",
+  "Nav compact playing": "播放",
+  "Nav compact overview": "概覽",
+  "Nav compact rankings": "排行",
+  "Nav compact library": "音樂",
+  "Nav compact settings": "設定",
+  "Song information": "歌曲資訊",
 };
