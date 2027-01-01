@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songbrief/src/data/library_snapshot_store_channel.dart';
 import 'package:songbrief/src/domain/library_snapshot.dart';
+import 'package:songbrief/src/domain/calendar_ranking.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -15,6 +16,106 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
+
+  test('calendar period requests old records and adjacent observations via bounded pages', () async {
+    final snapshots = [_detailedSnapshot(0), _detailedSnapshot(1)];
+    var requests = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'loadLocalSnapshotPeriodBytes');
+          final args = call.arguments as Map;
+          expect(args['startKey'], '2025-12-30');
+          expect(args['endKey'], '2026-02-03');
+          expect(args['offset'], requests);
+          expect(args['revision'], requests == 0 ? null : 'period-r1');
+          final snapshot = snapshots[requests++];
+          return Uint8List.fromList(
+            utf8.encode(
+              jsonEncode({
+                'revision': 'period-r1',
+                'next': requests == 1 ? 1 : null,
+                'dates': [snapshot['dateKey']],
+                'snapshots': [snapshot],
+              }),
+            ),
+          );
+        });
+    final history = await store.loadPeriodHistory(
+      CalendarPeriod.month(DateTime(2026, 1)),
+    );
+    expect(requests, 2);
+    expect(history.snapshotCount, 2);
+    expect(history.snapshots.every((s) => s.tracks.isNotEmpty), isTrue);
+  });
+
+  test(
+    'calendar read rejects changed revision without full-history fallback',
+    () async {
+      var requests = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            expect(call.method, 'loadLocalSnapshotPeriodBytes');
+            final snapshot = _detailedSnapshot(requests++);
+            return Uint8List.fromList(
+              utf8.encode(
+                jsonEncode({
+                  'revision': 'r$requests',
+                  'next': requests == 1 ? 1 : null,
+                  'dates': [snapshot['dateKey']],
+                  'snapshots': [snapshot],
+                }),
+              ),
+            );
+          });
+      await expectLater(
+        store.loadPeriodHistory(CalendarPeriod.month(DateTime(2026, 1))),
+        throwsFormatException,
+      );
+      expect(requests, 2);
+    },
+  );
+
+  test(
+    'period byte decoder rejects valid JSON with missing timestamp or counter',
+    () async {
+      for (final missing in [
+        'capturedAtMillis',
+        'playCount',
+        'mismatchedDate',
+      ]) {
+        final snapshot = _detailedSnapshot(0);
+        if (missing == 'capturedAtMillis') {
+          snapshot.remove(missing);
+        } else if (missing == 'mismatchedDate') {
+          snapshot['capturedAtMillis'] = DateTime(
+            2027,
+            1,
+            1,
+          ).millisecondsSinceEpoch;
+        } else {
+          (snapshot['tracks'] as List).first.remove(missing);
+        }
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              expect(call.method, 'loadLocalSnapshotPeriodBytes');
+              return Uint8List.fromList(
+                utf8.encode(
+                  jsonEncode({
+                    'revision': 'r',
+                    'next': null,
+                    'dates': [snapshot['dateKey']],
+                    'snapshots': [snapshot],
+                  }),
+                ),
+              );
+            });
+        await expectLater(
+          store.loadPeriodHistory(CalendarPeriod.month(DateTime(2026, 1))),
+          throwsFormatException,
+        );
+      }
+    },
+  );
 
   test('byte history preserves details and avoids legacy channel', () async {
     final snapshots = [_detailedSnapshot(0), _detailedSnapshot(1)];

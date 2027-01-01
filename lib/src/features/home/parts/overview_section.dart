@@ -517,6 +517,47 @@ class _SignalTile extends StatelessWidget {
   }
 }
 
+void _showOverviewListeningCalendar(
+  BuildContext context, {
+  required LibraryOverview overview,
+  required SnapshotHistory history,
+}) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  tooltip: MaterialLocalizations.of(context).closeButtonLabel,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ),
+              _ActivityHeatmapCard(
+                overview: overview,
+                history: history,
+                expanded: true,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _SnapshotStatusPanel extends ConsumerWidget {
   const _SnapshotStatusPanel({
     required this.history,
@@ -653,51 +694,36 @@ class _SnapshotStatusPanel extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
-                Icons.calendar_month_outlined,
+                Icons.stacked_bar_chart_rounded,
                 color: theme.colorScheme.primary,
+                size: 20,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _t(context, 'Daily listening records', '日々の聴取記録'),
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      _t(
-                        context,
-                        'Last recorded $latestDate',
-                        '最終記録 $latestDate',
-                        zh: '最后记录 $latestDate',
-                        ko: '마지막 기록 $latestDate',
-                        template: "Last recorded {0}",
-                        values: () => [latestDate],
-                      ),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  _t(context, 'Daily listening records', '日々の聴取記録'),
+                  style: theme.textTheme.titleMedium,
                 ),
               ),
-              _StatusPill(
-                label: _dayCountLabel(context, history.snapshotCount),
+              IconButton(
+                key: const ValueKey('overview-calendar-link'),
+                tooltip: _t(
+                  context,
+                  'Open listening calendar',
+                  '聴取カレンダーを開く',
+                  zh: '打开听歌日历',
+                  ko: '청취 캘린더 열기',
+                ),
+                onPressed: () => _showOverviewListeningCalendar(
+                  context,
+                  overview: overview,
+                  history: history,
+                ),
+                icon: const Icon(Icons.calendar_month_outlined),
               ),
             ],
-          ),
-          const SizedBox(height: 12),
-          _SnapshotSyncStatusLine(
-            state: syncState,
-            cloudSyncEnabled: cloudSyncEnabled,
-            daysSinceLatest: daysSinceLatest,
-            onSync: onSync,
           ),
           const SizedBox(height: 14),
           LayoutBuilder(
@@ -713,42 +739,29 @@ class _SnapshotStatusPanel extends ConsumerWidget {
                 ),
                 _SnapshotMetric(
                   label: _t(context, 'New plays', '再生回数'),
-                  value: delta == null && history.previous != null
+                  value: delta == null
                       ? '—'
-                      : '+${number.format(delta?.totalPlayDelta ?? 0)}',
+                      : '+${number.format(delta.totalPlayDelta)}',
                 ),
                 _SnapshotMetric(
                   label: _t(context, 'New skips', 'スキップ回数'),
-                  value: delta == null && history.previous != null
+                  value: delta == null
                       ? '—'
-                      : '+${number.format(delta?.totalSkipDelta ?? 0)}',
+                      : '+${number.format(delta.totalSkipDelta)}',
                 ),
               ];
 
-              if (constraints.maxWidth < 560) {
-                return Column(
-                  children: metrics
-                      .map(
-                        (metric) => Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: metric,
-                        ),
-                      )
-                      .toList(),
-                );
-              }
-
-              return Row(
-                children: metrics
-                    .map(
-                      (metric) => Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: metric,
-                        ),
-                      ),
-                    )
-                    .toList(),
+              final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
+              final columns = constraints.maxWidth >= 300 && !largeText ? 3 : 1;
+              final itemWidth =
+                  (constraints.maxWidth - (columns - 1) * 12) / columns;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  for (final metric in metrics)
+                    SizedBox(width: itemWidth, child: metric),
+                ],
               );
             },
           ),
@@ -790,8 +803,113 @@ class _SnapshotStatusPanel extends ConsumerWidget {
               ),
             ),
           ],
+          const SizedBox(height: 10),
+          _RecordingSyncDisclosure(
+            latestDate: latestDate,
+            recordCount: history.snapshotCount,
+            daysSinceLatest: daysSinceLatest,
+            syncState: syncState,
+            cloudSyncEnabled: cloudSyncEnabled,
+            onSync: onSync,
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _RecordingSyncDisclosure extends StatelessWidget {
+  const _RecordingSyncDisclosure({
+    required this.latestDate,
+    required this.recordCount,
+    required this.daysSinceLatest,
+    required this.syncState,
+    required this.cloudSyncEnabled,
+    required this.onSync,
+  });
+
+  final String latestDate;
+  final int recordCount;
+  final int daysSinceLatest;
+  final SnapshotSyncState syncState;
+  final bool cloudSyncEnabled;
+  final VoidCallback? onSync;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = syncState.result?.status;
+    final needsAttention =
+        daysSinceLatest >= 3 ||
+        cloudSyncEnabled ||
+        syncState.isSyncing ||
+        status == SnapshotSyncStatus.partial ||
+        status == SnapshotSyncStatus.noAccount ||
+        status == SnapshotSyncStatus.unavailable ||
+        status == SnapshotSyncStatus.error;
+    final statusLine = _SnapshotSyncStatusLine(
+      state: syncState,
+      cloudSyncEnabled: cloudSyncEnabled,
+      daysSinceLatest: daysSinceLatest,
+      onSync: onSync,
+    );
+    final border = Border(
+      top: BorderSide(color: theme.colorScheme.outlineVariant),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Active sync, sync actions and failures must not be hidden.
+        if (needsAttention)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: statusLine,
+          ),
+        ExpansionTile(
+          key: const PageStorageKey('overview-recording-sync-disclosure'),
+          shape: border,
+          collapsedShape: border,
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(bottom: 8),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          leading: Icon(
+            Icons.cloud_outlined,
+            size: 18,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          title: Text(
+            _t(
+              context,
+              'Recording and sync',
+              '記録・同期',
+              zh: '记录与同步',
+              ko: '기록 및 동기화',
+            ),
+            style: theme.textTheme.labelLarge,
+          ),
+          subtitle: Align(
+            alignment: Alignment.centerLeft,
+            child: _StatusPill(label: _dayCountLabel(context, recordCount)),
+          ),
+          children: [
+            Text(
+              _t(
+                context,
+                'Last recorded $latestDate',
+                '最終記録 $latestDate',
+                zh: '最后记录 $latestDate',
+                ko: '마지막 기록 $latestDate',
+                template: 'Last recorded {0}',
+                values: () => [latestDate],
+              ),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            if (!needsAttention) ...[const SizedBox(height: 10), statusLine],
+          ],
+        ),
+      ],
     );
   }
 }
@@ -936,25 +1054,22 @@ class _SnapshotMetric extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Text(
-                label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                ),
+            Text(
+              label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            Flexible(
-              child: _AdaptiveValueText(
-                value: value,
-                tooltipMessage: '$label: $value',
-                style: theme.textTheme.titleSmall,
-              ),
+            const SizedBox(height: 3),
+            _AdaptiveValueText(
+              value: value,
+              tooltipMessage: '$label: $value',
+              style: theme.textTheme.titleLarge,
             ),
           ],
         ),
@@ -1336,23 +1451,22 @@ class _SummaryGrid extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = constraints.maxWidth > 620 ? 4 : 2;
-        return GridView.builder(
-          padding: EdgeInsets.zero,
-          primary: false,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: values.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: columns == 4 ? 1.72 : 1.45,
-          ),
-          itemBuilder: (context, index) => _SummaryCard(
-            key: ValueKey('overview-summary-card-$index'),
-            value: values[index],
-          ),
+        final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
+        final columns = constraints.maxWidth >= 560 && !largeText ? 4 : 2;
+        final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (var index = 0; index < values.length; index++)
+              SizedBox(
+                width: width,
+                child: _SummaryCard(
+                  key: ValueKey('overview-summary-card-$index'),
+                  value: values[index],
+                ),
+              ),
+          ],
         );
       },
     );
@@ -1369,26 +1483,26 @@ class _SummaryCard extends StatelessWidget {
     final theme = Theme.of(context);
     final radius = BorderRadius.circular(18);
     final content = GlassSurface.section(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Two-column phone cards are too narrow for labels such as
           // "アーティスト" next to a full-size icon, so tighten the icon slot.
           final compact = constraints.maxWidth < 160;
-          final iconBox = compact ? 32.0 : 38.0;
+          final iconBox = compact ? 22.0 : 28.0;
           return Row(
             children: [
               Container(
                 width: iconBox,
                 height: iconBox,
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                  color: Colors.transparent,
                   borderRadius: BorderRadius.circular(13),
                 ),
                 child: Icon(
                   value.icon,
                   color: theme.colorScheme.primary,
-                  size: 21,
+                  size: compact ? 18 : 20,
                 ),
               ),
               SizedBox(width: compact ? 8 : 12),

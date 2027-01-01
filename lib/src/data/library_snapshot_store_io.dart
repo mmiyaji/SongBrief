@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../domain/library_snapshot.dart';
+import '../domain/calendar_ranking.dart';
 import 'library_snapshot_store_base.dart';
 import 'library_snapshot_store_channel.dart';
 
@@ -18,7 +19,7 @@ SnapshotStore createSnapshotStore() {
       : const FileSnapshotStore();
 }
 
-class FileSnapshotStore implements SnapshotStore {
+class FileSnapshotStore implements SnapshotStore, PeriodSnapshotStore {
   const FileSnapshotStore({this._directoryProvider});
 
   static final _snapshotFileNamePattern = RegExp(r'^\d{4}-\d{2}-\d{2}\.json$');
@@ -56,6 +57,43 @@ class FileSnapshotStore implements SnapshotStore {
       };
       final snapshots = snapshotsByDateKey.values.toList(growable: false)
         ..sort((a, b) => a.dateKey.compareTo(b.dateKey));
+      return SnapshotHistory(snapshots: List.unmodifiable(snapshots));
+    });
+  }
+
+  @override
+  Future<SnapshotHistory> loadPeriodHistory(CalendarPeriod period) async {
+    final directory = await _directory(create: false);
+    return _runDirectoryOperation(directory, () async {
+      if (!await directory.exists()) return SnapshotHistory.empty;
+      final refs = await _snapshotFileRefs(directory);
+      final selected = calendarPeriodDateKeys(
+        refs.map((r) => r.dateKey),
+        period,
+      ).toSet();
+      final selectedRefs = refs
+          .where((r) => selected.contains(r.dateKey))
+          .toList();
+      final snapshots = <DailyLibrarySnapshot>[];
+      for (var offset = 0; offset < selectedRefs.length; offset += 16) {
+        final batch = selectedRefs.sublist(
+          offset,
+          math.min(offset + 16, selectedRefs.length),
+        );
+        final raw = [for (final ref in batch) await ref.file.readAsString()];
+        final decoded = await compute(_decodeCalendarPeriodFiles, raw);
+        if (decoded.length != batch.length ||
+            !batch.every(
+              (ref) =>
+                  decoded.any((snapshot) => snapshot.dateKey == ref.dateKey),
+            )) {
+          throw FileSystemException(
+            'Selected snapshot period contains unreadable records',
+            directory.path,
+          );
+        }
+        snapshots.addAll(decoded);
+      }
       return SnapshotHistory(snapshots: List.unmodifiable(snapshots));
     });
   }
@@ -736,3 +774,11 @@ Map<String, Object?> _snapshotSummaryJson(DailyLibrarySnapshot snapshot) {
       'filterSignature': snapshot.filterSignature,
   };
 }
+
+List<DailyLibrarySnapshot> _decodeCalendarPeriodFiles(List<String> contents) =>
+    [
+      for (final raw in contents)
+        decodeCalendarPeriodSnapshot(
+          (jsonDecode(raw) as Map).cast<String, Object?>(),
+        ),
+    ];

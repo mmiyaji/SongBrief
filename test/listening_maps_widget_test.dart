@@ -421,6 +421,11 @@ void main() {
     await tester.pumpAndSettle();
 
     final chart = find.byType(LineChart).first;
+    final series = tester.widget<LineChart>(chart).data.lineBarsData.single;
+    expect(series.isCurved, isFalse);
+    expect(series.barWidth, 0);
+    expect(series.belowBarData.show, isFalse);
+    expect(series.dotData.show, isTrue);
     final visibleLabels = find
         .descendant(
           of: chart,
@@ -518,6 +523,9 @@ void main() {
         tester.widget<Semantics>(futureDay.last).properties.enabled,
         isFalse,
       );
+      if (DateTime(now.year, now.month + 1, 0).day - now.day >= 7) {
+        expect(find.textContaining('Upcoming week'), findsWidgets);
+      }
     } else {
       expect(futureDay, findsNothing);
     }
@@ -961,10 +969,29 @@ void main() {
     await tester.tap(summaryScope);
     await tester.pumpAndSettle();
 
-    expect(find.text('This week'), findsOneWidget);
-    expect(find.text('This month'), findsOneWidget);
-    expect(find.text('This year'), findsOneWidget);
-    expect(find.text('Highlights'), findsOneWidget);
+    final periodHeadings = tester
+        .widgetList<Text>(find.byKey(const ValueKey('recap-period-heading')))
+        .map((heading) => heading.data!)
+        .toList();
+    final periodTargets = tester
+        .widgetList<Text>(find.byKey(const ValueKey('recap-period-target')))
+        .map((heading) => heading.data!)
+        .toList();
+    expect(periodHeadings, hasLength(3));
+    for (final title in ['This week', 'This month', 'This year']) {
+      expect(
+        [
+          ...periodHeadings,
+          ...periodTargets,
+        ].where((heading) => heading == title),
+        hasLength(1),
+      );
+    }
+    if (periodTargets.isNotEmpty) {
+      expect(find.text('Observed interval highlights'), findsOneWidget);
+    } else {
+      expect(find.text('Highlights'), findsOneWidget);
+    }
     expect(find.text('Next milestone'), findsOneWidget);
     expect(find.text('Listening curve'), findsOneWidget);
 
@@ -1238,6 +1265,10 @@ void main() {
         expect(within(find.textContaining('Skip-only track')), findsNothing);
         if (known) {
           expect(within(find.text('0 plays')), findsOneWidget);
+          expect(
+            within(find.text('Cross-boundary observation')),
+            findsOneWidget,
+          );
           final format = friday.year == now.year
               ? DateFormat.MMMd('en')
               : DateFormat.yMMMd('en');
@@ -1255,6 +1286,177 @@ void main() {
       }
     },
   );
+
+  testWidgets('recap labels matched completed prefixes and an observed zero', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    // A deterministic scan date makes this fixture independent of the month
+    // and day on which the test suite runs.
+    final scanDate = DateTime(2027, 3, 4, 14);
+    LibraryTrack counter(int count) =>
+        _calendarTrack('comparison', 'Comparison Track', 'Artist', count);
+    final track = counter(135);
+    final overview = _comparisonOverviewAt(scanDate, track);
+    DailyLibrarySnapshot observation(DateTime date, int count) =>
+        DailyLibrarySnapshot.fromOverview(
+          LibraryOverview.fromTracks([counter(count)], isDemo: false),
+          capturedAt: date,
+        );
+    for (final known in [true, false]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await _pumpOverview(
+        tester,
+        width: 390,
+        statsState: MusicStatsState(
+          authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+          overview: overview,
+          snapshotHistory: SnapshotHistory(
+            snapshots: [
+              if (known) observation(DateTime(2027, 2, 1), 100),
+              observation(DateTime(2027, 2, 3), 100),
+              observation(DateTime(2027, 3, 1), 111),
+              observation(DateTime(2027, 3, 3), 119),
+              observation(scanDate, 135),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openOverviewDisclosure(tester, 'Recap highlights');
+      final month = find.text('Month');
+      await _scrollOverviewDisclosureIntoView(tester, month);
+      await tester.tap(month);
+      await tester.pumpAndSettle();
+      final comparison = find.byKey(
+        const ValueKey('recap-completed-comparison'),
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('recap-period-heading')))
+            .data,
+        'Cross-boundary observation',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('recap-period-target')))
+            .data,
+        'This month',
+      );
+      expect(find.text('Observed interval highlights'), findsOneWidget);
+      if (known) {
+        expect(comparison, findsOneWidget);
+        expect(
+          find.descendant(of: comparison, matching: find.text('0 plays')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: comparison, matching: find.text('8 plays')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: comparison,
+            matching: find.text('Observed change: +8 plays'),
+          ),
+          findsOneWidget,
+        );
+        final format = DateFormat.yMMMd('en');
+        for (final start in [DateTime(2027, 2, 1), DateTime(2027, 3, 1)]) {
+          expect(
+            find.descendant(
+              of: comparison,
+              matching: find.text(
+                '${format.format(start)} – ${format.format(DateTime(start.year, start.month, 3))}',
+              ),
+            ),
+            findsOneWidget,
+          );
+        }
+      } else {
+        expect(comparison, findsNothing);
+        expect(
+          find.byKey(const ValueKey('recap-comparison-unavailable')),
+          findsOneWidget,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('recap Jan 2 excludes the cross-year gain from day comparison', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final before = DateTime(2026, 12, 30, 12);
+    final now = DateTime(2027, 1, 2, 12);
+    final old = _calendarTrack('comparison', 'Comparison Track', 'Artist', 120);
+    final latest = old.copyWith(playCount: 128);
+    await _pumpOverview(
+      tester,
+      statsState: MusicStatsState(
+        authorizationStatus: MusicLibraryAuthorizationStatus.authorized,
+        overview: _comparisonOverviewAt(now, latest),
+        snapshotHistory: SnapshotHistory(
+          snapshots: [
+            DailyLibrarySnapshot.fromOverview(
+              _comparisonOverviewAt(before, old),
+              capturedAt: before,
+            ),
+            DailyLibrarySnapshot.fromOverview(
+              _comparisonOverviewAt(now, latest),
+              capturedAt: now,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openOverviewDisclosure(tester, 'Recap highlights');
+    final month = find.text('Month');
+    await _scrollOverviewDisclosureIntoView(tester, month);
+    await tester.tap(month);
+    await tester.pumpAndSettle();
+    final poster = find.byKey(const ValueKey('recap-poster'));
+    Finder within(Finder f) => find.descendant(of: poster, matching: f);
+    expect(
+      tester
+          .widget<Text>(
+            within(find.byKey(const ValueKey('recap-period-heading'))),
+          )
+          .data,
+      'Cross-boundary observation',
+    );
+    expect(
+      tester
+          .widget<Text>(
+            within(find.byKey(const ValueKey('recap-period-target'))),
+          )
+          .data,
+      'This month',
+    );
+    expect(within(find.text('8 plays')), findsOneWidget);
+    final format = DateFormat.yMMMd('en');
+    expect(
+      tester
+          .widget<Text>(
+            within(find.byKey(const ValueKey('recap-measured-range'))),
+          )
+          .data,
+      'Measured ${format.format(before)} – ${format.format(now)}',
+    );
+    expect(
+      within(find.byKey(const ValueKey('recap-completed-comparison'))),
+      findsNothing,
+    );
+    expect(
+      within(find.byKey(const ValueKey('recap-comparison-unavailable'))),
+      findsOneWidget,
+    );
+    expect(within(find.text('Observed interval highlights')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'recap counts first-heard artists for the selected share period',
@@ -1559,6 +1761,40 @@ String _dateKey(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-'
     '${date.month.toString().padLeft(2, '0')}-'
     '${date.day.toString().padLeft(2, '0')}';
+
+LibraryOverview _comparisonOverviewAt(DateTime scanDate, LibraryTrack track) {
+  final source = LibraryOverview.fromTracks([track], isDemo: false);
+  return LibraryOverview(
+    tracks: source.tracks,
+    topTracks: source.topTracks,
+    topArtists: source.topArtists,
+    topAlbums: source.topAlbums,
+    recentTracks: source.recentTracks,
+    recentTrackDetails: source.recentTrackDetails,
+    totalPlayCount: source.totalPlayCount,
+    totalSkipCount: source.totalSkipCount,
+    totalListeningSeconds: source.totalListeningSeconds,
+    totalArtists: source.totalArtists,
+    totalAlbums: source.totalAlbums,
+    generatedAt: scanDate,
+    isDemo: false,
+    tracksById: {track.id: track},
+    tracksByArtist: {
+      track.artist: [track],
+    },
+    tracksByAlbumArtist: const {},
+    tracksByAlbum: {
+      track.albumTitle: [track],
+    },
+    tracksByGenre: const {},
+    tracksByPlaylist: const {},
+    searchTexts: const ['comparison track artist'],
+    tracksByRecent: source.tracksByRecent,
+    tracksByPlayCount: source.tracksByPlayCount,
+    tracksBySkipCount: source.tracksBySkipCount,
+    tracksByTitle: source.tracksByTitle,
+  );
+}
 
 LibraryTrack _calendarTrack(
   String id,

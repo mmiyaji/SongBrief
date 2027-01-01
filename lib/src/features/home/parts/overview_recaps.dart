@@ -608,7 +608,15 @@ class _RecapSummaryCardContent extends StatelessWidget {
               Semantics(
                 header: true,
                 child: Text(
-                  _t(context, 'Highlights', 'ハイライト'),
+                  periods.any((period) => period.$2.crossesPeriodBoundary)
+                      ? _t(
+                          context,
+                          'Observed interval highlights',
+                          '観測期間のハイライト',
+                          zh: '观测区间亮点',
+                          ko: '관측 구간의 주요 내용',
+                        )
+                      : _t(context, 'Highlights', 'ハイライト'),
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                   ),
@@ -661,8 +669,21 @@ class _RecapPeriodLedger extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (recap.crossesPeriodBoundary) ...[
+          Text(title, key: const ValueKey('recap-period-target'), style: label),
+          const SizedBox(height: 5),
+        ],
         Text(
-          title,
+          recap.crossesPeriodBoundary
+              ? _t(
+                  context,
+                  'Cross-boundary observation',
+                  '期間をまたぐ観測',
+                  zh: '跨期观测',
+                  ko: '기간 경계를 넘는 관측',
+                )
+              : title,
+          key: const ValueKey('recap-period-heading'),
           style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.w800,
           ),
@@ -711,10 +732,20 @@ class _RecapPeriodLedger extends StatelessWidget {
               style: label,
             ),
           ),
-        if (known && recap.previousPlayDelta != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Text(_periodComparisonLabel(context, recap), style: label),
+        const SizedBox(height: 8),
+        if (recap.completedComparison case final comparison?)
+          _CompletedRecapComparison(comparison: comparison)
+        else
+          Text(
+            _t(
+              context,
+              'Matching completed-date records are not available.',
+              '比較できる確定日の記録がありません。',
+              zh: '缺少可比较的已结束日期记录。',
+              ko: '비교할 수 있는 완료된 날짜의 기록이 없습니다.',
+            ),
+            key: const ValueKey('recap-comparison-unavailable'),
+            style: label,
           ),
         const SizedBox(height: 12),
         Wrap(
@@ -1231,7 +1262,8 @@ class _PeriodRecap {
     required this.newArtistCount,
     this.measuredFrom,
     this.measuredThrough,
-    this.previousPlayDelta,
+    this.completedComparison,
+    this.crossesPeriodBoundary = false,
     this.topTrack,
   });
 
@@ -1240,7 +1272,8 @@ class _PeriodRecap {
   final int listeningSecondsDelta;
   final int observedDays;
   final int newArtistCount;
-  final int? previousPlayDelta;
+  final RecapCompletedComparison? completedComparison;
+  final bool crossesPeriodBoundary;
   final _TrackDeltaSummary? topTrack;
 
   final DateTime? measuredFrom;
@@ -1260,22 +1293,95 @@ class _PeriodRecap {
   }
 }
 
-String _periodComparisonLabel(BuildContext context, _PeriodRecap recap) {
-  final previous = recap.previousPlayDelta;
-  if (previous == null) {
-    return '';
+/// The main recap can include today's observation. Its comparison uses a
+/// separate pair of matching completed-date prefixes, with both date ranges
+/// and their recorded increases visible together.
+class _CompletedRecapComparison extends StatelessWidget {
+  const _CompletedRecapComparison({required this.comparison});
+
+  final RecapCompletedComparison comparison;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final label = theme.textTheme.labelMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final dateFormat = DateFormat.yMMMd(_localeName(context));
+    String range(RecapCompletedWindow window) {
+      final first = dateFormat.format(window.start);
+      final last = dateFormat.format(window.lastDate);
+      return first == last ? first : '$first – $last';
+    }
+
+    Widget row(RecapCompletedWindow window, int plays) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final dates = Text(range(window), style: label);
+          final value = Text(
+            _playCountLabel(context, plays),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          );
+          if (constraints.maxWidth < 250 ||
+              MediaQuery.textScalerOf(context).scale(1) >= 1.4) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [dates, value],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(flex: 3, child: dates),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: Align(alignment: Alignment.centerRight, child: value),
+              ),
+            ],
+          );
+        },
+      );
+    }
+
+    final difference = _recapSignedPlays(context, comparison.difference);
+    return Column(
+      key: const ValueKey('recap-completed-comparison'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _t(
+            context,
+            'Completed-date comparison (observed)',
+            '確定日の比較（記録値）',
+            zh: '已结束日期对比（观测值）',
+            ko: '완료된 날짜 비교 (관측값)',
+          ),
+          style: theme.textTheme.labelMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        row(comparison.windows.current, comparison.currentPlays),
+        const SizedBox(height: 3),
+        row(comparison.windows.previous, comparison.previousPlays),
+        const SizedBox(height: 4),
+        Text(
+          _t(
+            context,
+            'Observed change: $difference',
+            '記録値の差: $difference',
+            zh: '观测差值：$difference',
+            ko: '관측값 차이: $difference',
+            template: 'Observed change: {0}',
+            values: () => [difference],
+          ),
+          style: label,
+        ),
+      ],
+    );
   }
-  final difference = recap.playDelta - previous;
-  final signed = _recapSignedPlays(context, difference);
-  return _t(
-    context,
-    '$signed vs prior measurements',
-    '前の集計との差 $signed',
-    zh: '与上次统计相比 $signed',
-    ko: '이전 집계와 차이 $signed',
-    template: "{0} vs prior measurements",
-    values: () => [signed],
-  );
 }
 
 String _recapSignedPlays(BuildContext context, int value) {
@@ -1376,6 +1482,28 @@ class _TrackDeltaSeries {
       .fold<int>(0, (sum, value) => sum + value);
 }
 
+final _recapComparisonCache =
+    Expando<Map<RecapCalendarPeriod, (DateTime, RecapCompletedComparison?)>>();
+
+RecapCompletedComparison? _cachedCompletedRecapComparison({
+  required SnapshotHistory history,
+  required RecapCalendarPeriod period,
+  required DateTime now,
+}) {
+  final local = now.toLocal();
+  final civilDate = DateTime.utc(local.year, local.month, local.day);
+  final cache = _recapComparisonCache[history] ??= {};
+  final cached = cache[period];
+  if (cached != null && cached.$1 == civilDate) return cached.$2;
+  final result = completedRecapComparison(
+    history: history,
+    period: period,
+    now: now,
+  );
+  cache[period] = (civilDate, result);
+  return result;
+}
+
 _PeriodRecap _periodRecap({
   required SnapshotHistory history,
   required _RecapPeriod period,
@@ -1403,36 +1531,27 @@ _PeriodRecap _periodRecap({
     _RecapPeriod.month => DateTime(localNow.year, localNow.month),
     _RecapPeriod.year => DateTime(localNow.year),
   };
-  final previousPeriodStart = switch (period) {
-    _RecapPeriod.week => DateTime(
-      periodStart.year,
-      periodStart.month,
-      periodStart.day - 7,
-    ),
-    _RecapPeriod.month => DateTime(periodStart.year, periodStart.month - 1),
-    _RecapPeriod.year => DateTime(periodStart.year - 1),
-  };
+  final completedComparison = _cachedCompletedRecapComparison(
+    history: history,
+    period: switch (period) {
+      _RecapPeriod.week => RecapCalendarPeriod.week,
+      _RecapPeriod.month => RecapCalendarPeriod.month,
+      _RecapPeriod.year => RecapCalendarPeriod.year,
+    },
+    now: now,
+  );
   final delta = history.latestDeltaSince(periodStart);
   if (delta == null) {
-    return const _PeriodRecap(
+    return _PeriodRecap(
       playDelta: 0,
       skipDelta: 0,
       listeningSecondsDelta: 0,
       observedDays: 0,
       newArtistCount: 0,
+      completedComparison: completedComparison,
     );
   }
   final baseline = delta.previous;
-  final baselineDate = _localDateOnly(baseline.capturedAt);
-  final previousPlayDelta = baselineDate.isBefore(periodStart)
-      ? SnapshotHistory(
-          snapshots: snapshots
-              .takeWhile(
-                (snapshot) => !snapshot.capturedAt.isAfter(baseline.capturedAt),
-              )
-              .toList(growable: false),
-        ).latestDeltaSince(previousPeriodStart)?.totalPlayDelta
-      : null;
   final firstPlayed = delta.trackDeltas
       .where((item) => item.playDelta > 0)
       .firstOrNull;
@@ -1451,10 +1570,11 @@ _PeriodRecap _periodRecap({
     observedDays: delta.observedDays,
     measuredFrom: baseline.capturedAt,
     measuredThrough: delta.current.capturedAt,
+    crossesPeriodBoundary: baseline.capturedAt.isBefore(periodStart),
     newArtistCount: firstArtistListeningDates
         .where((date) => !date.isBefore(periodStart))
         .length,
-    previousPlayDelta: previousPlayDelta,
+    completedComparison: completedComparison,
     topTrack: topTrack,
   );
 }

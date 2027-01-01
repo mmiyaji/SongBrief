@@ -5,6 +5,32 @@ import XCTest
 @testable import Runner
 
 final class RunnerTests: XCTestCase {
+  func testCalendarSnapshotPeriodLoadsOnlyRequestedDatesAndNeighbors() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try writeIndexedSnapshotHistory(in: dir, captureTimes: Array(repeating: 1, count: 20))
+    let first = try XCTUnwrap(SnapshotFileStore.readSnapshotPeriodJSON(
+      startKey: "2026-01-06", endKey: "2026-01-10",
+      offset: 0, batchSize: 3, expectedRevision: nil, directoryOverride: dir
+    ))
+    let envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: first) as? [String: Any])
+    XCTAssertEqual(envelope["dates"] as? [String], ["2026-01-05", "2026-01-06", "2026-01-07"])
+    let revision = try XCTUnwrap(envelope["revision"] as? String)
+    let last = try XCTUnwrap(SnapshotFileStore.readSnapshotPeriodJSON(
+      startKey: "2026-01-06", endKey: "2026-01-10",
+      offset: 3, batchSize: 3, expectedRevision: revision, directoryOverride: dir
+    ))
+    let lastEnvelope = try XCTUnwrap(JSONSerialization.jsonObject(with: last) as? [String: Any])
+    XCTAssertEqual(lastEnvelope["dates"] as? [String], ["2026-01-08", "2026-01-09", "2026-01-10"])
+    XCTAssertTrue(lastEnvelope["next"] is NSNull)
+    try FileManager.default.removeItem(at: dir.appendingPathComponent("2026-01-07.json"))
+    XCTAssertNil(SnapshotFileStore.readSnapshotPeriodJSON(
+      startKey: "2026-01-06", endKey: "2026-01-10",
+      offset: 3, batchSize: 3, expectedRevision: revision, directoryOverride: dir
+    ))
+  }
+
   func testSnapshotBatchLoadsMoreDatesWithoutLosingTheRemainder() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

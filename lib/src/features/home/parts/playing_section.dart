@@ -1,15 +1,25 @@
 part of '../home_screen.dart';
 
+// This is viewport-only presentation state, not playback state. The bottom
+// bar can omit repeated controls while the full transport is in view.
+final _heroTransportVisibilityProvider = Provider<ValueNotifier<bool>>((ref) {
+  final visibility = ValueNotifier<bool>(false);
+  ref.onDispose(visibility.dispose);
+  return visibility;
+});
+
 class _NowPlayingSection extends ConsumerWidget {
   const _NowPlayingSection({
     required this.stats,
     this.asSliver = false,
     this.historyPending = false,
+    this.transportKey,
   });
 
   final MusicStatsState stats;
   final bool asSliver;
   final bool historyPending;
+  final GlobalKey? transportKey;
 
   Widget _panels(List<Widget> children) {
     if (!asSliver) {
@@ -93,7 +103,12 @@ class _NowPlayingSection extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
       ],
-      _HeroTrackPanel(track: track, artwork: artwork, playRank: playRank),
+      _HeroTrackPanel(
+        track: track,
+        artwork: artwork,
+        playRank: playRank,
+        transportKey: transportKey,
+      ),
       if (!overview.isDemo) ...[
         const SizedBox(height: 14),
         _SongReplayPreview(
@@ -329,11 +344,13 @@ class _HeroTrackPanel extends ConsumerWidget {
     required this.track,
     required this.artwork,
     required this.playRank,
+    this.transportKey,
   });
 
   final LibraryTrack track;
   final AsyncValue<Uint8List?> artwork;
   final int? playRank;
+  final GlobalKey? transportKey;
 
   Widget _artworkContent() {
     if (artwork.isLoading && !artwork.hasValue && track.artworkAsset == null) {
@@ -413,49 +430,54 @@ class _HeroTrackPanel extends ConsumerWidget {
       ];
     }
 
-    final controls = Wrap(
-      key: const ValueKey('hero-transport-controls'),
-      spacing: 2,
+    final controls = KeyedSubtree(
+      key: transportKey,
+      child: Wrap(
+        key: const ValueKey('hero-transport-controls'),
+        spacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          IconButton(
+            tooltip: _t(context, 'Previous', '前へ'),
+            onPressed: busy ? null : controller.skipToPrevious,
+            icon: const Icon(Icons.skip_previous_rounded),
+          ),
+          IconButton.filled(
+            style: IconButton.styleFrom(
+              backgroundColor: color.primary,
+              foregroundColor: color.onPrimary,
+              minimumSize: const Size.square(48),
+            ),
+            tooltip: isPlaying
+                ? _t(context, 'Pause', '一時停止')
+                : _t(context, 'Play this track', 'この曲を再生'),
+            onPressed: busy ? null : () => controller.toggleTrack(track.id),
+            icon: Icon(
+              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            ),
+          ),
+          IconButton(
+            tooltip: _t(context, 'Next', '次へ'),
+            onPressed: busy ? null : controller.skipToNext,
+            icon: const Icon(Icons.skip_next_rounded),
+          ),
+          IconButton(
+            tooltip: _playFromBeginningLabel(context),
+            onPressed: busy ? null : () => controller.restartTrack(track.id),
+            icon: const Icon(Icons.replay_rounded),
+          ),
+        ],
+      ),
+    );
+    final links = Wrap(
+      spacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        IconButton(
-          tooltip: _t(context, 'Previous', '前へ'),
-          onPressed: busy ? null : controller.skipToPrevious,
-          icon: const Icon(Icons.skip_previous_rounded),
-        ),
-        IconButton.filled(
-          style: IconButton.styleFrom(
-            backgroundColor: color.primary,
-            foregroundColor: color.onPrimary,
-            minimumSize: const Size.square(48),
-          ),
-          tooltip: isPlaying
-              ? _t(context, 'Pause', '一時停止')
-              : _t(context, 'Play this track', 'この曲を再生'),
-          onPressed: busy ? null : () => controller.toggleTrack(track.id),
-          icon: Icon(
-            isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-          ),
-        ),
-        IconButton(
-          tooltip: _t(context, 'Next', '次へ'),
-          onPressed: busy ? null : controller.skipToNext,
-          icon: const Icon(Icons.skip_next_rounded),
-        ),
-        IconButton(
-          tooltip: _playFromBeginningLabel(context),
-          onPressed: busy ? null : () => controller.restartTrack(track.id),
-          icon: const Icon(Icons.replay_rounded),
-        ),
-      ],
-    );
-    final links = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _OpenInAppleMusicButton(track: track),
+        _OpenInAppleMusicButton(track: track, compact: true),
         _SearchWebButton(
           query: _trackWebSearchQuery(track),
           subject: track.title,
+          compact: true,
         ),
       ],
     );
@@ -563,9 +585,9 @@ class _HeroTrackPanel extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 if (!controlsOverArtwork) controls,
-                links,
                 const SizedBox(height: 12),
                 statStrip,
+                links,
               ],
             );
           }
@@ -600,20 +622,16 @@ class _HeroTrackPanel extends ConsumerWidget {
                         if (controlsBesideArt) ...[
                           const SizedBox(height: 8),
                           controls,
-                          links,
                         ],
                       ],
                     ),
                   ),
                 ],
               ),
-              if (!controlsBesideArt) ...[
-                const SizedBox(height: 8),
-                controls,
-                links,
-              ],
+              if (!controlsBesideArt) ...[const SizedBox(height: 8), controls],
               const SizedBox(height: 12),
               statStrip,
+              links,
             ],
           );
         },
@@ -2211,15 +2229,16 @@ class _PlaybackControls extends ConsumerWidget {
           tooltip: _playFromBeginningLabel(context),
           icon: const Icon(Icons.replay_rounded),
         ),
-        IconButton.filledTonal(
-          onPressed: busy || !state.isPlaying
-              ? null
-              : () {
-                  ref.read(playbackControllerProvider.notifier).pause();
-                },
-          tooltip: _t(context, 'Pause', '一時停止'),
-          icon: const Icon(Icons.pause_rounded),
-        ),
+        if (state.isPlaying && !isPlaying)
+          IconButton.filledTonal(
+            onPressed: busy
+                ? null
+                : () {
+                    ref.read(playbackControllerProvider.notifier).pause();
+                  },
+            tooltip: _t(context, 'Pause', '一時停止'),
+            icon: const Icon(Icons.pause_rounded),
+          ),
         IconButton.filledTonal(
           onPressed: busy
               ? null
@@ -2235,9 +2254,10 @@ class _PlaybackControls extends ConsumerWidget {
 }
 
 class _OpenInAppleMusicButton extends StatelessWidget {
-  const _OpenInAppleMusicButton({required this.track});
+  const _OpenInAppleMusicButton({required this.track, this.compact = false});
 
   final LibraryTrack track;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -2245,6 +2265,7 @@ class _OpenInAppleMusicButton extends StatelessWidget {
     final exactSongLink = hasAppleMusicSongLink(track);
     return Align(
       alignment: Alignment.centerLeft,
+      widthFactor: compact ? 1 : null,
       child: TextButton.icon(
         style: TextButton.styleFrom(
           foregroundColor: theme.colorScheme.onSurface,
@@ -2263,10 +2284,15 @@ class _OpenInAppleMusicButton extends StatelessWidget {
 }
 
 class _SearchWebButton extends StatelessWidget {
-  const _SearchWebButton({required this.query, required this.subject});
+  const _SearchWebButton({
+    required this.query,
+    required this.subject,
+    this.compact = false,
+  });
 
   final String query;
   final String subject;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -2277,12 +2303,17 @@ class _SearchWebButton extends StatelessWidget {
     final theme = Theme.of(context);
     return Align(
       alignment: Alignment.centerLeft,
+      widthFactor: compact ? 1 : null,
       child: TextButton.icon(
         style: TextButton.styleFrom(
           foregroundColor: theme.colorScheme.onSurfaceVariant,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          visualDensity: VisualDensity.compact,
+          tapTargetSize: compact
+              ? MaterialTapTargetSize.padded
+              : MaterialTapTargetSize.shrinkWrap,
+          visualDensity: compact
+              ? VisualDensity.standard
+              : VisualDensity.compact,
         ),
         onPressed: () => _openWebSearch(context, query, subject),
         icon: const Icon(Icons.travel_explore_rounded, size: 18),

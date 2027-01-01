@@ -3,13 +3,14 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/library_snapshot.dart';
+import '../domain/calendar_ranking.dart';
 import 'library_snapshot_store_base.dart';
 
 SnapshotStore createSnapshotStore() {
   return const PreferencesSnapshotStore();
 }
 
-class PreferencesSnapshotStore implements SnapshotStore {
+class PreferencesSnapshotStore implements SnapshotStore, PeriodSnapshotStore {
   const PreferencesSnapshotStore();
 
   @override
@@ -30,6 +31,10 @@ class PreferencesSnapshotStore implements SnapshotStore {
     }
     return SnapshotHistory.empty;
   }
+
+  @override
+  Future<SnapshotHistory> loadPeriodHistory(CalendarPeriod period) async =>
+      calendarPeriodHistory(await loadHistory(), period);
 
   @override
   Future<void> writeSnapshot(DailyLibrarySnapshot snapshot) async {

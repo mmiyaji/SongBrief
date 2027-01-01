@@ -158,8 +158,9 @@ void main() {
     );
 
     // A dated event supersedes the observation fallback and shifts its day.
+    final datedDay = DateTime(today.year, today.month, today.day - 2);
     container.read(supplementalHistoryProvider.notifier).ingest([
-      outside.copyWith(lastPlayedAt: today.subtract(const Duration(days: 2))),
+      outside.copyWith(lastPlayedAt: datedDay),
     ]);
     await tester.pumpAndSettle();
     expect(
@@ -168,12 +169,22 @@ void main() {
       ),
       findsNothing,
     );
+    // On the first or second day of a month, a dated event from two
+    // completed calendar days ago belongs to the previous calendar month.
+    // Navigate the actual expanded calendar rather than expecting a day
+    // from another month to be rendered in the current one (e.g. Jan 1).
+    if (datedDay.year != today.year || datedDay.month != today.month) {
+      final previous = find
+          .byKey(const ValueKey('activity-calendar-previous-month'))
+          .last;
+      await tester.ensureVisible(previous);
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(previous).onPressed, isNotNull);
+      await tester.tap(previous);
+      await tester.pumpAndSettle();
+    }
     final datedCell = find
-        .byKey(
-          ValueKey(
-            'activity-calendar-day-${_dateKey(today.subtract(const Duration(days: 2)))}',
-          ),
-        )
+        .byKey(ValueKey('activity-calendar-day-${_dateKey(datedDay)}'))
         .last;
     expect(
       tester.widget<Semantics>(datedCell).properties.label,

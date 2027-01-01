@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/library_load_progress.dart';
 import '../domain/library_overview.dart';
 import '../domain/library_snapshot.dart';
+import '../domain/calendar_ranking.dart';
 import '../domain/library_track.dart';
 import '../domain/music_library_authorization.dart';
 import '../domain/music_stats_state.dart';
@@ -435,6 +436,18 @@ class MusicStatsRepository {
     } on Object {
       return const SnapshotSyncResult(status: SnapshotSyncStatus.error);
     }
+  }
+
+  Future<SnapshotHistory> loadCalendarPeriodHistory(
+    CalendarPeriod period, {
+    required SnapshotHistory displayedHistory,
+    required bool isDemo,
+  }) {
+    // Non-iOS demo / injected widget fixtures have no native persistent store.
+    if (isDemo || !_isIosMusicRuntime) {
+      return Future.value(calendarPeriodHistory(displayedHistory, period));
+    }
+    return _snapshotRepository.loadPeriodHistory(period);
   }
 
   Future<SnapshotHistory> loadSnapshotHistory() {

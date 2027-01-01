@@ -897,6 +897,70 @@ enum SnapshotFileStore {
     return result
   }
 
+  /// Read only selected calendar dates (plus surrounding observations),
+  /// even when these records predate the recent detailed-history limit.
+  /// The revision is recalculated from selected file metadata across batches;
+  /// a concurrent write/deletion fails the request instead of mixing versions.
+  static func readSnapshotPeriodJSON(startKey: String, endKey: String,
+                                     offset: Int, batchSize: Int,
+                                     expectedRevision: String?, directoryOverride: URL? = nil) -> Data? {
+    operationLock.lock()
+    defer { operationLock.unlock() }
+    guard isValidDateKey(startKey), isValidDateKey(endKey), startKey < endKey,
+          offset >= 0 else { return nil }
+    guard let directory = directoryOverride ?? snapshotsDirectory(create: false) else { return nil }
+    var files: [URL] = []
+    if FileManager.default.fileExists(atPath: directory.path) {
+      guard let listed = try? FileManager.default.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: nil
+      ) else { return nil }
+      files = listed.filter(isSnapshotFile).sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+    let keys = files.map { $0.deletingPathExtension().lastPathComponent }
+    let lower = keys.firstIndex { $0 >= startKey } ?? keys.count
+    let upper = keys.firstIndex { $0 >= endKey } ?? keys.count
+    let first = max(0, lower - 1)
+    let last = min(keys.count, upper + 1)
+    let selected = Array(files[first..<last])
+    let selectedKeys = Array(keys[first..<last])
+    var metadata = [startKey, endKey]
+    for (key, url) in zip(selectedKeys, selected) {
+      guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+            let modified = values.contentModificationDate, let size = values.fileSize else { return nil }
+      metadata.append("\(key):\(modified.timeIntervalSince1970):\(size)")
+    }
+    let revision = SHA256.hash(data: Data(metadata.joined(separator: "|").utf8))
+      .map { String(format: "%02x", $0) }.joined()
+    if let expectedRevision {
+      guard expectedRevision == revision else { return nil }
+    } else if offset != 0 { return nil }
+    guard offset <= selected.count else { return nil }
+    let maxEnd = min(selected.count, offset + max(1, min(batchSize, 16)))
+    var payloads: [Data] = []
+    var totalBytes = 0
+    for index in offset..<maxEnd {
+      let url = selected[index]
+      guard let data = try? Data(contentsOf: url) else { return nil }
+      // One unusually large snapshot may exceed the ordinary page budget;
+      // keep it alone on the worker, never widen the queried date range.
+      if !payloads.isEmpty && totalBytes + data.count > historyBatchByteLimit { break }
+      payloads.append(data)
+      totalBytes += data.count
+    }
+    let end = offset + payloads.count
+    guard let dates = try? JSONSerialization.data(withJSONObject: Array(selectedKeys[offset..<end])) else { return nil }
+    let next = end < selected.count ? String(end) : "null"
+    var result = Data("{\"revision\":\"\(revision)\",\"next\":\(next),\"dates\":".utf8)
+    result.append(dates)
+    result.append(Data(",\"snapshots\":[".utf8))
+    for (index, data) in payloads.enumerated() {
+      if index != 0 { result.append(44) }
+      result.append(data)
+    }
+    result.append(Data("]}".utf8))
+    return result
+  }
+
   static func releaseSnapshotHistoryReadCache() {
     operationLock.lock()
     defer { operationLock.unlock() }

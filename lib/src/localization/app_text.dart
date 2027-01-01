@@ -1374,4 +1374,93 @@ const _copyTranslations = <String, _LocalizedCopy>{
     zh: '广告暂时不可用',
     ko: '광고를 일시적으로 사용할 수 없습니다',
   ),
+  'Comparable record intervals: {0}': _LocalizedCopy(
+    ja: '比較できた記録区間：{0}',
+    zh: '可比较的记录区间：{0}',
+    ko: '비교 가능한 기록 구간: {0}',
+  ),
+  'Completed-date comparison (observed)': _LocalizedCopy(
+    ja: '確定日の比較（記録値）',
+    zh: '已结束日期对比（观测值）',
+    ko: '완료된 날짜 비교 (관측값)',
+  ),
+  'Could not load records for this period. Try again after refreshing.':
+      _LocalizedCopy(
+        ja: '期間の記録を読み込めませんでした。更新後に再度お試しください。',
+        zh: '无法加载此期间的记录。请刷新后重试。',
+        ko: '이 기간의 기록을 불러오지 못했습니다. 새로 고친 후 다시 시도하세요.',
+      ),
+  'Counting in progress': _LocalizedCopy(ja: '集計中', zh: '统计中', ko: '집계 중'),
+  'Intervals crossing boundaries or with invalid counters are excluded.':
+      _LocalizedCopy(
+        ja: '期間をまたぐ区間や比較できない記録は集計から除外しています。',
+        zh: '跨越期间边界或计数无效的区间不计入统计。',
+        ko: '기간 경계를 넘거나 카운터가 유효하지 않은 구간은 제외됩니다.',
+      ),
+  'Library play-count changes observed within the calendar period.':
+      _LocalizedCopy(
+        ja: '暦の期間内に確認できたライブラリの再生回数の増加です。',
+        zh: '所选日历期间内观察到的资料库播放次数增量。',
+        ko: '선택한 달력 기간 내에서 관측된 보관함 재생 횟수 증가입니다.',
+      ),
+  'Matching completed-date records are not available.': _LocalizedCopy(
+    ja: '比較できる確定日の記録がありません。',
+    zh: '缺少可比较的已结束日期记录。',
+    ko: '비교할 수 있는 완료된 날짜의 기록이 없습니다.',
+  ),
+  'No play-count increases were observed in comparable records.':
+      _LocalizedCopy(
+        ja: '比較できた記録に再生回数の増加はありませんでした。',
+        zh: '可比较的记录中未观察到播放次数增加。',
+        ko: '비교 가능한 기록에서 재생 횟수 증가가 관측되지 않았습니다.',
+      ),
+  'Not enough comparable records within this period. Unobserved plays are not counted.':
+      _LocalizedCopy(
+        ja: 'この期間内に比較できる記録が不足しています。確認できない再生は集計しません。',
+        zh: '此期间内可比较的记录不足。未观察到的播放不计入统计。',
+        ko: '이 기간에 비교할 수 있는 기록이 부족합니다. 관측되지 않은 재생은 집계하지 않습니다.',
+      ),
+  'Observed change: {0}': _LocalizedCopy(
+    ja: '記録値の差: {0}',
+    zh: '观测差值：{0}',
+    ko: '관측값 차이: {0}',
+  ),
+  'Observed: {0} – {1}': _LocalizedCopy(
+    ja: '確認範囲：{0} ～ {1}',
+    zh: '观察范围：{0} 至 {1}',
+    ko: '관측 범위: {0} ~ {1}',
+  ),
+  'Open listening calendar': _LocalizedCopy(
+    ja: '聴取カレンダーを開く',
+    zh: '打开听歌日历',
+    ko: '청취 캘린더 열기',
+  ),
+  'Recording and sync': _LocalizedCopy(
+    ja: '記録・同期',
+    zh: '记录与同步',
+    ko: '기록 및 동기화',
+  ),
+  'Upcoming week': _LocalizedCopy(ja: '今後の週', zh: '未来的一周', ko: '예정된 주'),
+  'Next period': _LocalizedCopy(ja: '次の期間', zh: '下一期间', ko: '다음 기간'),
+  'Previous period': _LocalizedCopy(ja: '前の期間', zh: '上一期间', ko: '이전 기간'),
+  'Some songs lack comparable counters and are not counted.': _LocalizedCopy(
+    ja: '比較できる記録がない曲の再生は集計していません。',
+    zh: '部分歌曲缺少可比较的计数，不计入统计。',
+    ko: '일부 곡은 비교할 수 있는 기록이 없어 집계하지 않습니다.',
+  ),
+  'All-time rankings': _LocalizedCopy(
+    ja: '累計ランキング',
+    zh: '累计排行榜',
+    ko: '전체 기간 순위',
+  ),
+  'Cross-boundary observation': _LocalizedCopy(
+    ja: '期間をまたぐ観測',
+    zh: '跨期观测',
+    ko: '기간 경계를 넘는 관측',
+  ),
+  'Observed interval highlights': _LocalizedCopy(
+    ja: '観測期間のハイライト',
+    zh: '观测区间亮点',
+    ko: '관측 구간의 주요 내용',
+  ),
 };

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/library_overview.dart';
 import '../domain/library_snapshot.dart';
+import '../domain/calendar_ranking.dart';
 import 'library_snapshot_store.dart';
 
 final librarySnapshotRepositoryProvider = Provider<LibrarySnapshotRepository>((
@@ -28,6 +29,17 @@ class LibrarySnapshotRepository {
   Future<SnapshotHistory> loadHistory() async {
     await _migrateLegacyHistoryIfNeeded();
     return _effectiveStore.loadHistory();
+  }
+
+  Future<SnapshotHistory> loadPeriodHistory(CalendarPeriod period) async {
+    await _migrateLegacyHistoryIfNeeded();
+    final store = _effectiveStore;
+    if (store is PeriodSnapshotStore) {
+      return (store as PeriodSnapshotStore).loadPeriodHistory(period);
+    }
+    // In-memory compatibility for injected stores. Production file and iOS
+    // readers never load the full detailed history for a period query.
+    return calendarPeriodHistory(await store.loadHistory(), period);
   }
 
   Future<SnapshotHistory> recordSnapshot(

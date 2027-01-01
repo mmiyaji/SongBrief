@@ -39,17 +39,19 @@ void main() {
         nativeAfter,
         for (final track in otherTracks) track.copyWith(playCount: 5),
       ], isDemo: false);
+      final now = DateTime.now();
+      final past = DateTime(now.year, now.month - 1);
       final history = SnapshotHistory.empty
           .withSnapshot(
             DailyLibrarySnapshot.fromOverview(
               before,
-              capturedAt: DateTime(2026, 10, 28, 12),
+              capturedAt: DateTime(past.year, past.month, 5, 12),
             ),
           )
           .withSnapshot(
             DailyLibrarySnapshot.fromOverview(
               after,
-              capturedAt: DateTime(2026, 10, 30, 12),
+              capturedAt: DateTime(past.year, past.month, 7, 12),
             ),
           );
       final state = MusicStatsState(
@@ -86,6 +88,42 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Period movers'), findsOneWidget);
+      final previous = find.byKey(const ValueKey('calendar-ranking-previous'));
+      await tester.ensureVisible(previous);
+      await tester.tap(previous);
+      await tester.pumpAndSettle();
+      final heading = find.byKey(const ValueKey('calendar-ranking-heading'));
+      final selectedLabel = tester
+          .widget<Text>(
+            find.descendant(of: heading, matching: find.byType(Text)).first,
+          )
+          .data;
+      final container = ProviderScope.containerOf(tester.element(heading));
+      container.read(startupOverviewProvider.notifier).publish(state);
+      final controller =
+          container.read(musicStatsControllerProvider.notifier) as _FixedStats;
+      controller.beginPending();
+      await tester.pump();
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(of: heading, matching: find.byType(Text)).first,
+            )
+            .data,
+        selectedLabel,
+      );
+      expect(tester.widget<TextButton>(heading).onPressed, isNull);
+      expect(tester.widget<IconButton>(previous).onPressed, isNull);
+      controller.finishPending();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(of: heading, matching: find.byType(Text)).first,
+            )
+            .data,
+        selectedLabel,
+      );
       expect(find.text('Rising now'), findsOneWidget);
       expect(find.text('Rank changes'), findsOneWidget);
       expect(find.text('Library song'), findsWidgets);
@@ -102,7 +140,10 @@ void main() {
         findRichText: true,
       );
       expect(explanation, findsNothing);
-      await tester.tap(find.byKey(const ValueKey('ranking-info-button')));
+      final rankingInfo = find.byKey(const ValueKey('ranking-info-button'));
+      await tester.ensureVisible(rankingInfo);
+      await tester.pumpAndSettle();
+      await tester.tap(rankingInfo);
       await tester.pumpAndSettle();
       expect(explanation, findsOneWidget);
 
@@ -330,6 +371,9 @@ class _FixedStats extends MusicStatsController {
   Future<MusicStatsState> build() async => fixture;
 
   static MusicStatsState fixture = _nativeStats;
+
+  void beginPending() => state = const AsyncLoading<MusicStatsState>();
+  void finishPending() => state = AsyncData(fixture);
 }
 
 final _supplementalRevisionProvider =

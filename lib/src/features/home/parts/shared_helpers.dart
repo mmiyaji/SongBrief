@@ -2984,14 +2984,6 @@ String _normalizeLyricsText(String lyrics) {
   return lyrics.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
 }
 
-String _trendRangeLabel(BuildContext context, TrendRange range) {
-  return switch (range) {
-    TrendRange.week => _t(context, '7 days', '7日間', zh: '7天', ko: '7일'),
-    TrendRange.month => _t(context, '4 weeks', '4週間', zh: '4周', ko: '4주'),
-    TrendRange.year => _t(context, '1 year', '1年間', zh: '1年', ko: '1년'),
-  };
-}
-
 String _rankingScopeLabel(BuildContext context, RankingScope scope) {
   return switch (scope) {
     RankingScope.tracks => _t(context, 'Songs', '曲'),

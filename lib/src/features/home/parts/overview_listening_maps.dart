@@ -585,24 +585,20 @@ class _InteractiveReleaseYearChartState
               lineBarsData: [
                 LineChartBarData(
                   spots: spots,
-                  isCurved: true,
-                  preventCurveOverShooting: true,
-                  color: theme.colorScheme.primary,
-                  barWidth: 3,
-                  isStrokeCapRound: true,
-                  isStrokeJoinRound: true,
+                  // Release year is a discrete bucket, not a continuous
+                  // listening trend. Keep the time-scaled X axis and point
+                  // interaction, but never interpolate between years.
+                  isCurved: false,
+                  color: Colors.transparent,
+                  barWidth: 0,
                   showingIndicators: selectedIndex < 0
                       ? const []
                       : [selectedIndex],
-                  belowBarData: BarAreaData(
-                    show: true,
-                    color: theme.colorScheme.primary.withValues(alpha: 0.08),
-                  ),
+                  belowBarData: BarAreaData(show: false),
                   dotData: FlDotData(
                     getDotPainter: (spot, percent, barData, index) {
-                      final bucket = buckets[index];
                       return FlDotCirclePainter(
-                        radius: 4.8 + math.min(bucket.trackCount, 6) * 0.42,
+                        radius: index == selectedIndex ? 6 : 4.8,
                         color: theme.colorScheme.primary,
                         strokeWidth: 2,
                         strokeColor: theme.colorScheme.surface,
@@ -1409,7 +1405,10 @@ class _ActivityHeatmapCalendar extends StatelessWidget {
           (week) => week.fold<int>(
             0,
             (total, date) =>
-                total + (byDate[snapshotDateKey(date)]?.playCount ?? 0),
+                total +
+                (date.isAfter(today)
+                    ? 0
+                    : byDate[snapshotDateKey(date)]?.playCount ?? 0),
           ),
         )
         .toList();
@@ -1697,7 +1696,11 @@ class _ActivityHeatmapCalendar extends StatelessWidget {
                     maxTotal: maxTotal,
                     hasRecord: fullWeeks[weekIndex].any(
                       (date) =>
-                          byDate[snapshotDateKey(date)]?.hasRecord ?? false,
+                          !date.isAfter(today) &&
+                          (byDate[snapshotDateKey(date)]?.hasRecord ?? false),
+                    ),
+                    future: fullWeeks[weekIndex].every(
+                      (date) => date.isAfter(today),
                     ),
                     // Only a week that has not ended yet is partial; past
                     // days without a record already show as "–".
@@ -1964,16 +1967,20 @@ class _ActivityCalendarWeekTotal extends StatelessWidget {
     required this.maxTotal,
     required this.hasRecord,
     required this.incomplete,
+    required this.future,
   });
   final int total;
   final int maxTotal;
   final bool hasRecord;
   final bool incomplete;
+  final bool future;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final label = !hasRecord
+    final label = future
+        ? _t(context, 'Upcoming week', '今後の週', zh: '未来的一周', ko: '예정된 주')
+        : !hasRecord
         ? _t(context, 'No record', '記録なし', zh: '无记录', ko: '기록 없음')
         : '${_playCountLabel(context, total)}${incomplete ? _t(context, ' (partial)', '（途中）', zh: '（部分）', ko: ' (일부)') : ''}';
     final bar = ClipRRect(
@@ -1991,7 +1998,7 @@ class _ActivityCalendarWeekTotal extends StatelessWidget {
       ),
     );
     final value = Text(
-      label,
+      future ? '$label —' : label,
       textAlign: TextAlign.right,
       style: theme.textTheme.labelSmall?.copyWith(
         color: incomplete || !hasRecord
@@ -2000,6 +2007,11 @@ class _ActivityCalendarWeekTotal extends StatelessWidget {
         fontWeight: FontWeight.w800,
       ),
     );
+    // No record and future are not zero plays; never draw a quantitative
+    // baseline bar for an unknown or not-yet-observed week.
+    if (future || !hasRecord) {
+      return Semantics(label: label, excludeSemantics: true, child: value);
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final stacked =

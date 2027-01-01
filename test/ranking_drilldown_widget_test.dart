@@ -6,23 +6,53 @@ import 'package:songbrief/src/features/home/home_controller.dart';
 import 'package:songbrief/src/settings/app_preferences.dart';
 
 void main() {
-  testWidgets('shows ranking extension sections below the main ranking', (
+  testWidgets(
+    'shows calendar ranking before the existing all-time and extension views',
+    (tester) async {
+      await _pumpRankings(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Top Songs'), findsOneWidget);
+      expect(find.text('More rankings'), findsOneWidget);
+      expect(find.text('Period movers'), findsOneWidget);
+      expect(find.text('Rising now'), findsOneWidget);
+      expect(find.text('Rediscovery'), findsOneWidget);
+      expect(find.text('Rank changes'), findsOneWidget);
+
+      final heading = find.byKey(const ValueKey('calendar-ranking-heading'));
+      expect(heading, findsOneWidget);
+      final unit = find.byKey(const ValueKey('calendar-ranking-unit'));
+      await tester.tap(find.descendant(of: unit, matching: find.text('Year')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: unit, matching: find.text('Month')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const ValueKey('calendar-ranking-next')),
+            )
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
+  testWidgets('one tap reaches the all-time ranking from the calendar header', (
     tester,
   ) async {
     await _pumpRankings(tester);
+    tester.view.physicalSize = const Size(320, 640);
     await tester.pumpAndSettle();
-
-    expect(find.text('Top Songs'), findsOneWidget);
-    expect(find.text('More rankings'), findsOneWidget);
-    expect(find.text('Period movers'), findsOneWidget);
-    expect(find.text('Rising now'), findsOneWidget);
-    expect(find.text('Rediscovery'), findsOneWidget);
-    expect(find.text('Rank changes'), findsOneWidget);
-
-    await tester.tap(find.text('4 weeks'));
+    final jump = find.byKey(const ValueKey('all-time-ranking-jump'));
+    final heading = find.byKey(const ValueKey('all-time-ranking-heading'));
+    expect(jump.hitTestable(), findsOneWidget);
+    await tester.tap(jump);
     await tester.pumpAndSettle();
-
-    expect(find.text('4 weeks'), findsOneWidget);
+    expect(heading.hitTestable(), findsOneWidget);
+    expect(find.text('Top Songs').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('opens artist ranking entries as artist song groups', (
@@ -31,9 +61,13 @@ void main() {
     await _pumpRankings(tester);
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Artists').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Artists').last);
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Nami Arata').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Nami Arata').last);
     await tester.pumpAndSettle();
 
@@ -49,9 +83,13 @@ void main() {
     await _pumpRankings(tester);
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Albums').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Albums').last);
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Nami Arata - Night Transit').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Nami Arata - Night Transit').first);
     await tester.pumpAndSettle();
 

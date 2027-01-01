@@ -167,6 +167,23 @@ final class MusicLibraryBridge: NSObject, FlutterStreamHandler {
         SnapshotFileStore.releaseSnapshotHistoryReadCache()
         return nil
       }
+    case "loadLocalSnapshotPeriodBytes":
+      guard let arguments = call.arguments as? [String: Any],
+            let startKey = arguments["startKey"] as? String,
+            let endKey = arguments["endKey"] as? String else {
+        result(nil)
+        return
+      }
+      let offset = (arguments["offset"] as? NSNumber)?.intValue ?? 0
+      let batchSize = (arguments["batchSize"] as? NSNumber)?.intValue ?? 16
+      let revision = arguments["revision"] as? String
+      runSnapshotStoreOperation(result: result, replyOnWorker: true) {
+        guard let data = SnapshotFileStore.readSnapshotPeriodJSON(
+          startKey: startKey, endKey: endKey, offset: offset,
+          batchSize: batchSize, expectedRevision: revision
+        ) else { return nil }
+        return FlutterStandardTypedData(bytes: data)
+      }
     case "loadLocalSnapshotHistoryBytes":
       let arguments = call.arguments as? [String: Any]
       let requestedLimit = (arguments?["detailedLimit"] as? NSNumber)?.intValue ?? 400

@@ -4,11 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../domain/library_snapshot.dart';
+import '../domain/calendar_ranking.dart';
 import 'background_platform_call.dart';
 import 'library_snapshot_store_base.dart';
 import 'private_diagnostics.dart';
 
-class MethodChannelSnapshotStore implements SnapshotStore {
+class MethodChannelSnapshotStore implements SnapshotStore, PeriodSnapshotStore {
   const MethodChannelSnapshotStore({
     this._channel = const MethodChannel(channelName),
   });
@@ -208,6 +209,65 @@ class MethodChannelSnapshotStore implements SnapshotStore {
   }
 
   @override
+  Future<SnapshotHistory> loadPeriodHistory(CalendarPeriod period) {
+    final channel = _channel;
+    final from = period.start;
+    final to = period.endExclusive;
+    final startKey = snapshotDateKey(
+      DateTime(from.year, from.month, from.day - 2),
+    );
+    final endKey = snapshotDateKey(DateTime(to.year, to.month, to.day + 2));
+    Future<SnapshotHistory> read({required bool useCompute}) async {
+      var offset = 0;
+      String? revision;
+      final snapshots = <DailyLibrarySnapshot>[];
+      while (true) {
+        final bytes = await channel.invokeMethod<Uint8List>(
+          'loadLocalSnapshotPeriodBytes',
+          {
+            'startKey': startKey,
+            'endKey': endKey,
+            'offset': offset,
+            'batchSize': 16,
+            'revision': revision,
+          },
+        );
+        if (bytes == null) {
+          throw const FormatException(
+            'Selected snapshot period changed or is unavailable',
+          );
+        }
+        final batch = useCompute
+            ? await compute(
+                _decodePeriodHistoryBytes,
+                bytes,
+                debugLabel: 'decode period snapshot history',
+              )
+            : _decodePeriodHistoryBytes(bytes);
+        if (revision != null && batch.revision != revision) {
+          throw const FormatException('Selected snapshot period changed');
+        }
+        revision = batch.revision;
+        snapshots.addAll(batch.history.snapshots);
+        if (batch.next == null) break;
+        if (batch.history.snapshotCount == 0 ||
+            batch.next != offset + batch.history.snapshotCount) {
+          throw const FormatException('Invalid snapshot period offset');
+        }
+        offset = batch.next!;
+      }
+      snapshots.sort((a, b) => a.dateKey.compareTo(b.dateKey));
+      return SnapshotHistory(snapshots: List.unmodifiable(snapshots));
+    }
+
+    return runPlatformCallOffUiIsolate(
+      offUiIsolate: () => read(useCompute: false),
+      onUiIsolate: () => read(useCompute: true),
+      debugName: 'load selected snapshot period',
+    );
+  }
+
+  @override
   Future<void> writeSnapshot(DailyLibrarySnapshot snapshot) async {
     await _requireSuccess('writeLocalSnapshot', <String, Object?>{
       'snapshot': snapshot.toJson(),
@@ -285,7 +345,13 @@ class _HistoryBatch {
   final SnapshotHistory history;
 }
 
-_HistoryBatch _decodeHistoryBytes(Uint8List bytes) {
+_HistoryBatch _decodePeriodHistoryBytes(Uint8List bytes) =>
+    _decodeHistoryBytes(bytes, strictPeriod: true);
+
+_HistoryBatch _decodeHistoryBytes(
+  Uint8List bytes, {
+  bool strictPeriod = false,
+}) {
   final Object? decoded = utf8.decoder.fuse(json.decoder).convert(bytes);
   if (decoded is! Map<String, dynamic> ||
       decoded['dates'] is! List ||
@@ -310,6 +376,15 @@ _HistoryBatch _decodeHistoryBytes(Uint8List bytes) {
   return _HistoryBatch(
     decoded['revision'] as String,
     decoded['next'] as int?,
-    _decodeSnapshotHistory(snapshots),
+    strictPeriod
+        ? SnapshotHistory(
+            snapshots: List.unmodifiable([
+              for (final raw in snapshots)
+                decodeCalendarPeriodSnapshot(
+                  (raw as Map).cast<String, Object?>(),
+                ),
+            ]),
+          )
+        : _decodeSnapshotHistory(snapshots),
   );
 }

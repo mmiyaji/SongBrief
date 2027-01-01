@@ -7,6 +7,7 @@ import 'package:songbrief/src/data/library_snapshot_repository.dart';
 import 'package:songbrief/src/data/library_snapshot_store_io.dart';
 import 'package:songbrief/src/domain/library_overview.dart';
 import 'package:songbrief/src/domain/library_snapshot.dart';
+import 'package:songbrief/src/domain/calendar_ranking.dart';
 import 'package:songbrief/src/domain/library_track.dart';
 
 void main() {
@@ -30,6 +31,55 @@ void main() {
   tearDown(() async {
     if (await snapshotDirectory.exists()) {
       await snapshotDirectory.delete(recursive: true);
+    }
+  });
+
+  test('period query loads detailed old files beyond latest 400 only plus neighbors', () async {
+    // Direct fixtures avoid repeatedly rebuilding the normal index. An
+    // unrelated malformed future file would fail a full-history reader.
+    for (var offset = 0; offset < 440; offset++) {
+      final day = DateTime(2025, 12, 30 + offset);
+      final snapshot = _snapshotWithTrack(day);
+      await File('${snapshotDirectory.path}/${snapshot.dateKey}.json')
+          .writeAsString(jsonEncode(snapshot.toJson()));
+    }
+    await File('${snapshotDirectory.path}/2028-01-01.json')
+        .writeAsString('{invalid');
+    final history = await repository.loadPeriodHistory(
+      CalendarPeriod.month(DateTime(2026, 1)),
+    );
+    expect(history.snapshots.first.dateKey, '2025-12-30');
+    expect(history.snapshots.last.dateKey, '2026-02-03');
+    expect(history.snapshotCount, 36);
+    expect(history.snapshots.every((s) => s.tracks.isNotEmpty), isTrue);
+    expect(
+      await File('${snapshotDirectory.path}/2028-01-01.json').readAsString(),
+      '{invalid',
+    );
+  });
+
+  test('period file query rejects valid JSON with missing captured timestamp or counter', () async {
+    final snapshot = _snapshotWithTrack(DateTime(2026, 1, 5));
+    final file = File('${snapshotDirectory.path}/${snapshot.dateKey}.json');
+    for (final missing in ['capturedAtMillis', 'playCount', 'mismatchedDate']) {
+      final payload = snapshot.toJson();
+      if (missing == 'capturedAtMillis') {
+        payload.remove(missing);
+      } else if (missing == 'mismatchedDate') {
+        payload['capturedAtMillis'] = DateTime(
+          2027,
+          1,
+          1,
+        ).millisecondsSinceEpoch;
+      } else {
+        (payload['tracks'] as List).first.remove(missing);
+      }
+      await file.writeAsString(jsonEncode(payload));
+      await expectLater(
+        repository.loadPeriodHistory(CalendarPeriod.month(DateTime(2026, 1))),
+        throwsFormatException,
+      );
+      expect(await file.exists(), isTrue);
     }
   });
 

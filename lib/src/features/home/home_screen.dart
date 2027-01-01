@@ -17,6 +17,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/apple_music_link.dart';
+import '../../domain/calendar_ranking.dart';
+import '../../domain/recap_period_comparison.dart';
 import '../../domain/library_load_progress.dart';
 import '../../domain/library_overview.dart';
 import '../../domain/library_snapshot.dart';
@@ -28,6 +30,7 @@ import '../../domain/music_stats_state.dart';
 import '../../domain/supplemental_listening_history.dart';
 import '../../analytics/crash_reporting.dart';
 import '../../data/music_library_channel.dart';
+import '../../data/music_stats_repository.dart';
 import '../../data/listening_diagnostics.dart';
 import '../../data/startup_diagnostics.dart';
 import '../../data/private_diagnostics.dart';
@@ -830,6 +833,8 @@ class _MobilePlaybackChrome extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).colorScheme;
     final playback = ref.watch(playbackControllerProvider);
+    final selectedSection = ref.watch(homeSectionProvider);
+    final transportVisibility = ref.watch(_heroTransportVisibilityProvider);
     final overview = stats?.overview;
     final activeTrack = overview == null
         ? null
@@ -878,7 +883,15 @@ class _MobilePlaybackChrome extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (track != null) ...[
-                        _MiniPlayerBar(track: track),
+                        ValueListenableBuilder<bool>(
+                          valueListenable: transportVisibility,
+                          builder: (context, heroVisible, _) => _MiniPlayerBar(
+                            track: track,
+                            showTransport:
+                                selectedSection != HomeSection.playing ||
+                                !heroVisible,
+                          ),
+                        ),
                         const SizedBox(height: 2),
                       ],
                       const _BottomTabs(),
@@ -895,9 +908,10 @@ class _MobilePlaybackChrome extends ConsumerWidget {
 }
 
 class _MiniPlayerBar extends ConsumerWidget {
-  const _MiniPlayerBar({required this.track});
+  const _MiniPlayerBar({required this.track, required this.showTransport});
 
   final LibraryTrack track;
+  final bool showTransport;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -909,6 +923,7 @@ class _MiniPlayerBar extends ConsumerWidget {
     final colors = theme.colorScheme;
     final isLight = colors.brightness == Brightness.light;
     return DecoratedBox(
+      key: const ValueKey('mini-player'),
       decoration: BoxDecoration(
         color: isLight
             ? colors.surfaceContainerHighest
@@ -921,7 +936,10 @@ class _MiniPlayerBar extends ConsumerWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        padding: EdgeInsets.symmetric(
+          horizontal: 8,
+          vertical: showTransport ? 7 : 0,
+        ),
         child: Row(
           children: [
             Expanded(
@@ -945,54 +963,65 @@ class _MiniPlayerBar extends ConsumerWidget {
                         horizontal: 2,
                         vertical: 2,
                       ),
-                      child: Row(
-                        children: [
-                          _MiniArtwork(track: track, artwork: artwork),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              track.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                color: theme.colorScheme.onSurface,
-                                fontWeight: FontWeight.w800,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Row(
+                          children: [
+                            _MiniArtwork(
+                              track: track,
+                              artwork: artwork,
+                              dimension: showTransport ? 38 : 28,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                track.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: theme.colorScheme.onSurface,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                            if (!showTransport)
+                              const Icon(Icons.chevron_right_rounded, size: 20),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-            IconButton(
-              onPressed: busy
-                  ? null
-                  : () {
-                      ref
-                          .read(playbackControllerProvider.notifier)
-                          .toggleTrack(track.id);
-                    },
-              tooltip: isPlaying
-                  ? _t(context, 'Pause', '一時停止')
-                  : _t(context, 'Play', '再生'),
-              icon: Icon(
-                isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            if (showTransport) ...[
+              IconButton(
+                onPressed: busy
+                    ? null
+                    : () {
+                        ref
+                            .read(playbackControllerProvider.notifier)
+                            .toggleTrack(track.id);
+                      },
+                tooltip: isPlaying
+                    ? _t(context, 'Pause', '一時停止')
+                    : _t(context, 'Play', '再生'),
+                icon: Icon(
+                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                ),
               ),
-            ),
-            IconButton(
-              onPressed: busy
-                  ? null
-                  : () {
-                      ref
-                          .read(playbackControllerProvider.notifier)
-                          .skipToNext();
-                    },
-              tooltip: _t(context, 'Next', '次へ'),
-              icon: const Icon(Icons.skip_next_rounded),
-            ),
+              IconButton(
+                onPressed: busy
+                    ? null
+                    : () {
+                        ref
+                            .read(playbackControllerProvider.notifier)
+                            .skipToNext();
+                      },
+                tooltip: _t(context, 'Next', '次へ'),
+                icon: const Icon(Icons.skip_next_rounded),
+              ),
+            ],
           ],
         ),
       ),
@@ -1001,10 +1030,15 @@ class _MiniPlayerBar extends ConsumerWidget {
 }
 
 class _MiniArtwork extends StatelessWidget {
-  const _MiniArtwork({required this.track, required this.artwork});
+  const _MiniArtwork({
+    required this.track,
+    required this.artwork,
+    this.dimension = 38,
+  });
 
   final LibraryTrack track;
   final AsyncValue<Uint8List?> artwork;
+  final double dimension;
 
   @override
   Widget build(BuildContext context) {
@@ -1012,7 +1046,7 @@ class _MiniArtwork extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: SizedBox.square(
-        dimension: 38,
+        dimension: dimension,
         child: bytes == null
             ? track.artworkAsset == null
                   ? ColoredBox(
@@ -1228,6 +1262,57 @@ class _StatsContent extends ConsumerStatefulWidget {
 
 class _StatsContentState extends ConsumerState<_StatsContent> {
   final _settingsKey = GlobalKey<_SettingsSectionState>();
+  final _heroTransportKey = GlobalKey();
+  bool _visibilityCheckPending = false;
+
+  void _scheduleTransportVisibilityCheck() {
+    if (_visibilityCheckPending || !mounted) return;
+    _visibilityCheckPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilityCheckPending = false;
+      if (!mounted) return;
+      final visibility = ref.read(_heroTransportVisibilityProvider);
+      final visible = _isHeroTransportVisible();
+      if (visibility.value != visible) visibility.value = visible;
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  bool _isHeroTransportVisible() {
+    if (widget.useRail || widget.selectedSection != HomeSection.playing) {
+      return false;
+    }
+    final box = _heroTransportKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+    // The Now Playing sliver retains visited panels. A kept-alive render box
+    // can still have its previous size even though it is not being painted.
+    for (RenderObject? node = box; node != null; node = node.parent) {
+      final data = node.parentData;
+      if (data is SliverMultiBoxAdaptorParentData && data.keptAlive) {
+        return false;
+      }
+    }
+    final abstractViewport = RenderAbstractViewport.maybeOf(box);
+    final viewport = abstractViewport is RenderBox
+        ? abstractViewport as RenderBox
+        : null;
+    if (viewport == null || !viewport.attached || !viewport.hasSize) {
+      return false;
+    }
+    final controls = box.localToGlobal(Offset.zero) & box.size;
+    final viewportRect = viewport.localToGlobal(Offset.zero) & viewport.size;
+    // The scaffold extends under the floating bottom chrome. Require the
+    // entire transport to be reachable above even the *expanded* chrome, so
+    // swapping mini-player modes cannot produce a visibility feedback loop.
+    final visibleBottom = viewportRect.bottom - _mobileContentBottomPadding;
+    return controls.isFinite &&
+        viewportRect.isFinite &&
+        controls.top >= viewportRect.top &&
+        controls.bottom <= visibleBottom;
+  }
+
+  double get _mobileContentBottomPadding =>
+      172 + MediaQueryData.fromView(View.of(context)).viewPadding.bottom;
 
   @override
   Widget build(BuildContext context) {
@@ -1235,90 +1320,107 @@ class _StatsContentState extends ConsumerState<_StatsContent> {
     final selectedSection = widget.selectedSection;
     final useRail = widget.useRail;
     final historyPending = widget.historyPending;
-    final deviceBottomInset = MediaQueryData.fromView(View.of(context))
-        .viewPadding
-        .bottom;
-    final mobileBottomPadding = 172 + deviceBottomInset;
+    final mobileBottomPadding = _mobileContentBottomPadding;
+    _scheduleTransportVisibilityCheck();
     final viewport = RefreshIndicator.adaptive(
       onRefresh: () => _refreshStatsFromPull(ref),
       notificationPredicate: (notification) =>
           !historyPending && defaultScrollNotificationPredicate(notification),
-      child: CustomScrollView(
-        key: PageStorageKey<HomeSection>(selectedSection),
-        primary: useRail ? null : true,
-        scrollCacheExtent:
-            selectedSection == HomeSection.playing ||
-                selectedSection == HomeSection.overview
-            ? const ScrollCacheExtent.pixels(0)
-            : null,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              useRail ? 24 : 20,
-              12,
-              useRail ? 28 : 20,
-              0,
-            ),
-            sliver: SliverToBoxAdapter(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 900),
-                  child: _Header(
-                    stats: stats,
-                    selectedSection: selectedSection,
-                  ),
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (_) {
+          if (!useRail && selectedSection == HomeSection.playing) {
+            _scheduleTransportVisibilityCheck();
+          }
+          return false;
+        },
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            if (notification.depth == 0 &&
+                !useRail &&
+                selectedSection == HomeSection.playing) {
+              _scheduleTransportVisibilityCheck();
+            }
+            return false;
+          },
+          child: CustomScrollView(
+            key: PageStorageKey<HomeSection>(selectedSection),
+            primary: useRail ? null : true,
+            scrollCacheExtent:
+                selectedSection == HomeSection.playing ||
+                    selectedSection == HomeSection.overview
+                ? const ScrollCacheExtent.pixels(0)
+                : null,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  useRail ? 24 : 20,
+                  12,
+                  useRail ? 28 : 20,
+                  0,
                 ),
-              ),
-            ),
-          ),
-          if (selectedSection == HomeSection.overview)
-            _OverviewSliverSection(
-              stats: stats,
-              historyPending: historyPending,
-              horizontalPadding: EdgeInsets.only(
-                left: useRail ? 24 : 20,
-                right: useRail ? 28 : 20,
-              ),
-              bottomPadding: useRail ? 28 : mobileBottomPadding,
-            )
-          else if (selectedSection == HomeSection.playing)
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                useRail ? 24 : 20,
-                16,
-                useRail ? 28 : 20,
-                useRail ? 28 : mobileBottomPadding,
-              ),
-              sliver: _NowPlayingSection(
-                stats: stats,
-                asSliver: true,
-                historyPending: historyPending,
-              ),
-            )
-          else
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                useRail ? 24 : 20,
-                16,
-                useRail ? 28 : 20,
-                useRail ? 28 : mobileBottomPadding,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 900),
-                    child: _SectionBody(
-                      stats: stats,
-                      selectedSection: selectedSection,
-                      historyPending: historyPending,
-                      settingsKey: _settingsKey,
+                sliver: SliverToBoxAdapter(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 900),
+                      child: _Header(
+                        stats: stats,
+                        selectedSection: selectedSection,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+              if (selectedSection == HomeSection.overview)
+                _OverviewSliverSection(
+                  stats: stats,
+                  historyPending: historyPending,
+                  horizontalPadding: EdgeInsets.only(
+                    left: useRail ? 24 : 20,
+                    right: useRail ? 28 : 20,
+                  ),
+                  bottomPadding: useRail ? 28 : mobileBottomPadding,
+                )
+              else if (selectedSection == HomeSection.playing)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    useRail ? 24 : 20,
+                    16,
+                    useRail ? 28 : 20,
+                    useRail ? 28 : mobileBottomPadding,
+                  ),
+                  sliver: _NowPlayingSection(
+                    stats: stats,
+                    asSliver: true,
+                    historyPending: historyPending,
+                    transportKey: useRail ? null : _heroTransportKey,
+                  ),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    useRail ? 24 : 20,
+                    16,
+                    useRail ? 28 : 20,
+                    useRail ? 28 : mobileBottomPadding,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 900),
+                        child: _SectionBody(
+                          stats: stats,
+                          selectedSection: selectedSection,
+                          historyPending: historyPending,
+                          settingsKey: _settingsKey,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
     if (useRail || selectedSection != HomeSection.settings) return viewport;

@@ -127,7 +127,7 @@ class _LibrarySectionState extends State<_LibrarySection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _LibraryStatsPanel(overview: overview),
-        const SizedBox(height: 14),
+        const SizedBox(height: 8),
         _LibrarySearchPanel(
           controller: _searchController,
           query: _query,
@@ -199,7 +199,7 @@ class _LibrarySearchPanel extends StatelessWidget {
     final resultCount = this.resultCount;
     final loading = resultCount == null;
     return GlassSurface.section(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -841,105 +841,59 @@ class _LibraryStatsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final number = _numberFormat(context);
     final metrics = [
-      _InlineMetricData(
-        label: _t(context, 'Artists', 'アーティスト'),
-        value: number.format(overview.totalArtists),
-        icon: Icons.person,
-      ),
-      _InlineMetricData(
-        label: _t(context, 'Albums', 'アルバム'),
-        value: number.format(overview.totalAlbums),
-        icon: Icons.album,
-      ),
-      _InlineMetricData(
-        label: _t(context, 'Tracks', '曲'),
+      (
         value: number.format(overview.totalTracks),
-        icon: Icons.music_note,
+        label: _t(context, 'Tracks', '曲'),
       ),
-      _InlineMetricData(
-        label: _t(context, 'Playlists', 'プレイリスト'),
+      (
+        value: number.format(overview.totalArtists),
+        label: _t(context, 'Artists', 'アーティスト'),
+      ),
+      (
+        value: number.format(overview.totalAlbums),
+        label: _t(context, 'Albums', 'アルバム'),
+      ),
+      (
         value: number.format(_playlistCountForTracks(overview.tracks)),
-        icon: Icons.playlist_play,
+        label: _t(context, 'Playlists', 'プレイリスト'),
       ),
     ];
-
-    return GlassSurface.section(
-      padding: const EdgeInsets.all(18),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxWidth < 560) {
-            final itemWidth = (constraints.maxWidth - 12) / 2;
-            return Wrap(
-              spacing: 12,
-              runSpacing: 18,
-              children: [
-                for (final metric in metrics)
-                  SizedBox(
-                    width: itemWidth,
-                    child: _InlineMetric.fromData(metric),
-                  ),
-              ],
-            );
-          }
-
-          return Row(
-            children: [
-              for (final metric in metrics)
-                Expanded(child: _InlineMetric.fromData(metric)),
-            ],
-          );
-        },
-      ),
+    // Keep the library inventory in a small summary above the search. At
+    // normal phone sizes it fits on a line; translated labels and accessibility
+    // text sizes can wrap naturally rather than being shrunk or truncated.
+    final summaryStyle = theme.textTheme.labelMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+      fontWeight: FontWeight.w600,
     );
-  }
-}
-
-class _InlineMetricData {
-  const _InlineMetricData({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
-
-  final String label;
-  final String value;
-  final IconData icon;
-}
-
-class _InlineMetric extends StatelessWidget {
-  const _InlineMetric({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
-
-  factory _InlineMetric.fromData(_InlineMetricData data) {
-    return _InlineMetric(label: data.label, value: data.value, icon: data.icon);
-  }
-
-  final String label;
-  final String value;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      children: [
-        Icon(icon, color: theme.colorScheme.primary),
-        const SizedBox(height: 8),
-        Text(value, style: theme.textTheme.titleLarge),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 2, 18, 4),
+      child: Wrap(
+        key: const ValueKey('library-inventory-summary'),
+        spacing: 14,
+        runSpacing: 6,
+        children: [
+          for (final metric in metrics)
+            MergeSemantics(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    metric.value,
+                    style: summaryStyle?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(child: Text(metric.label, style: summaryStyle)),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
