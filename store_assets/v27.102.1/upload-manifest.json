@@ -1,0 +1,455 @@
+{
+  "version": "27.102.1",
+  "build": "2701011534",
+  "source": "cadf8a5fdc3c64af37a571d5e48d9b617f7727eb",
+  "style": "raw",
+  "approved": true,
+  "approval": "User requested Playing first (2027-01-02 01:44 JST), approved App Store submission of 27.102.1 (01:54 JST), confirmed release notes (01:55 JST). Existing approved JA/en-US raw screenshot style; 48 exact assets. No upload until root review.",
+  "capture": "Production Flutter widget render on Windows, exact logical geometry/device targets, Noto Sans JP capture font, fictional local demo data and existing project-owned demo artwork; not physical device or iOS simulator.",
+  "groups": [
+    {
+      "locale": "ja",
+      "display": "APP_IPHONE_65",
+      "dimensions": [
+        1284,
+        2778
+      ],
+      "images": [
+        {
+          "file": "output/ja/iphone/v271021-ja-iphone-01-playing.png",
+          "name": "v271021-ja-iphone-01-playing.png",
+          "sha256": "7f2c5fb073f160339d67859b45a71a117ffdad654af3cf1606f7744e545515e5",
+          "rawSha256": "3e7d1c907ed83da49b7072e1621ced704de4afb14717c9b1619c4b5c49f3e8b5",
+          "bytes": 1332781,
+          "view": "playing"
+        },
+        {
+          "file": "output/ja/iphone/v271021-ja-iphone-02-overview.png",
+          "name": "v271021-ja-iphone-02-overview.png",
+          "sha256": "1c85fb70198fc127140e8ac3160a0a03a8b66d3027191f06116352df4771e121",
+          "rawSha256": "0e0a6e968aae37733dc1ad6f6da615accfbfbb27167900dc150b9b32c621c41b",
+          "bytes": 167030,
+          "view": "overview"
+        },
+        {
+          "file": "output/ja/iphone/v271021-ja-iphone-03-ranking-month.png",
+          "name": "v271021-ja-iphone-03-ranking-month.png",
+          "sha256": "74d53ec3bea951ec354e2d2d4149c5da3626634fe0936b1b80b36f7a8c5d66e1",
+          "rawSha256": "81678c2c38e515581cfe75235540d38ecd8d09ad733535c74b93b081e0e424ca",
+          "bytes": 315228,
+          "view": "ranking-month"
+        },
+        {
+          "file": "output/ja/iphone/v271021-ja-iphone-04-ranking-year.png",
+          "name": "v271021-ja-iphone-04-ranking-year.png",
+          "sha256": "d03fd6f36248fa0b145467cd54df41bfc861d0363dd0206ce697cede9fc8b76b",
+          "rawSha256": "adec05e8f426481b4775756679ef7daea26ccff66a0d1de9e9367d875c983298",
+          "bytes": 304687,
+          "view": "ranking-year"
+        },
+        {
+          "file": "output/ja/iphone/v271021-ja-iphone-05-library.png",
+          "name": "v271021-ja-iphone-05-library.png",
+          "sha256": "36ef32ef3bec13d403b035dafb53a052a6f9d5e0942b3d6c43fd6b55eb69b69a",
+          "rawSha256": "d2e4b2e74e4582f76c1e04fa2ff242398c1f678f15d9d4495bad65fbe887c2f7",
+          "bytes": 352118,
+          "view": "library"
+        },
+        {
+          "file": "output/ja/iphone/v271021-ja-iphone-06-song-detail.png",
+          "name": "v271021-ja-iphone-06-song-detail.png",
+          "sha256": "3dd9804ddc0b9f468de8a926f0abe8373840859d4e09fb563ac69409397b5f91",
+          "rawSha256": "1b2054f15e4cc43f1337d0765d9bff8ad80cab2d47ff08a36144f5d6e0822834",
+          "bytes": 204297,
+          "view": "song-detail"
+        },
+        {
+          "file": "output/ja/iphone/v271021-ja-iphone-07-calendar.png",
+          "name": "v271021-ja-iphone-07-calendar.png",
+          "sha256": "43cfdff4d903f8db14ad16c007dd96de63819936e2d67a7a13562b42f2f03c7d",
+          "rawSha256": "55522b46d0b5020ef9b58b70fa4ed5512e0787136fef5386edc0fa7fcc3ee614",
+          "bytes": 1000183,
+          "view": "calendar"
+        },
+        {
+          "file": "output/ja/iphone/v271021-ja-iphone-08-recap.png",
+          "name": "v271021-ja-iphone-08-recap.png",
+          "sha256": "5d9f134ee08b96064035a476f0a93b4ea59aa25a912d1ff24184be3e467ce089",
+          "rawSha256": "e05ad8d1bf8b116850d3ec6b2cea4c1f044868a4270b335b63ba4cae62caa6ad",
+          "bytes": 207326,
+          "view": "recap"
+        }
+      ]
+    },
+    {
+      "locale": "ja",
+      "display": "APP_IPAD_PRO_3GEN_129",
+      "dimensions": [
+        2732,
+        2048
+      ],
+      "images": [
+        {
+          "file": "output/ja/ipad/v271021-ja-ipad-01-playing.png",
+          "name": "v271021-ja-ipad-01-playing.png",
+          "sha256": "a7f58c2dcd2459db153c7a85db88e69154901c0db93fcb819456ee3961d914d5",
+          "rawSha256": "9a93edf03c3cc025e2f3c148a375e1ee56ebfa873b98a461393a5c4e1e579569",
+          "bytes": 655061,
+          "view": "playing"
+        },
+        {
+          "file": "output/ja/ipad/v271021-ja-ipad-02-overview.png",
+          "name": "v271021-ja-ipad-02-overview.png",
+          "sha256": "693057a0fa51e2b4b16a717d5212b8d252ac2ac3695f73029cd8cd048121a1e4",
+          "rawSha256": "2edad8fec7f61fbc6a1e6004e2281e9b1b59602b65f62efd8521dde9c86cb090",
+          "bytes": 155293,
+          "view": "overview"
+        },
+        {
+          "file": "output/ja/ipad/v271021-ja-ipad-03-ranking-month.png",
+          "name": "v271021-ja-ipad-03-ranking-month.png",
+          "sha256": "089b82fdc06ae6c4c641ffa506bf10a65b1ba206998fe48d5d7e03fbdf9c0a95",
+          "rawSha256": "09c8aa1adf4b43d5175ac3c2f0d4c12c9133fc26c865409dd2558707336253f9",
+          "bytes": 256531,
+          "view": "ranking-month"
+        },
+        {
+          "file": "output/ja/ipad/v271021-ja-ipad-04-ranking-year.png",
+          "name": "v271021-ja-ipad-04-ranking-year.png",
+          "sha256": "43d86f3575dca4dc908aab135a6f0b552e7ae01676a5777dc54ea74bcd763159",
+          "rawSha256": "6b1067d5d3b14bdb03e46e4496d4f06f92a00c1eb03f0e4de999ed30687c4be8",
+          "bytes": 252557,
+          "view": "ranking-year"
+        },
+        {
+          "file": "output/ja/ipad/v271021-ja-ipad-05-library.png",
+          "name": "v271021-ja-ipad-05-library.png",
+          "sha256": "687f4c78206e4b72ba1eed0a30855e7a578d18b568c361e37e4cc5f4b26b6415",
+          "rawSha256": "2267971b599d58c19bcb87d46e1a68840fc0970a7812071d5845dd326914e88a",
+          "bytes": 311569,
+          "view": "library"
+        },
+        {
+          "file": "output/ja/ipad/v271021-ja-ipad-06-song-detail.png",
+          "name": "v271021-ja-ipad-06-song-detail.png",
+          "sha256": "ac08e43773d4e3e39e0aabb1e2af199c0d099ceeedffe65bc4d6c958d9aa949b",
+          "rawSha256": "211a530f91cf065bb1e643661d395830d2e34b6e9125c6903e8830ed8660d944",
+          "bytes": 286853,
+          "view": "song-detail"
+        },
+        {
+          "file": "output/ja/ipad/v271021-ja-ipad-07-calendar.png",
+          "name": "v271021-ja-ipad-07-calendar.png",
+          "sha256": "2a4cb04ae8d7c9a973f018f0fb9f697b4071f08bcfcb09d34d0b6964070f1858",
+          "rawSha256": "f2ddb80651096de8bfe5b46982f1257420bc91c833789c817a103cf2bdafdd48",
+          "bytes": 901438,
+          "view": "calendar"
+        },
+        {
+          "file": "output/ja/ipad/v271021-ja-ipad-08-recap.png",
+          "name": "v271021-ja-ipad-08-recap.png",
+          "sha256": "2214cea16c9bbb8b3298200b1136dd5d52685e71ade76dc5d0e8ff32c2abd3cb",
+          "rawSha256": "5e91342e6addc0aeca24789dce8249a551098188af58750535021ca0141f97ea",
+          "bytes": 191415,
+          "view": "recap"
+        }
+      ]
+    },
+    {
+      "locale": "ja",
+      "display": "APP_IPHONE_DUO",
+      "dimensions": [
+        2007,
+        2853
+      ],
+      "images": [
+        {
+          "file": "output/ja/duo/v271021-ja-duo-01-playing.png",
+          "name": "v271021-ja-duo-01-playing.png",
+          "sha256": "219be5de58b2f52c3cb3ae1bfa717a53974947fb861936effa1f8666979076f2",
+          "rawSha256": "9ccd2546050dcd2aa361d083390c6e197e864fa6fbc74f3a580b4866f2974ff3",
+          "bytes": 2150466,
+          "view": "playing"
+        },
+        {
+          "file": "output/ja/duo/v271021-ja-duo-02-overview.png",
+          "name": "v271021-ja-duo-02-overview.png",
+          "sha256": "c091a07233527350f172804ad9582923fb7a0cf706d43f33ea8db4890752e28e",
+          "rawSha256": "77fc86680896ceb19e79f1beffa36a0caa3fe0c0565699156a57c1142c2e0503",
+          "bytes": 197657,
+          "view": "overview"
+        },
+        {
+          "file": "output/ja/duo/v271021-ja-duo-03-ranking-month.png",
+          "name": "v271021-ja-duo-03-ranking-month.png",
+          "sha256": "69010f3a9b9f339759410dfc6dfbc63d264b037264dcc7273592b0e528030f31",
+          "rawSha256": "8d161ca905d648d59b7aec57f8004691253c7706f616d9c661fe1733df36fb7f",
+          "bytes": 347856,
+          "view": "ranking-month"
+        },
+        {
+          "file": "output/ja/duo/v271021-ja-duo-04-ranking-year.png",
+          "name": "v271021-ja-duo-04-ranking-year.png",
+          "sha256": "18c82c3e330d36ed058cfa9bbdc1df2c3ff06db6420d6b58f1660d1678c7b2aa",
+          "rawSha256": "d5a5b42ce43b1812b8aa8e3d8098f7a6169f08a78ddeddec530e1cf3c5cd8f99",
+          "bytes": 339458,
+          "view": "ranking-year"
+        },
+        {
+          "file": "output/ja/duo/v271021-ja-duo-05-library.png",
+          "name": "v271021-ja-duo-05-library.png",
+          "sha256": "e87c3323e5a49d9263e29f4eaa67c479e15d2ff46664a10c632cfee70f7cf93b",
+          "rawSha256": "00dab7afe7d96b4ea282794b9a86af79719095a7baeb5c50f525897a962dcdf0",
+          "bytes": 377808,
+          "view": "library"
+        },
+        {
+          "file": "output/ja/duo/v271021-ja-duo-06-song-detail.png",
+          "name": "v271021-ja-duo-06-song-detail.png",
+          "sha256": "5d062359eedbaa284a432e95d592375f28bce7329ecd770fe6b9c60d675011ad",
+          "rawSha256": "7cecb1cf8981b623f29f44d2f72e267de94d0644a8c3936dd8ea978b03995020",
+          "bytes": 237033,
+          "view": "song-detail"
+        },
+        {
+          "file": "output/ja/duo/v271021-ja-duo-07-calendar.png",
+          "name": "v271021-ja-duo-07-calendar.png",
+          "sha256": "59a64192d0013aeba05d6130295124589c5a4997ff7fb2599bb95dd3615cbde1",
+          "rawSha256": "f9feb86520fdef5380865930773b02319cde25bbc7e4396195e735263da7e4f2",
+          "bytes": 1053316,
+          "view": "calendar"
+        },
+        {
+          "file": "output/ja/duo/v271021-ja-duo-08-recap.png",
+          "name": "v271021-ja-duo-08-recap.png",
+          "sha256": "db86884da2af40f5a55331d1778ba41b9a947a6e61ed25e82109fad157887ccc",
+          "rawSha256": "85f428d4e290bbda645bebfc56044e3a87c3609fd7854029b8ebf0cb80054a1a",
+          "bytes": 225179,
+          "view": "recap"
+        }
+      ]
+    },
+    {
+      "locale": "en-US",
+      "display": "APP_IPHONE_65",
+      "dimensions": [
+        1284,
+        2778
+      ],
+      "images": [
+        {
+          "file": "output/en-US/iphone/v271021-en-US-iphone-01-playing.png",
+          "name": "v271021-en-US-iphone-01-playing.png",
+          "sha256": "af173d6d7dd4a09a983612ccf9be7c01b9202c10060cf063a92e198c32079bb4",
+          "rawSha256": "80292a19832f76116f241631c00dffdba5a329ab4fc53cb9c4ea21c4ffcb32f8",
+          "bytes": 1346660,
+          "view": "playing"
+        },
+        {
+          "file": "output/en-US/iphone/v271021-en-US-iphone-02-overview.png",
+          "name": "v271021-en-US-iphone-02-overview.png",
+          "sha256": "ad2a4de995bb3b8926c8b3bc460e38a2a750dd342bca22f98a9da98c7af666fc",
+          "rawSha256": "ae4648845c02478795d50d55294a6a053f8b38b7fc471c91a3424122efb24a32",
+          "bytes": 172400,
+          "view": "overview"
+        },
+        {
+          "file": "output/en-US/iphone/v271021-en-US-iphone-03-ranking-month.png",
+          "name": "v271021-en-US-iphone-03-ranking-month.png",
+          "sha256": "f75f94f94a4d0731884a9deaaaf6c4a006dbfb03439594751368f94b7ce96a1b",
+          "rawSha256": "416a178476a71a5d24d48aa85e79b2a0a70679d6e450626bec2ff405d86cae07",
+          "bytes": 333224,
+          "view": "ranking-month"
+        },
+        {
+          "file": "output/en-US/iphone/v271021-en-US-iphone-04-ranking-year.png",
+          "name": "v271021-en-US-iphone-04-ranking-year.png",
+          "sha256": "7750e8408bdf30d5e4ed92c4e2265f0d66ada1384edde00b94062b96224b7f08",
+          "rawSha256": "e0f7a2097eea841b531833cc77a4e454d775a47e5d690df81c1b8229389d08b3",
+          "bytes": 321961,
+          "view": "ranking-year"
+        },
+        {
+          "file": "output/en-US/iphone/v271021-en-US-iphone-05-library.png",
+          "name": "v271021-en-US-iphone-05-library.png",
+          "sha256": "b5364773b404a41424f3875f522844656aa8ec6b8cfd0c7391133b4bae264a3c",
+          "rawSha256": "905c0543179a4baba6d04cf21713c49cf82967cb8c012f5b001a87f8141b6dc4",
+          "bytes": 371977,
+          "view": "library"
+        },
+        {
+          "file": "output/en-US/iphone/v271021-en-US-iphone-06-song-detail.png",
+          "name": "v271021-en-US-iphone-06-song-detail.png",
+          "sha256": "6d539bd1dad8439111619dd1c877439016f2147325d10a134ca162babe89be77",
+          "rawSha256": "87c75f812e7de7c95f62dc6365066c95fcaaf7d1040aa76bb3425642b6011bfd",
+          "bytes": 206253,
+          "view": "song-detail"
+        },
+        {
+          "file": "output/en-US/iphone/v271021-en-US-iphone-07-calendar.png",
+          "name": "v271021-en-US-iphone-07-calendar.png",
+          "sha256": "21ae4f2a79ba66893640c00554428ef7f943f126e4961218a4dac07976fe407b",
+          "rawSha256": "b368664faffe828e0f7ebbc62c0e77fe408d6ec8450b382f24a0dd80ac624f74",
+          "bytes": 1004882,
+          "view": "calendar"
+        },
+        {
+          "file": "output/en-US/iphone/v271021-en-US-iphone-08-recap.png",
+          "name": "v271021-en-US-iphone-08-recap.png",
+          "sha256": "7eeb16f3dba5226d9f83bfe0ca33e9d5d33b94a9622523edba537b570c6862fb",
+          "rawSha256": "eb74b6d5f5d4c317b904a68d9620fca87cbf1c89a6b0e1400362fe0c95777236",
+          "bytes": 228457,
+          "view": "recap"
+        }
+      ]
+    },
+    {
+      "locale": "en-US",
+      "display": "APP_IPAD_PRO_3GEN_129",
+      "dimensions": [
+        2732,
+        2048
+      ],
+      "images": [
+        {
+          "file": "output/en-US/ipad/v271021-en-US-ipad-01-playing.png",
+          "name": "v271021-en-US-ipad-01-playing.png",
+          "sha256": "49f756ff34327b95adc5b6d11127989e306b51f26dd7a189da56ea4b49d94076",
+          "rawSha256": "d5eb9a759e9682ed1185ef0b7c4c899fa52b3bdeffa75b487793fdad85f0df17",
+          "bytes": 664302,
+          "view": "playing"
+        },
+        {
+          "file": "output/en-US/ipad/v271021-en-US-ipad-02-overview.png",
+          "name": "v271021-en-US-ipad-02-overview.png",
+          "sha256": "5b54a8bc807291daf99ba77b4b9a3241ebd1531a43661240f7e79f3c4bef3565",
+          "rawSha256": "d266f49c0b08f3d1b480f3c9f7798a75ca5afb4a829761aa143954a2239f0c50",
+          "bytes": 164361,
+          "view": "overview"
+        },
+        {
+          "file": "output/en-US/ipad/v271021-en-US-ipad-03-ranking-month.png",
+          "name": "v271021-en-US-ipad-03-ranking-month.png",
+          "sha256": "a1929f68627940f5e9066c4890d22ca7a7dca3972ac0de3bbd24961b47ae2c42",
+          "rawSha256": "ac31720941f087dc7aad5a7e5ce7e6f22d78c1dc369c51de24bd08cc5cfffe3b",
+          "bytes": 272258,
+          "view": "ranking-month"
+        },
+        {
+          "file": "output/en-US/ipad/v271021-en-US-ipad-04-ranking-year.png",
+          "name": "v271021-en-US-ipad-04-ranking-year.png",
+          "sha256": "990252e06525830458e4ed29d7f437284136534765971f4cc3dfd3d076c99a08",
+          "rawSha256": "a53740cf3fcb300872c4cb3f5403ddd27e0b55e09dc3332e71e794cc06d08a96",
+          "bytes": 267297,
+          "view": "ranking-year"
+        },
+        {
+          "file": "output/en-US/ipad/v271021-en-US-ipad-05-library.png",
+          "name": "v271021-en-US-ipad-05-library.png",
+          "sha256": "abfe40f60fd5fa07c2ef9acf7735a6215fbe08e8314b7ec221326e07b6bd91e5",
+          "rawSha256": "fbcef0dc54b90eca2cd9814cf87fa0c889080532a5cef23101f1c0b20f013dd4",
+          "bytes": 326294,
+          "view": "library"
+        },
+        {
+          "file": "output/en-US/ipad/v271021-en-US-ipad-06-song-detail.png",
+          "name": "v271021-en-US-ipad-06-song-detail.png",
+          "sha256": "75a68518745643336ed1c7242e593356d8fde24970edbd031751e490059e7ab5",
+          "rawSha256": "1a576edc24301cf63fd30cb6e59311866901c82b7ca0582db485740fd76f524d",
+          "bytes": 289626,
+          "view": "song-detail"
+        },
+        {
+          "file": "output/en-US/ipad/v271021-en-US-ipad-07-calendar.png",
+          "name": "v271021-en-US-ipad-07-calendar.png",
+          "sha256": "18519be54e468a851d82588408ff8e281533cf9aad0b80426fae28c98542e3e9",
+          "rawSha256": "3526abc3d581d3db56bd3364b98abedc0a6060c1e252d0a3d3a4751bd9210ec0",
+          "bytes": 912399,
+          "view": "calendar"
+        },
+        {
+          "file": "output/en-US/ipad/v271021-en-US-ipad-08-recap.png",
+          "name": "v271021-en-US-ipad-08-recap.png",
+          "sha256": "225564a2632ea250f3f3e42eedc7ac63e7aace597916dc0bdd1916e142a4ed35",
+          "rawSha256": "175069e1cdea892e4de750021727135f1b6c12f610bd42cf08eaa3935499de14",
+          "bytes": 203499,
+          "view": "recap"
+        }
+      ]
+    },
+    {
+      "locale": "en-US",
+      "display": "APP_IPHONE_DUO",
+      "dimensions": [
+        2007,
+        2853
+      ],
+      "images": [
+        {
+          "file": "output/en-US/duo/v271021-en-US-duo-01-playing.png",
+          "name": "v271021-en-US-duo-01-playing.png",
+          "sha256": "7520ee8656542d20bbf042ed7e0c9a1715b040a848527e64dde807e9192879f5",
+          "rawSha256": "eb4dc3baf5301174a9b525d4c6dab9965894fcff3af21870fda7b9ca4facba5c",
+          "bytes": 2160857,
+          "view": "playing"
+        },
+        {
+          "file": "output/en-US/duo/v271021-en-US-duo-02-overview.png",
+          "name": "v271021-en-US-duo-02-overview.png",
+          "sha256": "5db97e98907b96c0e32183a8b8e64220550dd14e1384084658314ed9dd53e891",
+          "rawSha256": "6ec8e2aaccef0740f5b4565362394b082ee19bdf27447c28e9ae4e09ca6fc2d0",
+          "bytes": 203508,
+          "view": "overview"
+        },
+        {
+          "file": "output/en-US/duo/v271021-en-US-duo-03-ranking-month.png",
+          "name": "v271021-en-US-duo-03-ranking-month.png",
+          "sha256": "1bba490d2f8fae500e2ba171fc417908c2a218188282d5b7b7cc9c5a08de2ff4",
+          "rawSha256": "cfe7e3d8eb84e8bf188f34ac34b108db080ef0a571287f6857ad1fd4428a8d7f",
+          "bytes": 371688,
+          "view": "ranking-month"
+        },
+        {
+          "file": "output/en-US/duo/v271021-en-US-duo-04-ranking-year.png",
+          "name": "v271021-en-US-duo-04-ranking-year.png",
+          "sha256": "aec877274cd353810726c0d89decafa060e657f2b2dce407e07fb2be3c1d0a67",
+          "rawSha256": "c0f90897d6382ed8d9d8757143e450fb05dcdf7b64a7a1a21ecf71fdc8a24117",
+          "bytes": 358906,
+          "view": "ranking-year"
+        },
+        {
+          "file": "output/en-US/duo/v271021-en-US-duo-05-library.png",
+          "name": "v271021-en-US-duo-05-library.png",
+          "sha256": "3f36710a3e054e0b9fc101ebbe33ce21a6f37b74decb69f38d421c40d0aaf782",
+          "rawSha256": "06899d58dd144b60f98d09f70a51bd7a1fd031c831cdda20b48bc20905358b48",
+          "bytes": 398577,
+          "view": "library"
+        },
+        {
+          "file": "output/en-US/duo/v271021-en-US-duo-06-song-detail.png",
+          "name": "v271021-en-US-duo-06-song-detail.png",
+          "sha256": "5ec36e548f8c90ef186fc30b74be5646e44adacaf57eb450c29ca47734d09cc6",
+          "rawSha256": "6eac2ac89df6bde81097e7802021b1a44e33891ed278c191bd560e4616e22226",
+          "bytes": 239034,
+          "view": "song-detail"
+        },
+        {
+          "file": "output/en-US/duo/v271021-en-US-duo-07-calendar.png",
+          "name": "v271021-en-US-duo-07-calendar.png",
+          "sha256": "cc68b1d44c81a3138a1639d5961fa9970b263e6589e7b5a073f082807f1c055a",
+          "rawSha256": "6975041a9741692ea483816ea98d7ff66706e6aab5dece84c65b1a3cebe999f9",
+          "bytes": 1058202,
+          "view": "calendar"
+        },
+        {
+          "file": "output/en-US/duo/v271021-en-US-duo-08-recap.png",
+          "name": "v271021-en-US-duo-08-recap.png",
+          "sha256": "c576ffa6dab4dac04f8a508db57e21345def3a862e82ef76a795ac4d093ef247",
+          "rawSha256": "736a2d712d6cac2e6d43ab2594721259d8bd51cd67f48560097b4cbc76555045",
+          "bytes": 248624,
+          "view": "recap"
+        }
+      ]
+    }
+  ]
+}

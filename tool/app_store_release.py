@@ -31,8 +31,8 @@ WHATS_NEW = {
         "en-US": "Improved the interface and usability.",
     },
     "27.102.1": {
-        "ja": "期間別ランキングの集計・表示と再生コントローラーを改善しました。iPhoneの画面をより見やすく調整しました。",
-        "en-US": "Improved period rankings, playback controls, and the iPhone layout.",
+        "ja": "・月別・年別のランキングを追加し、過去によく聴いた曲を確認できるようになりました。\n・概要、ランキング、ライブラリ、再生画面を見直しました。\n・再生コントローラーの動作とランキングの読み込みを改善しました。\n・対応言語を5つ追加し、9言語に対応しました。",
+        "en-US": "• Added monthly and yearly listening rankings.\n• Refined the Overview, Rankings, Library, and Now Playing screens.\n• Improved playback controls and ranking load times.\n• Added five languages, bringing the total to nine.",
     },
     "27.101.1": {
         "ja": "画面表示と操作性を改善しました。",
