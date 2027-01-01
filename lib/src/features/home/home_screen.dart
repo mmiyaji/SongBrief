@@ -69,6 +69,16 @@ part 'parts/settings_privacy.dart';
 part 'parts/external_links.dart';
 part 'parts/shared_helpers.dart';
 
+// Phone page gutters establish a single alignment edge; safe areas remain
+// owned by Scaffold. Wide/rail layouts retain their existing spacing.
+const _phonePageGutter = 14.0;
+
+double _phoneGutter(
+  BuildContext context,
+  double wide, {
+  double compact = _phonePageGutter,
+}) => MediaQuery.sizeOf(context).width < 720 ? compact : wide;
+
 const _privacyPolicyUrl = 'https://songbrief.ruhenheim.org/privacy/';
 const _pullRefreshIndicatorTimeout = Duration(seconds: 12);
 const _termsOfUseUrl = 'https://songbrief.ruhenheim.org/terms/';
@@ -878,7 +888,12 @@ class _MobilePlaybackChrome extends ConsumerWidget {
       key: const ValueKey('mobile-playback-chrome'),
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        padding: const EdgeInsets.fromLTRB(
+          _phonePageGutter,
+          0,
+          _phonePageGutter,
+          10,
+        ),
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: radius,
@@ -945,6 +960,12 @@ class _MiniPlayerBar extends ConsumerWidget {
   final LibraryTrack track;
   final bool showTransport;
 
+  // Reserve the same geometry for both presentation modes. The full player
+  // and its condensed detail affordance must never resize the bottom chrome
+  // or reflow the title while the hero transport scrolls in/out of view.
+  static const double _controlExtent = 48;
+  static const double _trailingExtent = _controlExtent * 2;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -965,10 +986,7 @@ class _MiniPlayerBar extends ConsumerWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: 8,
-          vertical: showTransport ? 7 : 0,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
         child: Row(
           children: [
             Expanded(
@@ -999,7 +1017,7 @@ class _MiniPlayerBar extends ConsumerWidget {
                             _MiniArtwork(
                               track: track,
                               artwork: artwork,
-                              dimension: showTransport ? 38 : 28,
+                              dimension: 38,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -1014,7 +1032,16 @@ class _MiniPlayerBar extends ConsumerWidget {
                               ),
                             ),
                             if (!showTransport)
-                              const Icon(Icons.chevron_right_rounded, size: 20),
+                              const SizedBox(
+                                width: _trailingExtent,
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -1024,31 +1051,37 @@ class _MiniPlayerBar extends ConsumerWidget {
               ),
             ),
             if (showTransport) ...[
-              IconButton(
-                onPressed: busy
-                    ? null
-                    : () {
-                        ref
-                            .read(playbackControllerProvider.notifier)
-                            .toggleTrack(track.id);
-                      },
-                tooltip: isPlaying
-                    ? _t(context, 'Pause', '一時停止')
-                    : _t(context, 'Play', '再生'),
-                icon: Icon(
-                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              SizedBox.square(
+                dimension: _controlExtent,
+                child: IconButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          ref
+                              .read(playbackControllerProvider.notifier)
+                              .toggleTrack(track.id);
+                        },
+                  tooltip: isPlaying
+                      ? _t(context, 'Pause', '一時停止')
+                      : _t(context, 'Play', '再生'),
+                  icon: Icon(
+                    isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  ),
                 ),
               ),
-              IconButton(
-                onPressed: busy
-                    ? null
-                    : () {
-                        ref
-                            .read(playbackControllerProvider.notifier)
-                            .skipToNext();
-                      },
-                tooltip: _t(context, 'Next', '次へ'),
-                icon: const Icon(Icons.skip_next_rounded),
+              SizedBox.square(
+                dimension: _controlExtent,
+                child: IconButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          ref
+                              .read(playbackControllerProvider.notifier)
+                              .skipToNext();
+                        },
+                  tooltip: _t(context, 'Next', '次へ'),
+                  icon: const Icon(Icons.skip_next_rounded),
+                ),
               ),
             ],
           ],
@@ -1383,9 +1416,9 @@ class _StatsContentState extends ConsumerState<_StatsContent> {
             slivers: [
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
-                  useRail ? 24 : 20,
+                  useRail ? 24 : _phonePageGutter,
                   12,
-                  useRail ? 28 : 20,
+                  useRail ? 28 : _phonePageGutter,
                   0,
                 ),
                 sliver: SliverToBoxAdapter(
@@ -1405,17 +1438,17 @@ class _StatsContentState extends ConsumerState<_StatsContent> {
                   stats: stats,
                   historyPending: historyPending,
                   horizontalPadding: EdgeInsets.only(
-                    left: useRail ? 24 : 20,
-                    right: useRail ? 28 : 20,
+                    left: useRail ? 24 : _phonePageGutter,
+                    right: useRail ? 28 : _phonePageGutter,
                   ),
                   bottomPadding: useRail ? 28 : mobileBottomPadding,
                 )
               else if (selectedSection == HomeSection.playing)
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
-                    useRail ? 24 : 20,
+                    useRail ? 24 : _phonePageGutter,
                     16,
-                    useRail ? 28 : 20,
+                    useRail ? 28 : _phonePageGutter,
                     useRail ? 28 : mobileBottomPadding,
                   ),
                   sliver: _NowPlayingSection(
@@ -1428,9 +1461,9 @@ class _StatsContentState extends ConsumerState<_StatsContent> {
               else
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(
-                    useRail ? 24 : 20,
+                    useRail ? 24 : _phonePageGutter,
                     16,
-                    useRail ? 28 : 20,
+                    useRail ? 28 : _phonePageGutter,
                     useRail ? 28 : mobileBottomPadding,
                   ),
                   sliver: SliverToBoxAdapter(

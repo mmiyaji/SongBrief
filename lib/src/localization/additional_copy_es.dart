@@ -63,7 +63,8 @@ const esCopy = <String, String>{
   "All songs are in playlists":
       "Todas las canciones están en listas de reproducción",
   "All time": "Todo el periodo",
-  "All-time includes plays outside your library. Period rankings only include songs in your library.": "El total histórico incluye reproducciones ajenas a tu biblioteca. Las clasificaciones por periodo solo incluyen canciones de tu biblioteca.",
+  "Includes playback history outside your library.":
+      "Incluye el historial de reproducción fuera de tu biblioteca.",
   "Allow": "Permitir",
   "App Info": "Información de la app",
   "App Lock": "Bloqueo de la app",
@@ -971,4 +972,6 @@ const esCopy = <String, String>{
   "Nav compact library": "Música",
   "Nav compact settings": "Ajust.",
   "Song information": "Información de la canción",
+  "Period rankings": "Clasificaciones por periodo",
+  "No recorded plays": "Sin reproducciones registradas",
 };

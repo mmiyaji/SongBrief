@@ -324,7 +324,14 @@ void main() {
     await tester.tap(weekdaysTab);
     await tester.pumpAndSettle();
 
-    expect(find.text('Mon'), findsOneWidget);
+    // The selected day can also be a Monday in the surrounding calendar
+    // details. Verify the label specifically in the weekday chart.
+    final weekdayChart = find.byKey(const ValueKey('activity-weekdays'));
+    expect(weekdayChart, findsOneWidget);
+    expect(
+      find.descendant(of: weekdayChart, matching: find.text('Mon')),
+      findsOneWidget,
+    );
 
     final highlightsTab = find.text('Highlights').last;
     await tester.ensureVisible(highlightsTab);

@@ -61,7 +61,8 @@ const ptBrCopy = <String, String>{
   "All songs": "Todas as músicas",
   "All songs are in playlists": "Todas as músicas estão em playlists",
   "All time": "Todo o período",
-  "All-time includes plays outside your library. Period rankings only include songs in your library.": "O total de reproduções inclui músicas fora da biblioteca. Os rankings por período só incluem músicas da sua biblioteca.",
+  "Includes playback history outside your library.":
+      "Inclui o histórico de reprodução fora da biblioteca.",
   "Allow": "Permitir",
   "App Info": "Informações do app",
   "App Lock": "Bloqueio do app",
@@ -974,4 +975,6 @@ const ptBrCopy = <String, String>{
   "Nav compact library": "Música",
   "Nav compact settings": "Ajust.",
   "Song information": "Informações da música",
+  "Period rankings": "Rankings por período",
+  "No recorded plays": "Nenhuma reprodução registrada",
 };

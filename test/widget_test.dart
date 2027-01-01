@@ -288,8 +288,8 @@ void main() {
       ),
     );
     final barBounds = tester.getRect(floatingBar);
-    expect(barBounds.left, 16);
-    expect(barBounds.right, 393 - 16);
+    expect(barBounds.left, 14);
+    expect(barBounds.right, 393 - 14);
     expect(barBounds.bottom, 852 - 34 - 10);
     expect(
       tester.getBottomRight(adSlot).dy,

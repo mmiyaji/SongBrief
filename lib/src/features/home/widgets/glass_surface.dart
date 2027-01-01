@@ -36,6 +36,12 @@ class GlassSurface extends StatelessWidget {
     final borderRadius = BorderRadius.circular(radius);
     final theme = Theme.of(context);
     if (section) {
+      // Flat sections are already inside the page gutter; applying a second
+      // horizontal inset on phones wastes width and misaligns their headings.
+      final resolved = padding.resolve(Directionality.of(context));
+      final sectionPadding = MediaQuery.sizeOf(context).width < 720
+          ? resolved.copyWith(left: 0, right: 0)
+          : resolved;
       return DecoratedBox(
         decoration: BoxDecoration(
           border: Border(
@@ -44,7 +50,7 @@ class GlassSurface extends StatelessWidget {
         ),
         child: Material(
           type: MaterialType.transparency,
-          child: Padding(padding: padding, child: child),
+          child: Padding(padding: sectionPadding, child: child),
         ),
       );
     }

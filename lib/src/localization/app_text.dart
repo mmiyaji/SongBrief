@@ -1397,6 +1397,12 @@ const _copyTranslations = <String, _LocalizedCopy>{
         zh: '跨越期间边界或计数无效的区间不计入统计。',
         ko: '기간 경계를 넘거나 카운터가 유효하지 않은 구간은 제외됩니다.',
       ),
+  'Period rankings': _LocalizedCopy(ja: '期間別ランキング', zh: '期间排行', ko: '기간별 순위'),
+  'No recorded plays': _LocalizedCopy(
+    ja: '記録上の再生なし',
+    zh: '无已记录播放',
+    ko: '기록된 재생 없음',
+  ),
   'Library play-count changes observed within the calendar period.':
       _LocalizedCopy(
         ja: '暦の期間内に確認できたライブラリの再生回数の増加です。',

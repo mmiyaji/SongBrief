@@ -1,7 +1,7 @@
 # SongBrief version policy
 
 The source candidate uses **CalVer**, beginning with `27.101.1` for the cut dated
-2027-01-01 JST. This is not an uploaded or published version. The current
+2027-01-01 JST. It was accepted for internal TestFlight as build 2701011400. The current source candidate is 27.102.1 (2027-01-02 JST; not yet uploaded). The current
 public App Store version remains `1.2.12`; the last accepted pre-CalVer internal
 TestFlight version was `1.2.15` (distribution build `2701011133`).
 

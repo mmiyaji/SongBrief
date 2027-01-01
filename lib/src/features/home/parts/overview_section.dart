@@ -220,8 +220,15 @@ class _OverviewDisclosure extends StatelessWidget {
       key: PageStorageKey<String>(id),
       shape: divider,
       collapsedShape: divider,
-      tilePadding: const EdgeInsets.symmetric(horizontal: 18),
-      childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+      tilePadding: EdgeInsets.symmetric(
+        horizontal: _phoneGutter(context, 18, compact: 0),
+      ),
+      childrenPadding: EdgeInsets.fromLTRB(
+        _phoneGutter(context, 18, compact: 0),
+        0,
+        _phoneGutter(context, 18, compact: 0),
+        16,
+      ),
       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
       leading: Icon(icon, size: 20, color: theme.colorScheme.primary),
       title: Text(title, style: theme.textTheme.titleMedium),

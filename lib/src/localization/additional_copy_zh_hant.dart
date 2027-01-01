@@ -55,8 +55,7 @@ const zhHantCopy = <String, String>{
   "All songs": "所有歌曲",
   "All songs are in playlists": "所有歌曲都在播放清單中",
   "All time": "全部",
-  "All-time includes plays outside your library. Period rankings only include songs in your library.":
-      "累計播放包含音樂資料庫外的播放；期間排行僅統計音樂資料庫中的歌曲。",
+  "Includes playback history outside your library.": "也包含資料庫外的播放紀錄。",
   "Allow": "允許",
   "App Info": "App 資訊",
   "App Lock": "App 鎖定",
@@ -900,4 +899,6 @@ const zhHantCopy = <String, String>{
   "Nav compact library": "音樂",
   "Nav compact settings": "設定",
   "Song information": "歌曲資訊",
+  "Period rankings": "期間排行",
+  "No recorded plays": "沒有已記錄的播放",
 };

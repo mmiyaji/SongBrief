@@ -87,7 +87,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Period movers'), findsOneWidget);
+      expect(find.text('Period rankings'), findsOneWidget);
       final previous = find.byKey(const ValueKey('calendar-ranking-previous'));
       await tester.ensureVisible(previous);
       await tester.tap(previous);
@@ -127,7 +127,15 @@ void main() {
       expect(find.text('Rising now'), findsOneWidget);
       expect(find.text('Rank changes'), findsOneWidget);
       expect(find.text('Library song'), findsWidgets);
-      expect(find.text('+2'), findsWidgets);
+      expect(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_PeriodRankingSection',
+          ),
+          matching: find.text('2 plays'),
+        ),
+        findsOneWidget,
+      );
       expect(
         find.textContaining(
           'Includes at least 100 plays confirmed from history',
@@ -136,7 +144,7 @@ void main() {
       );
 
       final explanation = find.textContaining(
-        'All-time includes plays outside your library. Period rankings only include songs in your library.',
+        'Includes playback history outside your library.',
         findRichText: true,
       );
       expect(explanation, findsNothing);
@@ -154,7 +162,7 @@ void main() {
       await tester.pumpAndSettle();
       final sheet = find.byType(BottomSheet);
       expect(
-        find.descendant(of: sheet, matching: find.text('Period movers')),
+        find.descendant(of: sheet, matching: find.text('Period rankings')),
         findsOneWidget,
       );
       expect(

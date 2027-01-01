@@ -38,7 +38,12 @@ class _ListeningMapsDetailSheet extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: height * 0.9),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+          padding: EdgeInsets.fromLTRB(
+            _phoneGutter(context, 20),
+            4,
+            _phoneGutter(context, 20),
+            28,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -2094,6 +2099,8 @@ LibraryTrack? _libraryTrackForDelta(
   LibraryOverview overview,
   TrackCounterDelta delta,
 ) {
+  final exact = overview.trackById(delta.id);
+  if (exact != null) return exact;
   final candidates = _libraryTracksForDelta(overview, delta);
   return candidates.isEmpty ? null : candidates.first;
 }

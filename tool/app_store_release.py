@@ -30,6 +30,10 @@ WHATS_NEW = {
         "ja": "画面表示や操作性を改善しました。",
         "en-US": "Improved the interface and usability.",
     },
+    "27.102.1": {
+        "ja": "期間別ランキングの集計・表示と再生コントローラーを改善しました。iPhoneの画面をより見やすく調整しました。",
+        "en-US": "Improved period rankings, playback controls, and the iPhone layout.",
+    },
     "27.101.1": {
         "ja": "画面表示と操作性を改善しました。",
         "en-US": "Improved the interface and usability.",

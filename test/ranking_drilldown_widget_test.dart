@@ -14,7 +14,7 @@ void main() {
 
       expect(find.text('Top Songs'), findsOneWidget);
       expect(find.text('More rankings'), findsOneWidget);
-      expect(find.text('Period movers'), findsOneWidget);
+      expect(find.text('Period rankings'), findsOneWidget);
       expect(find.text('Rising now'), findsOneWidget);
       expect(find.text('Rediscovery'), findsOneWidget);
       expect(find.text('Rank changes'), findsOneWidget);
@@ -88,9 +88,16 @@ void main() {
     await tester.tap(find.text('Albums').last);
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Nami Arata - Night Transit').first);
+    final album = find.descendant(
+      of: find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_RankingList',
+      ),
+      matching: find.text('Nami Arata - Night Transit'),
+    );
+    expect(album, findsOneWidget);
+    await tester.ensureVisible(album);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Nami Arata - Night Transit').first);
+    await tester.tap(album);
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Album songs'), findsOneWidget);

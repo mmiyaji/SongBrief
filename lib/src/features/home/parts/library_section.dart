@@ -901,7 +901,12 @@ class _LibraryStatsPanel extends StatelessWidget {
       fontWeight: FontWeight.w600,
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 2, 18, 4),
+      padding: EdgeInsets.fromLTRB(
+        _phoneGutter(context, 18, compact: 0),
+        2,
+        _phoneGutter(context, 18, compact: 0),
+        4,
+      ),
       child: Wrap(
         key: const ValueKey('library-inventory-summary'),
         spacing: 14,

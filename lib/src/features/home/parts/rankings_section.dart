@@ -39,8 +39,7 @@ class _RankingPanelState extends ConsumerState<_RankingPanel> {
           musicStatsControllerProvider.select((state) => state.isLoading),
         );
     if (!periodPending) {
-      _periodWasLoaded =
-          snapshotRecordingEnabled && history.snapshots.isNotEmpty;
+      _periodWasLoaded = snapshotRecordingEnabled;
     }
     final scope = ref.watch(rankingScopeProvider);
     // Recent rankings use saved evidence even when supplemental counts are off.
@@ -93,7 +92,8 @@ class _RankingPanelState extends ConsumerState<_RankingPanel> {
               ),
             ),
             _PeriodRankingSection(
-              overview: snapshotOverview,
+              overview: overview,
+              nativeOverview: snapshotOverview,
               history: history,
               historyPending: periodPending,
             ),
@@ -118,10 +118,10 @@ class _RankingPanelState extends ConsumerState<_RankingPanel> {
                     if (includesSupplemental)
                       _t(
                         context,
-                        'All-time includes plays outside your library. Period rankings only include songs in your library.',
-                        '累計にはライブラリ外の再生も含まれます。期間別はライブラリ内の曲のみです。',
-                        zh: '累计包含资料库外的播放。各时段的排名仅包含资料库中的歌曲。',
-                        ko: '누적에는 보관함 외 재생도 포함돼요. 기간별 순위에는 보관함의 곡만 포함돼요.',
+                        'Includes playback history outside your library.',
+                        'ライブラリ外の再生履歴も含まれます。',
+                        zh: '也包含资料库外的播放记录。',
+                        ko: '보관함 밖의 재생 기록도 포함됩니다.',
                       ),
                   ].join('\n'),
                 ),
@@ -390,22 +390,36 @@ class _RankingExtensions extends StatelessWidget {
 }
 
 CalendarRankingResult _calculatePeriodRanking(
-  (CalendarPeriod, SnapshotHistory, String, bool) data,
+  (
+    CalendarPeriod,
+    SnapshotHistory,
+    String,
+    bool,
+    List<LibraryTrack>,
+    List<SupplementalListeningEvent>,
+    DateTime,
+  )
+  data,
 ) => CalendarRankingResult.fromHistory(
   data.$1,
   data.$2,
   activeFilterSignature: data.$3,
   allowLegacyUnfiltered: data.$4,
+  nativeTracks: data.$5,
+  datedEvents: data.$6,
+  now: data.$7,
 );
 
 class _PeriodRankingSection extends ConsumerStatefulWidget {
   const _PeriodRankingSection({
     required this.overview,
+    required this.nativeOverview,
     required this.history,
     required this.historyPending,
   });
 
   final LibraryOverview overview;
+  final LibraryOverview nativeOverview;
   final SnapshotHistory history;
   final bool historyPending;
 
@@ -418,19 +432,105 @@ class _PeriodRankingSectionState extends ConsumerState<_PeriodRankingSection> {
   CalendarPeriod _period = CalendarPeriod.month(DateTime.now());
   Future<CalendarRankingResult>? _result;
   Object? _lastHistory;
+  Object? _lastNativeOverview;
+  List<SupplementalListeningEvent>? _lastSupplemental;
+  Object? _lastRepository;
   String? _lastFilter;
   bool? _lastDemo;
   CalendarPeriod? _lastPeriod;
-  int _request = 0;
+  int _generation = 0;
   Future<void> _queryTail = Future.value();
   DateTime? _knownEarliest;
+  bool _earliestDirty = true;
+  bool _wasPending = false;
+  CalendarRankingResult? _resolvedDisplay;
+  CalendarPeriod? _resolvedPeriod;
+  // Insertion-ordered bounded result cache. No raw snapshots or artwork retained.
+  final _cache = <CalendarPeriod, CalendarRankingResult>{};
+  final _inFlight = <CalendarPeriod, Future<CalendarRankingResult>>{};
+  CalendarRankingResult? _projectedResult;
+  LibraryOverview? _projectedOverview;
+  List<_RankingInsightItem> _projectedItems = const [];
 
-  @override
-  void didUpdateWidget(covariant _PeriodRankingSection oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.historyPending && !oldWidget.historyPending) {
-      ++_request;
-      _result = null;
+  List<_RankingInsightItem> _itemsFor(CalendarRankingResult data) {
+    if (!identical(_projectedResult, data) ||
+        !identical(_projectedOverview, widget.overview)) {
+      _projectedResult = data;
+      _projectedOverview = widget.overview;
+      _projectedItems = [
+        for (final delta in data.trackDeltas) _itemForDelta(delta),
+      ];
+    }
+    return _projectedItems;
+  }
+
+  _RankingInsightItem _itemForDelta(TrackCounterDelta delta) {
+    final stable = isStableCalendarTrackId(delta.id);
+    LibraryTrack? track;
+    if (stable) {
+      track = _libraryTrackForDelta(widget.overview, delta);
+    } else {
+      // A synthetic ID may be shared by several releases: never open a
+      // different album's details just because the raw ID happens to match.
+      String normalized(String value) => value.trim().toLowerCase();
+      track = widget.overview
+          .tracksForArtist(delta.artist)
+          .where(
+            (candidate) =>
+                normalized(candidate.title) == normalized(delta.title) &&
+                normalized(candidate.albumTitle) ==
+                    normalized(delta.albumTitle),
+          )
+          .firstOrNull;
+    }
+    return _RankingInsightItem(
+      trackId:
+          track?.id ??
+          (stable
+              ? delta.id
+              : 'calendar-unmatched:${Uri.encodeComponent(delta.id)}:${Uri.encodeComponent(delta.albumTitle)}'),
+      title: track?.title ?? delta.title,
+      subtitle:
+          '${track?.artist ?? delta.artist} - ${track?.albumTitle ?? delta.albumTitle}',
+      value: delta.playDelta,
+    );
+  }
+
+  bool _sameDatedEvidence(
+    List<SupplementalListeningEvent>? previous,
+    List<SupplementalListeningEvent> current,
+  ) {
+    if (identical(previous, current)) return true;
+    if (previous == null || previous.length != current.length) return false;
+    for (var i = 0; i < current.length; i++) {
+      final a = previous[i];
+      final b = current[i];
+      if (a.playedAt != b.playedAt ||
+          a.isObservation != b.isObservation ||
+          a.track.id != b.track.id ||
+          a.track.title != b.track.title ||
+          a.track.artist != b.track.artist ||
+          a.track.albumTitle != b.track.albumTitle ||
+          a.track.albumArtist != b.track.albumArtist) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _invalidate({bool keepDisplay = false}) {
+    ++_generation;
+    _cache.clear();
+    _inFlight.clear();
+    _projectedResult = null;
+    _projectedOverview = null;
+    _projectedItems = const [];
+    _result = null;
+    _lastPeriod = null;
+    _earliestDirty = true;
+    if (!keepDisplay) {
+      _resolvedDisplay = null;
+      _resolvedPeriod = null;
     }
   }
 
@@ -493,52 +593,145 @@ class _PeriodRankingSectionState extends ConsumerState<_PeriodRankingSection> {
 
   Future<CalendarRankingResult> _load(
     CalendarPeriod period,
-    String signature,
-    bool allowLegacy,
+    LibraryFilterPreferences filters,
+    List<SupplementalListeningEvent> events,
+    DateTime now,
   ) {
+    final cached = _cache.remove(period);
+    if (cached != null) {
+      _cache[period] = cached;
+      return SynchronousFuture(cached);
+    }
+    final pending = _inFlight[period];
+    if (pending != null) return pending;
     final repository = ref.read(musicStatsRepositoryProvider);
-    final isDemo = widget.overview.isDemo;
+    final isDemo = widget.nativeOverview.isDemo;
     final displayedHistory = widget.history;
+    final tracks = widget.nativeOverview.tracks
+        .where((track) => !filters.excludes(track))
+        .toList(growable: false);
     final native =
         !isDemo && !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-    final request = ++_request;
-    bool superseded() => !mounted || request != _request;
+    final generation = _generation;
+    bool obsolete() => !mounted || generation != _generation;
     Future<CalendarRankingResult> read() async {
-      if (superseded()) throw StateError('Superseded period request');
+      if (obsolete() || (native && _lastPeriod != period)) {
+        throw StateError('Superseded period request');
+      }
       if (native) {
-        // Rapid arrow taps do not start multiple large native reads.
         await Future<void>.delayed(const Duration(milliseconds: 120));
-        if (superseded()) throw StateError('Superseded period request');
+        // A queued request is unnecessary unless still selected. Already
+        // running reads may finish in this generation and fill the LRU.
+        if (obsolete() || _lastPeriod != period) {
+          throw StateError('Superseded period request');
+        }
       }
       final history = await repository.loadCalendarPeriodHistory(
         period,
         displayedHistory: displayedHistory,
         isDemo: isDemo,
       );
-      if (superseded()) throw StateError('Superseded period request');
-      final input = (period, history, signature, allowLegacy);
-      if (!native) return _calculatePeriodRanking(input);
-      return compute(
-        _calculatePeriodRanking,
-        input,
-        debugLabel: 'calendar ranking comparison',
+      if (obsolete()) throw StateError('Superseded period request');
+      final input = (
+        period,
+        history,
+        filters.snapshotSignature,
+        filters.isEmpty,
+        tracks,
+        events,
+        now,
       );
+      final result = native
+          ? await compute(
+              _calculatePeriodRanking,
+              input,
+              debugLabel: 'calendar ranking comparison',
+            )
+          : _calculatePeriodRanking(input);
+      if (obsolete()) throw StateError('Superseded period request');
+      _cache[period] = result;
+      // Keep six recent periods at most, with an entry-count bound as well.
+      while (_cache.length > 6 ||
+          (_cache.length > 1 &&
+              _cache.values.fold<int>(0, (n, r) => n + r.trackDeltas.length) >
+                  30000)) {
+        _cache.remove(_cache.keys.first);
+      }
+      return result;
     }
 
-    if (!native) return read();
-    // Keep at most one query in flight; queued superseded requests fail
-    // before any file/channel work. FutureBuilder ignores retired futures.
-    final task = _queryTail.then((_) => read());
-    _queryTail = task.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    late final Future<CalendarRankingResult> task;
+    final work = native ? _queryTail.then((_) => read()) : read();
+    task = work.whenComplete(() {
+      if (identical(_inFlight[period], task)) _inFlight.remove(period);
+    });
+    _inFlight[period] = task;
+    if (native) {
+      _queryTail = task.then<void>(
+        (_) {},
+        onError: (Object _, StackTrace _) {},
+      );
+    }
     return task;
   }
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    if (!widget.historyPending) {
-      _knownEarliest = widget.history.snapshots.firstOrNull?.capturedAt
+    final filters = ref.watch(libraryFilterPreferencesProvider);
+    final signature = filters.snapshotSignature;
+    final events = ref.watch(countedSupplementalEventsProvider);
+    final repository = ref.watch(musicStatsRepositoryProvider);
+    final refresh = ref.watch(statsRefreshInFlightProvider);
+    final pending = widget.historyPending || refresh;
+    final evidenceChanged =
+        !identical(_lastHistory, widget.history) ||
+        !identical(_lastNativeOverview, widget.nativeOverview) ||
+        !_sameDatedEvidence(_lastSupplemental, events) ||
+        _lastFilter != signature ||
+        _lastDemo != widget.nativeOverview.isDemo;
+    final repositoryChanged = _lastRepository != repository;
+    if (evidenceChanged || repositoryChanged || (pending && !_wasPending)) {
+      // A refresh keeps the current stats on screen. Keep their resolved
+      // period rows at the same height, but never retain rows when the actual
+      // history, filter, library or dated evidence has changed.
+      _invalidate(
+        keepDisplay:
+            !evidenceChanged && (pending || _wasPending || !repositoryChanged),
+      );
+      _lastHistory = widget.history;
+      _lastNativeOverview = widget.nativeOverview;
+      _lastSupplemental = events;
+      _lastRepository = repository;
+      _lastFilter = signature;
+      _lastDemo = widget.nativeOverview.isDemo;
+    }
+    _wasPending = pending;
+    if (!pending && _earliestDirty) {
+      DateTime? earliest = widget.history.snapshots.firstOrNull?.capturedAt
           .toLocal();
+      void consider(DateTime? date) {
+        if (date != null &&
+            !date.isAfter(now) &&
+            (earliest == null || date.isBefore(earliest!))) {
+          earliest = date.toLocal();
+        }
+      }
+
+      // Dates can precede the first retained snapshot; only genuine dated
+      // records extend the selectable range, never lifetime counters.
+      for (final track in widget.nativeOverview.tracks) {
+        if (track.playCount >= 0 &&
+            !track.lastPlayedAtIsObservation &&
+            !filters.excludes(track)) {
+          consider(track.lastPlayedAt);
+        }
+      }
+      for (final event in events) {
+        if (!event.isObservation) consider(event.playedAt);
+      }
+      _knownEarliest = earliest;
+      _earliestDirty = false;
     }
     final earliest = _knownEarliest ?? now;
     final unit = _period.unit;
@@ -547,30 +740,69 @@ class _PeriodRankingSectionState extends ConsumerState<_PeriodRankingSection> {
     final period = _period.start.isBefore(oldest.start)
         ? oldest
         : (_period.start.isAfter(newest.start) ? newest : _period);
-    final filters = ref.watch(libraryFilterPreferencesProvider);
-    final signature = filters.snapshotSignature;
-    if (!widget.historyPending &&
-        (_result == null ||
-            _lastHistory != widget.history ||
-            _lastFilter != signature ||
-            _lastDemo != widget.overview.isDemo ||
-            _lastPeriod != period)) {
-      _lastHistory = widget.history;
-      _lastFilter = signature;
-      _lastDemo = widget.overview.isDemo;
+    if (!pending && (_result == null || _lastPeriod != period)) {
       _lastPeriod = period;
-      _result = _load(period, signature, filters.isEmpty);
+      _result = _load(period, filters, events, now);
     }
-    final title = _t(context, 'Period movers', '期間別ランキング');
+    final title = _t(
+      context,
+      'Period rankings',
+      '期間別ランキング',
+      zh: '期间排行',
+      ko: '기간별 순위',
+    );
     final theme = Theme.of(context);
+    Widget renderResult(BuildContext context, CalendarRankingResult data) {
+      if (data.validIntervals == 0 && data.datedEvidenceCount == 0) {
+        return _RankingInsightEmpty(
+          text: _t(context, 'No records', '記録なし', zh: '无记录', ko: '기록 없음'),
+        );
+      }
+      final items = _itemsFor(data);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (items.isNotEmpty)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Text(
+                _t(
+                  context,
+                  'Recorded plays',
+                  '記録済みの再生',
+                  zh: '已记录的播放',
+                  ko: '기록된 재생',
+                ),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          _RankingInsightList(
+            title: title,
+            overview: widget.overview,
+            items: items,
+            emptyText: _t(
+              context,
+              'No recorded plays',
+              '記録上の再生なし',
+              zh: '无已记录播放',
+              ko: '기록된 재생 없음',
+            ),
+            metricBuilder: (context, item) =>
+                _playCountLabel(context, item.value),
+            detailBuilder: (context, item) => '',
+            showBars: true,
+          ),
+        ],
+      );
+    }
+
+    final retained = _resolvedPeriod == period ? _resolvedDisplay : null;
     return _RankingInsightSection(
       icon: Icons.date_range_rounded,
       title: title,
-      subtitle: _t(
-        context,
-        'Library play-count changes observed within the calendar period.',
-        '暦の期間内に確認できたライブラリの再生回数の増加です。',
-      ),
+      subtitle: '',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -588,7 +820,7 @@ class _PeriodRankingSectionState extends ConsumerState<_PeriodRankingSection> {
               ),
             ],
             selected: {unit},
-            onSelectionChanged: widget.historyPending
+            onSelectionChanged: pending
                 ? null
                 : (selection) => _choose(_at(selection.single, period.start)),
           ),
@@ -604,8 +836,7 @@ class _PeriodRankingSectionState extends ConsumerState<_PeriodRankingSection> {
                   zh: '上一期间',
                   ko: '이전 기간',
                 ),
-                onPressed:
-                    !widget.historyPending && period.start.isAfter(oldest.start)
+                onPressed: !pending && period.start.isAfter(oldest.start)
                     ? () => _choose(period.shift(-1))
                     : null,
                 icon: const Icon(Icons.chevron_left),
@@ -613,7 +844,7 @@ class _PeriodRankingSectionState extends ConsumerState<_PeriodRankingSection> {
               Expanded(
                 child: TextButton(
                   key: const ValueKey('calendar-ranking-heading'),
-                  onPressed: widget.historyPending
+                  onPressed: pending
                       ? null
                       : () => _choosePeriod(period, oldest, newest),
                   child: Row(
@@ -640,9 +871,7 @@ class _PeriodRankingSectionState extends ConsumerState<_PeriodRankingSection> {
                   zh: '下一期间',
                   ko: '다음 기간',
                 ),
-                onPressed:
-                    !widget.historyPending &&
-                        period.start.isBefore(newest.start)
+                onPressed: !pending && period.start.isBefore(newest.start)
                     ? () => _choose(period.shift(1))
                     : null,
                 icon: const Icon(Icons.chevron_right),
@@ -658,126 +887,58 @@ class _PeriodRankingSectionState extends ConsumerState<_PeriodRankingSection> {
               ),
             ),
           const SizedBox(height: 10),
-          if (widget.historyPending)
-            _LoadingSkeleton(
-              label: _listeningHistoryLoadingLabel(context),
-              child: const _SkeletonRows(ranked: true, count: 2),
-            )
+          if (pending)
+            if (retained != null)
+              IgnorePointer(child: renderResult(context, retained))
+            else
+              Semantics(
+                label: _listeningHistoryLoadingLabel(context),
+                child: const _SkeletonRows(ranked: true, count: 2),
+              )
           else
             FutureBuilder<CalendarRankingResult>(
               future: _result,
               builder: (context, snapshot) {
-                // Waiting never shows a prior period's values.
+                // A refresh of unchanged evidence may briefly keep the same
+                // resolved period; never show another period or invalidated data.
                 if (snapshot.connectionState != ConnectionState.done) {
+                  if (retained != null) {
+                    return IgnorePointer(
+                      child: renderResult(context, retained),
+                    );
+                  }
                   return _LoadingSkeleton(
                     label: _listeningHistoryLoadingLabel(context),
                     child: const _SkeletonRows(ranked: true, count: 2),
                   );
                 }
                 if (snapshot.hasError || !snapshot.hasData) {
-                  return _RankingInsightEmpty(
-                    text: _t(
-                      context,
-                      'Could not load records for this period. Try again after refreshing.',
-                      '期間の記録を読み込めませんでした。更新後に再度お試しください。',
-                    ),
+                  _resolvedDisplay = null;
+                  _resolvedPeriod = null;
+                  return Column(
+                    children: [
+                      _RankingInsightEmpty(
+                        text: _t(
+                          context,
+                          'Could not load',
+                          '取得できません',
+                          zh: '无法载入',
+                          ko: '불러올 수 없음',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() => _result = null),
+                        child: Text(
+                          _t(context, 'Retry', '再試行', zh: '重试', ko: '다시 시도'),
+                        ),
+                      ),
+                    ],
                   );
                 }
                 final data = snapshot.requireData;
-                if (data.validIntervals == 0) {
-                  return _RankingInsightEmpty(
-                    text: _t(
-                      context,
-                      'Not enough comparable records within this period. Unobserved plays are not counted.',
-                      'この期間内に比較できる記録が不足しています。確認できない再生は集計しません。',
-                    ),
-                  );
-                }
-                final dateFormat = DateFormat.yMMMd(_localeName(context));
-                final from = dateFormat.format(data.coverageStart!.toLocal());
-                final to = dateFormat.format(data.coverageEnd!.toLocal());
-                final intervals = _numberFormat(context)
-                    .format(data.validIntervals);
-                final items = [
-                  for (final delta in data.trackDeltas)
-                    _RankingInsightItem(
-                      trackId:
-                          _libraryTrackForDelta(widget.overview, delta)?.id ??
-                          delta.id,
-                      title: delta.title,
-                      subtitle: '${delta.artist} - ${delta.albumTitle}',
-                      value: delta.playDelta,
-                    ),
-                ];
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _t(
-                        context,
-                        'Observed: $from – $to',
-                        '確認範囲：$from ～ $to',
-                        zh: '观察范围：$from 至 $to',
-                        ko: '관측 범위: $from ~ $to',
-                        template: 'Observed: {0} – {1}',
-                        values: () => [from, to],
-                      ),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    Text(
-                      _t(
-                        context,
-                        'Comparable record intervals: $intervals',
-                        '比較できた記録区間：$intervals',
-                        zh: '可比较的记录区间：$intervals',
-                        ko: '비교 가능한 기록 구간: $intervals',
-                        template: 'Comparable record intervals: {0}',
-                        values: () => [intervals],
-                      ),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    if (data.excludedIntervals > 0)
-                      Text(
-                        _t(
-                          context,
-                          'Intervals crossing boundaries or with invalid counters are excluded.',
-                          '期間をまたぐ区間や比較できない記録は集計から除外しています。',
-                        ),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    if (data.partialIntervals > 0)
-                      Text(
-                        _t(
-                          context,
-                          'Some songs lack comparable counters and are not counted.',
-                          '比較できる記録がない曲の再生は集計していません。',
-                        ),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    const SizedBox(height: 8),
-                    _RankingInsightList(
-                      title: title,
-                      overview: widget.overview,
-                      items: items,
-                      emptyText: _t(
-                        context,
-                        'No play-count increases were observed in comparable records.',
-                        '比較できた記録に再生回数の増加はありませんでした。',
-                      ),
-                      metricBuilder: (context, item) =>
-                          '+${_numberFormat(context).format(item.value)}',
-                      detailBuilder: (context, item) =>
-                          _t(context, 'period gain', '期間増分'),
-                      showBars: true,
-                    ),
-                  ],
-                );
+                _resolvedDisplay = data;
+                _resolvedPeriod = period;
+                return renderResult(context, data);
               },
             ),
         ],
@@ -955,14 +1116,16 @@ class _RankingInsightSection extends StatelessWidget {
                       fontWeight: FontWeight.w900,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

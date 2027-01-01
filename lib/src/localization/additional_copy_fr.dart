@@ -59,7 +59,8 @@ const frCopy = <String, String>{
   "All songs": "Tous les titres",
   "All songs are in playlists": "Tous les titres figurent dans des playlists",
   "All time": "Depuis le début",
-  "All-time includes plays outside your library. Period rankings only include songs in your library.": "Le classement général inclut les écoutes hors bibliothèque. Les classements par période concernent uniquement les titres de votre bibliothèque.",
+  "Includes playback history outside your library.":
+      "Inclut aussi l’historique hors de votre bibliothèque.",
   "Allow": "Autoriser",
   "App Info": "Informations sur l’app",
   "App Lock": "Verrouillage de l’app",
@@ -967,4 +968,6 @@ const frCopy = <String, String>{
   "Nav compact library": "Bibl.",
   "Nav compact settings": "Régl.",
   "Song information": "Informations sur le morceau",
+  "Period rankings": "Classements par période",
+  "No recorded plays": "Aucune écoute enregistrée",
 };

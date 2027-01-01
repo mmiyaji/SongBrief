@@ -58,7 +58,8 @@ const deCopy = <String, String>{
   "All songs": "Alle Titel",
   "All songs are in playlists": "Alle Titel sind in Playlists enthalten",
   "All time": "Gesamter Zeitraum",
-  "All-time includes plays outside your library. Period rankings only include songs in your library.": "Der Gesamtzeitraum umfasst auch Wiedergaben außerhalb deiner Mediathek. Ranglisten für einen Zeitraum berücksichtigen nur Titel in deiner Mediathek.",
+  "Includes playback history outside your library.":
+      "Enthält auch den Hörverlauf außerhalb deiner Mediathek.",
   "Allow": "Erlauben",
   "App Info": "App-Info",
   "App Lock": "App-Sperre",
@@ -967,4 +968,6 @@ const deCopy = <String, String>{
   "Nav compact library": "Musik",
   "Nav compact settings": "Setup",
   "Song information": "Titelinformationen",
+  "Period rankings": "Zeitranglisten",
+  "No recorded plays": "Keine erfassten Wiedergaben",
 };

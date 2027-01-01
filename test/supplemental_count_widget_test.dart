@@ -88,7 +88,8 @@ void main() {
         findsNothing,
       );
       expect(find.text('Outside Song'), findsOneWidget);
-      expect(find.text('Period movers'), findsNothing);
+      expect(find.text('Period rankings'), findsOneWidget);
+      expect(find.text('No records'), findsOneWidget);
       await tester.tap(find.text('Outside Song'));
       await tester.pumpAndSettle();
       final sheet = find.byType(BottomSheet);

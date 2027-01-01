@@ -91,7 +91,10 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       SharedPreferences.setMockInitialValues({});
       final ledger = _Ledger();
-      final time = DateTime.now().subtract(const Duration(days: 1));
+      // Keep both fixture events inside the same civil day even when this
+      // test runs near local midnight or on the first day of a new month.
+      final now = DateTime.now();
+      final time = DateTime(now.year, now.month, now.day - 1, 12);
       final external = LibraryTrack(
         id: 'ledger-only-def',
         title: 'Ledger-only track',

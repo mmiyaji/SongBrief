@@ -1,4 +1,6 @@
 import 'library_snapshot.dart';
+import 'library_track.dart';
+import 'supplemental_listening_history.dart';
 
 enum CalendarRankingUnit { month, year }
 
@@ -31,8 +33,9 @@ class CalendarPeriod {
   int get hashCode => Object.hash(unit, start);
 }
 
-/// Add only observed changes between two endpoints within the selected
-/// calendar period. A boundary-crossing interval is deliberately unknown:
+/// Count observed changes between two endpoints within the selected calendar
+/// period and independently confirmed playback dates as a conservative lower
+/// bound. A boundary-crossing counter interval is deliberately unknown:
 /// a cumulative counter does not encode the date(s) of its increments.
 class CalendarRankingResult {
   const CalendarRankingResult({
@@ -44,6 +47,7 @@ class CalendarRankingResult {
     required this.coverageEnd,
     required this.observationCount,
     required this.totalPlayDelta,
+    this.datedEvidenceCount = 0,
   });
 
   final List<TrackCounterDelta> trackDeltas;
@@ -54,15 +58,24 @@ class CalendarRankingResult {
   final DateTime? coverageEnd;
   final int observationCount;
   final int? totalPlayDelta;
+  final int datedEvidenceCount;
 
   factory CalendarRankingResult.fromHistory(
     CalendarPeriod period,
     SnapshotHistory history, {
     String? activeFilterSignature,
     bool allowLegacyUnfiltered = false,
+    List<LibraryTrack> nativeTracks = const [],
+    List<SupplementalListeningEvent> datedEvents = const [],
+    DateTime? now,
   }) {
+    final limit = now ?? DateTime.now();
+    final start = period.start;
+    final end = period.endExclusive;
+    bool contains(DateTime date) => !date.isBefore(start) && date.isBefore(end);
     final byDay = <String, DailyLibrarySnapshot>{};
     for (final observation in history.snapshots) {
+      if (observation.capturedAt.isAfter(limit)) continue;
       final key = snapshotDateKey(observation.capturedAt);
       final earlier = byDay[key];
       if (earlier == null ||
@@ -72,7 +85,9 @@ class CalendarRankingResult {
     }
     final snapshots = byDay.values.toList()
       ..sort((a, b) => a.capturedAt.compareTo(b.capturedAt));
-    final totals = <String, TrackCounterDelta>{};
+    var totals = <String, TrackCounterDelta>{};
+    final counterDates = <String, DateTime>{};
+    final aliases = _CalendarSongAliases();
     var valid = 0;
     var excluded = 0;
     var partial = 0;
@@ -80,22 +95,23 @@ class CalendarRankingResult {
     DateTime? first;
     DateTime? last;
     final expectedFilter = activeFilterSignature?.trim();
+    bool matchesFilter(DailyLibrarySnapshot snapshot) =>
+        expectedFilter == null ||
+        (snapshot.filterSignature?.trim() ?? '') == expectedFilter ||
+        (allowLegacyUnfiltered &&
+            (snapshot.filterSignature?.trim() ?? '').isEmpty);
     for (var i = 1; i < snapshots.length; i++) {
       final previous = snapshots[i - 1];
       final current = snapshots[i];
-      if (!previous.capturedAt.isBefore(period.endExclusive) ||
-          current.capturedAt.isBefore(period.start)) {
+      if (!previous.capturedAt.isBefore(end) ||
+          current.capturedAt.isBefore(start)) {
         continue;
       }
       final inside =
-          period.contains(previous.capturedAt) &&
-          period.contains(current.capturedAt);
+          contains(previous.capturedAt) && contains(current.capturedAt);
       final compatible =
           previous.hasCompatibleFilterProfileWith(current) &&
-          (expectedFilter == null ||
-              (current.filterSignature?.trim() ?? '') == expectedFilter ||
-              (allowLegacyUnfiltered &&
-                  (current.filterSignature?.trim() ?? '').isEmpty));
+          matchesFilter(current);
       if (!inside || !compatible || _hasCounterReset(previous, current)) {
         excluded++;
         continue;
@@ -113,14 +129,155 @@ class CalendarRankingResult {
       last = current.capturedAt;
       for (final gain in delta.trackDeltas) {
         if (gain.playDelta <= 0) continue;
-        final key = [gain.title, gain.artist, gain.albumTitle]
-            .map(
-              (part) =>
-                  part.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' '),
-            )
-            .join('\u{1f}');
+        final key = aliases.key(
+          gain.id,
+          gain.title,
+          gain.artist,
+          gain.albumTitle,
+        );
         totals.update(key, (older) => gain.merge(older), ifAbsent: () => gain);
+        counterDates[key] = current.capturedAt;
       }
+    }
+    // An exact last-play date establishes one play, never the cumulative
+    // counter increase. Repeated snapshots and iCloud replicas may report
+    // the same Apple Music date, so deduplicate by song and epoch second.
+    // Compare independent sources by maximum per song, rather than summing
+    // them: delayed counter sync can otherwise count one play twice.
+    var exact = <String, Set<int>>{};
+    var exactTracks = <String, (TrackCounterDelta, DateTime)>{};
+    void addExact(
+      String id,
+      String title,
+      String artist,
+      String album,
+      String? albumArtist,
+      DateTime? at,
+      DateTime observedAt,
+    ) {
+      if (id.trim().isEmpty) return;
+      final key = aliases.key(id, title, artist, album);
+      if (at == null ||
+          !contains(at) ||
+          at.isAfter(observedAt) ||
+          at.isAfter(limit)) {
+        return;
+      }
+      final seconds = at.millisecondsSinceEpoch ~/ 1000;
+      if (!exact.putIfAbsent(key, () => <int>{}).add(seconds)) return;
+      final previous = exactTracks[key];
+      if (previous != null && previous.$2.isAfter(observedAt)) return;
+      exactTracks[key] = (
+        TrackCounterDelta(
+          id: id,
+          title: title,
+          artist: artist,
+          albumTitle: album,
+          albumArtist: albumArtist,
+          playDelta: 1,
+          skipDelta: 0,
+          listeningSecondsDelta: 0,
+        ),
+        observedAt,
+      );
+    }
+
+    for (final snapshot in history.snapshots) {
+      if (snapshot.capturedAt.isAfter(limit) || !matchesFilter(snapshot)) {
+        continue;
+      }
+      for (final track in snapshot.tracks) {
+        if (track.playCount < 0) continue;
+        addExact(
+          track.id,
+          track.title,
+          track.artist,
+          track.albumTitle,
+          track.albumArtist,
+          track.lastPlayedAt,
+          snapshot.capturedAt,
+        );
+      }
+    }
+    for (final track in nativeTracks) {
+      if (track.playCount < 0 || track.lastPlayedAtIsObservation) continue;
+      addExact(
+        track.id,
+        track.title,
+        track.artist,
+        track.albumTitle,
+        track.albumArtist,
+        track.lastPlayedAt,
+        limit,
+      );
+    }
+    for (final event in datedEvents) {
+      if (event.isObservation) continue;
+      final track = event.track;
+      addExact(
+        track.id,
+        track.title,
+        track.artist,
+        track.albumTitle,
+        track.albumArtist,
+        event.playedAt,
+        limit,
+      );
+    }
+    // A later snapshot can link a renamed ID to another mirrored ID whose
+    // counter was the representative earlier. Collapse all prior buckets only
+    // after aliases are known, then compare counters with unique dates.
+    if (aliases.hasMerged) {
+      final mergedTotals = <String, TrackCounterDelta>{};
+      final mergedDates = <String, DateTime>{};
+      for (final entry in totals.entries) {
+        final key = aliases.root(entry.key);
+        final at = counterDates[entry.key]!;
+        final previous = mergedTotals[key];
+        if (previous == null || !at.isBefore(mergedDates[key]!)) {
+          mergedTotals[key] = previous == null
+              ? entry.value
+              : entry.value.merge(previous);
+          mergedDates[key] = at;
+        } else {
+          mergedTotals[key] = previous.merge(entry.value);
+        }
+      }
+      totals = mergedTotals;
+      final mergedExact = <String, Set<int>>{};
+      final mergedTracks = <String, (TrackCounterDelta, DateTime)>{};
+      for (final entry in exact.entries) {
+        final key = aliases.root(entry.key);
+        mergedExact.putIfAbsent(key, () => <int>{}).addAll(entry.value);
+        final track = exactTracks[entry.key]!;
+        final previous = mergedTracks[key];
+        if (previous == null || !track.$2.isBefore(previous.$2)) {
+          mergedTracks[key] = track;
+        }
+      }
+      exact = mergedExact;
+      exactTracks = mergedTracks;
+    }
+    var datedCount = 0;
+    for (final entry in exact.entries) {
+      final count = entry.value.length;
+      datedCount += count;
+      final prior = totals[entry.key];
+      final growth = count - (prior?.playDelta ?? 0);
+      if (growth <= 0) continue;
+      final track = exactTracks[entry.key]!.$1;
+      final additional = TrackCounterDelta(
+        id: track.id,
+        title: track.title,
+        artist: track.artist,
+        albumTitle: track.albumTitle,
+        albumArtist: track.albumArtist,
+        playDelta: growth,
+        skipDelta: 0,
+        listeningSecondsDelta: 0,
+      );
+      totals[entry.key] = prior == null ? additional : prior.merge(additional);
+      total += growth;
     }
     final gains = totals.values.toList()
       ..sort((a, b) {
@@ -134,13 +291,76 @@ class CalendarRankingResult {
       partialIntervals: partial,
       coverageStart: first,
       coverageEnd: last,
-      observationCount: snapshots
-          .where((s) => period.contains(s.capturedAt))
-          .length,
-      totalPlayDelta: valid == 0 ? null : total,
+      observationCount: snapshots.where((s) => contains(s.capturedAt)).length,
+      totalPlayDelta: valid == 0 && datedCount == 0 ? null : total,
+      datedEvidenceCount: datedCount,
     );
   }
 }
+
+bool isStableCalendarTrackId(String id) {
+  final key = id.trim().toLowerCase();
+  return key.isNotEmpty &&
+      !isWeakNowPlayingHistoryId(key) &&
+      !key.startsWith('synthetic:') &&
+      !key.startsWith('unknown:') &&
+      key != 'unknown' &&
+      key != '0';
+}
+
+// Native persistent IDs are stable across metadata edits. Other devices may
+// report different IDs for the same complete title/artist/album identity.
+class _CalendarSongAliases {
+  final _byId = <String, (String, String, String, String)>{};
+  final _parent = <String, String>{};
+  bool get hasMerged => _parent.isNotEmpty;
+
+  String root(String key) {
+    final parent = _parent[key];
+    if (parent == null) return key;
+    final canonical = root(parent);
+    if (canonical != parent) _parent[key] = canonical;
+    return canonical;
+  }
+
+  String key(String id, String title, String artist, String album) {
+    // Synthetic now-playing IDs omit the release. Never use such an ID to
+    // bind two different albums (or unknown identities) together.
+    if (!isStableCalendarTrackId(id)) {
+      return root(_songKey(title, artist, album));
+    }
+    final prior = _byId[id];
+    // Most snapshots repeat identical metadata. Avoid normalization/allocation
+    // on every row, but observe edits even when the play date did not change.
+    if (prior != null &&
+        prior.$1 == title &&
+        prior.$2 == artist &&
+        prior.$3 == album) {
+      return root(prior.$4);
+    }
+    final metadata =
+        title.trim().isEmpty || artist.trim().isEmpty || album.trim().isEmpty
+        ? 'id:$id'
+        : _songKey(title, artist, album);
+    var canonical = root(metadata);
+    if (prior != null) {
+      final previous = root(prior.$4);
+      if (previous != canonical) {
+        _parent[canonical] = previous;
+        canonical = previous;
+      }
+    }
+    _byId[id] = (title, artist, album, canonical);
+    return canonical;
+  }
+}
+
+String _songKey(String title, String artist, String album) =>
+    [title, artist, album]
+        .map(
+          (part) => part.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' '),
+        )
+        .join('\u{1f}');
 
 // SnapshotDelta intentionally clamps decreases for lifetime trend views.
 // Here a decrease is insufficient evidence for zero actual period plays.

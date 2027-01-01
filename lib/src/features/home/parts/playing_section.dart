@@ -876,42 +876,77 @@ class _RecentTracksPanelState extends State<_RecentTracksPanel> {
     final visibleTracks = widget.tracks
         .take(_visibleCount)
         .toList(growable: false);
+    final titleRow = Row(
+      children: [
+        Icon(Icons.history_rounded, color: theme.colorScheme.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            title,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ),
+      ],
+    );
+    final showAllLabel = _t(context, 'See all', 'すべて見る');
+    final showAll = TextButton(
+      onPressed: () {
+        final tracks = widget.tracks;
+        final outsideIds = widget.outsideLibraryIds;
+        _showSongListSheet(
+          context,
+          title: title,
+          itemCount: tracks.length,
+          itemBuilder: (context, index) => _RecentTrackRow(
+            track: tracks[index],
+            outsideLibrary: outsideIds.contains(tracks[index].id),
+          ),
+        );
+      },
+      child: Text(showAllLabel),
+    );
     return GlassSurface.section(
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.history_rounded, color: theme.colorScheme.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w900,
+          if (widget.tracks.length > _initialVisibleCount)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final label = TextPainter(
+                  text: TextSpan(
+                    text: showAllLabel,
+                    style:
+                        theme.textButtonTheme.style?.textStyle?.resolve({}) ??
+                        theme.textTheme.labelLarge,
                   ),
-                ),
-              ),
-              if (widget.tracks.length > _initialVisibleCount)
-                TextButton(
-                  onPressed: () {
-                    final tracks = widget.tracks;
-                    final outsideIds = widget.outsideLibraryIds;
-                    _showSongListSheet(
-                      context,
-                      title: title,
-                      itemCount: tracks.length,
-                      itemBuilder: (context, index) => _RecentTrackRow(
-                        track: tracks[index],
-                        outsideLibrary: outsideIds.contains(tracks[index].id),
-                      ),
-                    );
-                  },
-                  child: Text(_t(context, 'See all', 'すべて見る')),
-                ),
-            ],
-          ),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 1,
+                )..layout();
+                final stack = label.width + 32 > constraints.maxWidth / 2;
+                label.dispose();
+                if (stack) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      titleRow,
+                      Align(alignment: Alignment.centerRight, child: showAll),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: titleRow),
+                    showAll,
+                  ],
+                );
+              },
+            )
+          else
+            titleRow,
           const SizedBox(height: 10),
           if (widget.loading)
             _LoadingSkeleton(
@@ -1061,7 +1096,12 @@ class _TrackActionSheet extends ConsumerWidget {
     final playback = ref.watch(playbackControllerProvider);
     final isPlaying = playback.isTrackPlaying(track.id, track: track);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+      padding: EdgeInsets.fromLTRB(
+        _phoneGutter(context, 20),
+        8,
+        _phoneGutter(context, 20),
+        28,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1151,7 +1191,12 @@ void _showSongListSheet(
           maxHeight: MediaQuery.sizeOf(context).height * 0.86,
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          padding: EdgeInsets.fromLTRB(
+            _phoneGutter(context, 20),
+            0,
+            _phoneGutter(context, 20),
+            24,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1194,7 +1239,12 @@ void _showRecordedSongDetails(BuildContext context, TrackCounterDelta delta) {
     builder: (context) => SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        padding: EdgeInsets.fromLTRB(
+          _phoneGutter(context, 20),
+          4,
+          _phoneGutter(context, 20),
+          24,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1314,7 +1364,12 @@ class _TrackDetailSheetState extends ConsumerState<_TrackDetailSheet> {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: height * 0.86),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+          padding: EdgeInsets.fromLTRB(
+            _phoneGutter(context, 20),
+            4,
+            _phoneGutter(context, 20),
+            28,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -1495,7 +1550,12 @@ class _LibraryGroupListSheet extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: height * 0.86),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+          padding: EdgeInsets.fromLTRB(
+            _phoneGutter(context, 20),
+            4,
+            _phoneGutter(context, 20),
+            28,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1615,7 +1675,12 @@ class _TrackGroupSheet extends ConsumerWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: height * 0.86),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+          padding: EdgeInsets.fromLTRB(
+            _phoneGutter(context, 20),
+            4,
+            _phoneGutter(context, 20),
+            28,
+          ),
           children: [
             Row(
               children: [

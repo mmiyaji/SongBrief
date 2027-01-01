@@ -77,8 +77,8 @@ void main() {
           );
           expect(tester.getSize(nav).height, 72);
           final bounds = tester.getRect(chrome);
-          expect(bounds.left, 16);
-          expect(bounds.right, variant.$1.width - 16);
+          expect(bounds.left, 14);
+          expect(bounds.right, variant.$1.width - 14);
           expect(bounds.bottom, variant.$1.height - 34 - 10);
           final decoration =
               tester.widget<DecoratedBox>(mini).decoration as BoxDecoration;

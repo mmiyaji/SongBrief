@@ -142,7 +142,12 @@ class _DataManagementSheetScaffold extends StatelessWidget {
           maxHeight: MediaQuery.sizeOf(context).height * 0.86,
         ),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          padding: EdgeInsets.fromLTRB(
+            _phoneGutter(context, 20),
+            0,
+            _phoneGutter(context, 20),
+            24,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

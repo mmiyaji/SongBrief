@@ -244,7 +244,12 @@ class _LibraryFilterManagerSheet extends ConsumerWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: height * 0.86),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            padding: EdgeInsets.fromLTRB(
+              _phoneGutter(context, 20),
+              4,
+              _phoneGutter(context, 20),
+              24,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
