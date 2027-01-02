@@ -35,3 +35,13 @@ h1 span{display:inline-block}html[data-lang="en"] h1 span+span{margin-left:.22em
 .screen-example figcaption{margin-top:12px;color:var(--muted);font-size:14px}
 @media(max-width:1150px){.screen-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;max-width:700px}}
 @media(max-width:480px){.screen-gallery{gap:20px 14px}.screen-example a{border-radius:12px}.screen-example figcaption{font-size:13px}.capture-note{text-align:left}}
+
+
+/* Next-version notice stays adjacent to the hero copy and the public download. */
+.preview-disclosure{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin-top:18px;font-size:13px;line-height:1.55;color:var(--muted)}
+.preview-disclosure strong{color:var(--accent);font-size:13px;font-weight:650}
+.preview-disclosure span{min-width:0;max-width:100%}
+.showcase-copy .feature-intro{margin-top:52px}
+@media(max-width:1150px){.showcase-copy .feature-intro{margin-top:36px}}
+@media(max-width:860px){.showcase-copy .feature-intro{margin-top:0}}
+@media(max-width:480px){.preview-disclosure{display:block;margin-top:14px}.preview-disclosure strong{display:block;margin-bottom:2px}.showcase-copy{flex-direction:column;align-items:flex-start;gap:16px}.feature-intro{max-width:100%}.cta-row{flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px 12px}}
